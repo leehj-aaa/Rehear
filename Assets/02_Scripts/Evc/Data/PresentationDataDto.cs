@@ -97,8 +97,8 @@ namespace Rehear.Evc.Data
                     errors.Add("audience_expertise는 low/middle/high 범위여야 합니다.");
                 if (!IsProfileLevel(data.page_3.audience_interest))
                     errors.Add("audience_interest는 low/middle/high 범위여야 합니다.");
-                if (data.page_3.audience_scale <= 0)
-                    errors.Add("audience_scale은 1 이상이어야 합니다.");
+                if (data.page_3.audience_scale < 1 || data.page_3.audience_scale > 10)
+                    errors.Add("audience_scale은 1~10 범위여야 합니다.");
             }
 
             return new PresentationValidationResult(errors);

@@ -9,7 +9,8 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
     public Transform[] aroundTargets;
     private void Awake()
     {
-        foreach(var agent in seating.members)
+        if (RuntimeSessionData.IsLoaded) seating.SetAudienceCount(RuntimeSessionData.AudienceScale);
+        foreach(var agent in seating.AllMembers)
         {
             var body=agent.GetComponent<AudienceAnimationPlayer>();
             var random=agent.GetComponent<RandomAudienceAnimator>();

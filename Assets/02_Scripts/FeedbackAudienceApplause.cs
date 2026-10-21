@@ -39,12 +39,18 @@ public sealed class FeedbackAudienceApplause : MonoBehaviour
         if (!seating) throw new InvalidOperationException("Feedback audience seating is missing.");
         seating.Initialize(1234);
         var saved = previousAudience; previousAudience = null;
-        if (saved != null && saved.Length == 6)
+        if (saved != null && saved.Length >= 1 && saved.Length <= seating.seats.Length)
         {
-            foreach (var p in saved)
+            seating.SetAudienceCount(saved.Length);
+            // Names repeat when the six visual prefabs cycle. Consume each actor once.
+            var available = seating.AllMembers.ToList();
+            for (int i = 0; i < saved.Length; i++)
             {
-                var actor = seating.members.Single(a => a.gameObject.name == p.visual);
-                actor.Configure(p.id, actor.ActionRegistry);
+                var actor = available.First(a => a.gameObject.name == saved[i].visual);
+                available.Remove(actor);
+                var target = seating.members[i];
+                if (actor != target)
+                    throw new InvalidOperationException("Feedback visual pool must match presentation order.");
             }
             seating.ApplyServerProfiles(saved.Select(p => new AudienceDto {
                 agent_id = p.id, profile = new AudienceSeatingProfile { row = p.row, seat = p.side, has_laptop = p.laptop }

@@ -84,11 +84,11 @@ internal static class RehearFeedbackApplauseSetup
             previous = Object.Instantiate(source.gameObject); SceneManager.MoveGameObjectToScene(previous, scene);
             var before = previous.GetComponent<AudienceSeating>(); before.Initialize(7382);
             FeedbackAudienceApplause.Capture(before);
-            var expected = before.seats.ToDictionary(s => s.SeatId, s => s.Occupant.name);
+            var expected = before.seats.Where(s => s.Occupant).ToDictionary(s => s.SeatId, s => s.Occupant.name);
             root = Object.Instantiate(template); SceneManager.MoveGameObjectToScene(root, scene);
             var owner = root.AddComponent<FeedbackAudienceApplause>(); owner.InitializeAudience();
             var layout = root.GetComponent<AudienceSeating>();
-            if (layout.seats.Any(s => expected[s.SeatId] != s.Occupant.name)) throw new Exception("Audience identity changed between scenes.");
+            if (layout.seats.Where(s => s.Occupant).Any(s => expected[s.SeatId] != s.Occupant.name)) throw new Exception("Audience identity changed between scenes.");
             var audience = owner.OrderedAudience();
             var clips = new System.Collections.Generic.HashSet<AnimationClip>();
             foreach (var b in audience)

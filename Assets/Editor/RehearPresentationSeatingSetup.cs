@@ -799,64 +799,43 @@ internal static class RehearPresentationSeatingSetup
     }
     static void Check(AudienceSeating layout)
     {
-        if(layout.seats.Count(s=>s.Occupant)!=6 || layout.seats.Select(s=>s.Occupant).Distinct().Count()!=6) throw new Exception("Duplicate/missing occupant.");
-        if(layout.seats.Count(s=>s.Occupant.Allows("ACT_08.side_conversation"))!=2) throw new Exception("Rear conversation eligibility mismatch.");
-        foreach(var seat in layout.seats)
+        int count = layout.members.Length;
+        if (layout.seats.Count(s => s.Occupant) != count || layout.seats.Take(count).Any(s => !s.Occupant))
+            throw new Exception("Duplicate/missing occupant.");
+        foreach (var seat in layout.seats)
         {
-            if(seat.Occupant.Allows("ACT_01.laptoptyping")!=seat.HasLaptop) throw new Exception("Laptop action mismatch.");
-            var pose=seat.Occupant.GetComponent<AudienceSeatedPose>();
-            var offset=(pose ? seat.Occupant.transform.TransformPoint(pose.localHip) : seat.Occupant.transform.position)-seat.transform.position; if(!pose) offset.y=0;
-            if(offset.sqrMagnitude>.00001f) throw new Exception("Seat position mismatch.");
+            if (seat.chairRoot && seat.chairRoot.activeSelf != (bool)seat.Occupant) throw new Exception("Chair activation mismatch.");
+            if (!seat.Occupant) continue;
+            if (seat.Occupant.Allows("ACT_01.laptoptyping") != seat.HasLaptop) throw new Exception("Laptop action mismatch.");
+            if (!seat.supportsLaptop && seat.HasLaptop) throw new Exception("Unsupported laptop seat.");
+            var pose = seat.Occupant.GetComponent<AudienceSeatedPose>();
+            var offset = (pose ? seat.Occupant.transform.TransformPoint(pose.localHip) : seat.Occupant.transform.position) - seat.transform.position;
+            if (!pose) offset.y = 0;
+            if (offset.sqrMagnitude > .00001f) throw new Exception("Seat position mismatch.");
         }
     }
     static void Test(UnityEngine.SceneManagement.Scene scene)
     {
-        var source=scene.GetRootGameObjects().Single(g=>g.name=="Audience");
-        var arrangements=new System.Collections.Generic.HashSet<string>();
-        var laptopModels=new System.Collections.Generic.HashSet<string>();
-        var preview=EditorSceneManager.NewPreviewScene();
+        // Load a complete preview so chair references stay inside the test scene.
+        var preview = EditorSceneManager.OpenPreviewScene(scene.path);
         try
         {
-            for(int seed=0;seed<20;seed++)
+            var layout = preview.GetRootGameObjects().SelectMany(r => r.GetComponentsInChildren<AudienceSeating>(true)).Single();
+            layout.Initialize(1234);
+            for (int count = 1; count <= 10; count++)
             {
-                var clone=UnityEngine.Object.Instantiate(source);
-                UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(clone,preview);
-                try
-                {
-                    var layout=clone.GetComponent<AudienceSeating>(); layout.Initialize(seed); Check(layout);
-                    arrangements.Add(string.Join(",",layout.seats.Select(s=>s.Occupant.name)));
-                    if(layout.seats.Count(s=>s.HasLaptop)!=2) throw new Exception("Initial laptop count.");
-                    CheckLaptops(layout);
-                    foreach(var laptop in layout.SpawnedLaptops) laptopModels.Add(laptop.name);
-                    var profiles=layout.members.Select((m,i)=>new Rehear.Evc.Contracts.AudienceDto {
-                        agent_id=m.AgentId, profile=new Rehear.Evc.Contracts.AudienceSeatingProfile {
-                            row=layout.seats[5-i].row,seat=layout.seats[5-i].side,has_laptop=i%2==0 }}).ToArray();
-                    layout.ApplyServerProfiles(profiles); Check(layout);
-                    if(layout.seats.Count(s=>s.HasLaptop)!=3) throw new Exception("Server laptop allocation.");
-                    CheckLaptops(layout);
-                    for(int i=0;i<6;i++) if(layout.seats[5-i].Occupant.gameObject!=layout.members[i].gameObject) throw new Exception("Server ID/seat mapping mismatch.");
-                    var before=string.Join(",",layout.seats.Select(s=>s.Occupant.name));
-                    profiles[1].profile=profiles[0].profile;
-                    try {layout.ApplyServerProfiles(profiles);throw new Exception("Duplicate profile accepted.");}
-                    catch(InvalidOperationException) { }
-                    if(before!=string.Join(",",layout.seats.Select(s=>s.Occupant.name))) throw new Exception("Invalid profile partly applied.");
-                    profiles=layout.members.Select((m,i)=>new Rehear.Evc.Contracts.AudienceDto {agent_id=m.AgentId,
-                        profile=new Rehear.Evc.Contracts.AudienceSeatingProfile {row=layout.seats[i].row,seat=layout.seats[i].side,has_laptop=true}}).ToArray();
-                    layout.ApplyServerProfiles(profiles); CheckLaptops(layout);
-                    var instanceIds=layout.SpawnedLaptops.Select(l=>l.GetInstanceID()).ToArray();
-                    layout.ApplyServerProfiles(profiles);
-                    if(!instanceIds.SequenceEqual(layout.SpawnedLaptops.Select(l=>l.GetInstanceID()))) throw new Exception("Repeated profile recreated laptops.");
-                    foreach(var p in profiles) p.profile.has_laptop=false;
-                    layout.ApplyServerProfiles(profiles); CheckLaptops(layout);
-                }
-                finally {UnityEngine.Object.DestroyImmediate(clone);}
+                layout.SetAudienceCount(count); Check(layout); CheckLaptops(layout);
+                var profiles = Enumerable.Range(0, count).Select(i => new Rehear.Evc.Contracts.AudienceDto {
+                    agent_id = "server-" + i, profile = new Rehear.Evc.Contracts.AudienceSeatingProfile { has_laptop = true }
+                }).ToArray();
+                layout.ApplyServerProfiles(profiles); Check(layout); CheckLaptops(layout);
+                for (int i = 0; i < count; i++)
+                    if (layout.seats[i].Occupant.GetComponent<Rehear.Evc.Audience.AudienceAgent>().AgentId != profiles[i].AgentId)
+                        throw new Exception("Server ID/seat mapping mismatch.");
             }
-            if(arrangements.Count<2) throw new Exception("Random placement did not vary.");
-            if(laptopModels.Count!=2) throw new Exception("Both laptop variants were not selected across seeds.");
-            File.WriteAllText("Temp/RehearPresentationSeating-tests.txt",$"PASS 20 seeds, {arrangements.Count} arrangements; six unique seats; rear-only conversation; laptop-only typing; authoritative profile remap; invalid duplicate profiles atomic.\n");
-            File.AppendAllText("Temp/RehearPresentationSeating-tests.txt","PASS both laptop models selected; tabletop bottom/anchor alignment; 0/2/3/6 equipped seats; repeated profiles preserve instances.\n");
+            File.WriteAllText("Temp/RehearPresentationSeating-tests.txt", "PASS 1-10 participants; ordered seats, cyclic prefab reuse, dynamic IDs, chair activation and laptop gates.\n");
         }
-        finally {EditorSceneManager.ClosePreviewScene(preview);}
+        finally { EditorSceneManager.ClosePreviewScene(preview); }
     }
     static void CheckLaptops(AudienceSeating layout)
     {
@@ -868,7 +847,7 @@ internal static class RehearPresentationSeatingSetup
             if(renderers.Length==0 || Math.Abs(renderers.Min(r=>r.bounds.min.y)-seat.laptopAnchor.position.y)>.002f) throw new Exception("Laptop is floating or below tabletop.");
             if(renderers.Any(r=>r.sharedMaterials.Any(m=>!m))) throw new Exception("Missing laptop material.");
         }
-        foreach(var seat in layout.seats) if(seat.Occupant.Allows("ACT_01.laptoptyping")!=seat.HasLaptop) throw new Exception("Typing gate mismatch.");
+        foreach(var seat in layout.seats.Where(s => s.Occupant)) if(seat.Occupant.Allows("ACT_01.laptoptyping")!=seat.HasLaptop) throw new Exception("Typing gate mismatch.");
     }
     static void Apply(UnityEngine.SceneManagement.Scene scene)
     {

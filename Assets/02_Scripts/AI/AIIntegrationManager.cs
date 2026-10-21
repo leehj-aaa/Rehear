@@ -208,10 +208,10 @@ public class AIIntegrationManager : MonoBehaviour
 
         // sessionToken은 로그에 출력하면 안 된다.
 
-        if (audienceCount != 6)
+        if (audienceCount < 1 || audienceCount > 10)
         {
             Debug.LogWarning(
-                "[AI] 응답의 청중 수가 6명이 아닙니다."
+                "[AI] 응답의 청중 수는 1~10명이어야 합니다."
             );
         }
     }

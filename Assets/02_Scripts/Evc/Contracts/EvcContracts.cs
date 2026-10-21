@@ -404,17 +404,7 @@ namespace Rehear.Evc.Contracts
 
     public static class EvcContractRules
     {
-        public const int AudienceCount = 6;
-
-        public static readonly string[] RequiredAudienceIds =
-        {
-            "audience_01",
-            "audience_02",
-            "audience_03",
-            "audience_04",
-            "audience_05",
-            "audience_06"
-        };
+        public const int MaxAudienceCount = 10;
 
         public static bool IsUtterancePosition(string value)
         {
@@ -439,9 +429,9 @@ namespace Rehear.Evc.Contracts
             var errors = new List<string>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
 
-            if (audiences == null || audiences.Length != AudienceCount)
+            if (audiences == null || (audiences.Length < 1 || audiences.Length > MaxAudienceCount))
             {
-                errors.Add("audiences must contain exactly six entries.");
+                errors.Add("audiences must contain 1–10 entries.");
                 return errors;
             }
 
@@ -450,12 +440,6 @@ namespace Rehear.Evc.Contracts
                 var id = audiences[i]?.AgentId;
                 if (string.IsNullOrWhiteSpace(id) || !seen.Add(id))
                     errors.Add("audiences contains a missing or duplicate agent id.");
-            }
-
-            for (var i = 0; i < RequiredAudienceIds.Length; i++)
-            {
-                if (!seen.Contains(RequiredAudienceIds[i]))
-                    errors.Add("audiences is missing " + RequiredAudienceIds[i] + ".");
             }
 
             return errors;

@@ -101,16 +101,22 @@ namespace Rehear.Evc.Editor
                     {
                         if (seating.audiencePrefabs == null || seating.audiencePrefabs.Length != 6 ||
                             seating.actionRegistries == null || seating.actionRegistries.Length != 6 ||
-                            seating.seats == null || seating.seats.Length != 6)
-                        { errors.Add("Audience seating requires six prefabs, registries and seats."); continue; }
+                            seating.seats == null || seating.seats.Length != 10)
+                        { errors.Add("Audience seating requires six reusable prefabs and ten seats."); continue; }
                         var seatIds = new HashSet<string>();
-                        for (int i = 0; i < 6; i++)
+                        var chairIds = new HashSet<GameObject>();
+                        var priority = new[] { "rear_left", "rear_right", "middle_left", "middle_right", "front_left", "front_right",
+                            "wall_left_inner", "wall_right_inner", "wall_left_outer", "wall_right_outer" };
+                        for (int i = 0; i < 10; i++)
                         {
-                            if (!seating.audiencePrefabs[i] || !seating.seats[i])
+                            var seat = seating.seats[i];
+                            if (!seating.audiencePrefabs[i % 6] || !seat)
                             { errors.Add("Missing audience seating reference at " + i); continue; }
-                            if (!seatIds.Add(seating.seats[i].SeatId)) errors.Add("Duplicate seat id.");
-                            if (!ids.Add(EvcContractRules.RequiredAudienceIds[i])) errors.Add("Duplicate spawned audience id.");
+                            if (!seatIds.Add(seat.SeatId) || seat.SeatId != priority[i]) errors.Add("Invalid seat priority at " + i);
+                            if (!seat.chairRoot || !chairIds.Add(seat.chairRoot)) errors.Add("Missing or duplicate chair at " + i);
+                            if (seat.supportsLaptop != (i < 6)) errors.Add("Invalid laptop support at " + i);
                         }
+
                     }
 
                     flows.AddRange(root.GetComponentsInChildren<PresentationFlowController>(true));
@@ -123,15 +129,6 @@ namespace Rehear.Evc.Editor
                             presentationController = behaviours[index];
                     }
                 }
-
-                for (var index = 0; index < EvcContractRules.RequiredAudienceIds.Length; index++)
-                {
-                    var required = EvcContractRules.RequiredAudienceIds[index];
-                    if (!ids.Contains(required))
-                        errors.Add("Missing audience id: " + required);
-                }
-                if (ids.Count != EvcContractRules.AudienceCount)
-                    errors.Add("Presentation scene must contain exactly six audience IDs.");
 
                 if (flows.Count != 1)
                     errors.Add("Presentation scene must contain exactly one PresentationFlowController.");

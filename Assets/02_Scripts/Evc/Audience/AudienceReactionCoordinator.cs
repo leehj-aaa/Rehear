@@ -46,8 +46,11 @@ namespace Rehear.Evc.Audience
 
         public void ConfigureAgents(AudienceAgent[] sceneAgents)
         {
+            CancelAll();
+            recentlyExecuted.Clear();
             agents = sceneAgents ?? Array.Empty<AudienceAgent>();
             RebuildAgentLookup();
+            foreach (var agent in agents) if (agent) agent.SetServerMode(serverMode);
         }
 
         public void SetServerMode(bool enabled)
@@ -207,14 +210,8 @@ namespace Rehear.Evc.Audience
         {
             RebuildAgentLookup();
             var errors = new List<string>();
-            for (var index = 0; index < EvcContractRules.RequiredAudienceIds.Length; index++)
-            {
-                var id = EvcContractRules.RequiredAudienceIds[index];
-                if (!agentLookup.ContainsKey(id))
-                    errors.Add("Missing audience agent: " + id);
-            }
-            if (agentLookup.Count != EvcContractRules.AudienceCount)
-                errors.Add("The scene must contain exactly six unique audience agents.");
+            if (agents.Length < 1 || agents.Length > EvcContractRules.MaxAudienceCount || agentLookup.Count != agents.Length)
+                errors.Add("The scene requires 1–10 agents with unique nonempty IDs.");
             return errors;
         }
 

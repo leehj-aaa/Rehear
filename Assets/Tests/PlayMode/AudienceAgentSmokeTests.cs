@@ -13,20 +13,43 @@ namespace Rehear.Evc.Tests
     public sealed class AudienceAgentSmokeTests
     {
         [UnityTest]
-        public IEnumerator SixConfiguredAgents_AreValidatedAsUnique()
+        public IEnumerator OneToTenDynamicAgents_AreValidatedAsUnique()
         {
-            var root = new GameObject("AudienceTestRoot");
-            var coordinator = root.AddComponent<AudienceReactionCoordinator>();
-            for (var index = 0; index < 6; index++)
+            for (int count = 1; count <= 10; count++)
             {
-                var agentObject = new GameObject("Agent" + index);
-                agentObject.transform.SetParent(root.transform);
-                agentObject.AddComponent<AudienceAgent>().Configure("audience_0" + (index + 1), null);
+                var root = new GameObject("AudienceTestRoot");
+                var agents = new AudienceAgent[count];
+                for (int i = 0; i < count; i++)
+                {
+                    var actor = new GameObject("Agent" + i); actor.transform.SetParent(root.transform);
+                    agents[i] = actor.AddComponent<AudienceAgent>(); agents[i].Configure("server-" + (100 - i), null);
+                }
+                var coordinator = root.AddComponent<AudienceReactionCoordinator>(); coordinator.ConfigureAgents(agents);
+                Assert.That(coordinator.ValidateSceneAgents(), Is.Empty);
+                Object.Destroy(root);
+                yield return null;
             }
+        }
 
+        [UnityTest]
+        public IEnumerator RemappingIds_RefreshesCommandLookupAndClearsDedupe()
+        {
+            var fixture = CreateFixture();
+            var agents = fixture.Agents;
+            agents[0].Configure("server-first", fixture.Registry);
+            fixture.Coordinator.ConfigureAgents(agents);
+            var command = Command("Face", "face.test", "same-sync", 50);
+            command.agent_id = "server-first";
+            fixture.Coordinator.HandleCommands("same-request", new[] { command });
             yield return null;
-            Assert.That(coordinator.ValidateSceneAgents(), Is.Empty);
-            Object.Destroy(root);
+            Assert.That(fixture.Players["Face"].PlayFrames.Count, Is.EqualTo(1));
+            agents[0].Configure("server-remapped", fixture.Registry);
+            fixture.Coordinator.ConfigureAgents(agents);
+            command.agent_id = "server-remapped";
+            fixture.Coordinator.HandleCommands("same-request", new[] { command });
+            yield return null;
+            Assert.That(fixture.Players["Face"].PlayFrames.Count, Is.EqualTo(2));
+            fixture.Dispose();
         }
 
         [UnityTest]
