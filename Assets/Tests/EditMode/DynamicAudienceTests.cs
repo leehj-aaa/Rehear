@@ -149,6 +149,46 @@ namespace Rehear.Evc.Tests
             }
         }
 
+        [Test]
+        public void ConferenceRoom_UsesSixEightTenChairsAndTenDistinctModels()
+        {
+            var scene = UnityEditor.SceneManagement.EditorSceneManager.OpenPreviewScene("Assets/01_Scene/Scene_02_Presentation.unity");
+            try
+            {
+                var type = Type.GetType("ConferenceSeatLayout, Assembly-CSharp", true);
+                var room = scene.GetRootGameObjects().SelectMany(r => r.GetComponentsInChildren(type, true)).Single();
+                type.GetMethod("Awake", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).Invoke(room, null);
+                var seating = scene.GetRootGameObjects().SelectMany(r => r.GetComponentsInChildren<AudienceSeating>(true)).Single();
+                seating.Initialize(43);
+                float[] lengths = new float[11];
+                foreach (int count in new[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 })
+                {
+                    seating.SetAudienceCount(count);
+                    int capacity = count <= 6 ? 6 : count <= 8 ? 8 : 10;
+                    var chairs = (Transform[])type.GetProperty("Chairs").GetValue(room);
+                    Assert.That(chairs.Count(c => c.gameObject.activeSelf), Is.EqualTo(capacity));
+                    Assert.That(seating.members.Length, Is.EqualTo(count));
+                    Assert.That(seating.members.Select(a => a.name).Distinct().Count(), Is.EqualTo(count));
+                    Assert.That(seating.seats.Count(s => s.Occupant), Is.EqualTo(count));
+                    Assert.That(seating.seats.Take(count).All(s => s.gameObject.activeSelf && s.Occupant), Is.True);
+                    lengths[count] = (float)type.GetProperty("TableLength").GetValue(room);
+                    var table = (Transform)type.GetProperty("Table").GetValue(room);
+                    var position = table.position;
+                    seating.SetAudienceCount(count);
+                    Assert.That(Vector3.Distance(table.position, position), Is.LessThan(.0001f));
+                }
+                Assert.That(lengths[1], Is.EqualTo(lengths[6]).Within(.001f));
+                Assert.That(lengths[7], Is.EqualTo(lengths[8]).Within(.001f));
+                Assert.That(lengths[9], Is.EqualTo(lengths[10]).Within(.001f));
+                Assert.That(lengths[8], Is.GreaterThanOrEqualTo(lengths[6]));
+                Assert.That(lengths[10], Is.GreaterThan(lengths[8]));
+                seating.ApplyServerProfiles(Enumerable.Range(0, 7).Select(i => new AudienceDto { agent_id = "bora-" + i }).ToArray());
+                Assert.That((int)type.GetProperty("ChairCapacity").GetValue(room), Is.EqualTo(8));
+                Assert.That(seating.members.Select(a => a.AgentId), Is.EqualTo(Enumerable.Range(0, 7).Select(i => "bora-" + i)));
+            }
+            finally { UnityEditor.SceneManagement.EditorSceneManager.ClosePreviewScene(scene); }
+        }
+
         private static AudienceSeating CreateLayout(GameObject root)
         {
             var layout = root.AddComponent<AudienceSeating>();

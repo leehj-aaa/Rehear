@@ -125,6 +125,13 @@ public sealed class PresentationSessionReady : MonoBehaviour
     {
         var camera = xrCamera ? xrCamera : Camera.main ? Camera.main.transform : null;
         if (!camera) return;
+        // Use the tracked camera for world-space input even when an overlay
+        // camera renders this canvas.
+        var canvas = GetComponent<Canvas>();
+        if (canvas) canvas.worldCamera = camera.GetComponent<Camera>();
+        foreach (var button in GetComponentsInChildren<Button>(true))
+            if (button.targetGraphic)
+                button.targetGraphic.canvasRenderer.cullTransparentMesh = false;
         var heading = Quaternion.Euler(0f, camera.eulerAngles.y, 0f);
         transform.SetPositionAndRotation(
             camera.position + heading * cameraLocalPosition,

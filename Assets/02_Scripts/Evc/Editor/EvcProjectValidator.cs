@@ -99,22 +99,21 @@ namespace Rehear.Evc.Editor
                     // prefab pool rather than requiring duplicate scene characters.
                     foreach (var seating in root.GetComponentsInChildren<AudienceSeating>(true))
                     {
-                        if (seating.audiencePrefabs == null || seating.audiencePrefabs.Length != 6 ||
-                            seating.actionRegistries == null || seating.actionRegistries.Length != 6 ||
+                        if (seating.audiencePrefabs == null || seating.audiencePrefabs.Length != 10 ||
                             seating.seats == null || seating.seats.Length != 10)
-                        { errors.Add("Audience seating requires six reusable prefabs and ten seats."); continue; }
+                        { errors.Add("Audience seating requires ten unique prefabs and seats."); continue; }
                         var seatIds = new HashSet<string>();
                         var chairIds = new HashSet<GameObject>();
                         var priority = new[] { "rear_left", "rear_right", "middle_left", "middle_right", "front_left", "front_right",
-                            "wall_left_inner", "wall_right_inner", "wall_left_outer", "wall_right_outer" };
+                            "extra_1_left", "extra_1_right", "extra_2_left", "extra_2_right" };
                         for (int i = 0; i < 10; i++)
                         {
                             var seat = seating.seats[i];
-                            if (!seating.audiencePrefabs[i % 6] || !seat)
+                            if (!seating.audiencePrefabs[i] || !seat)
                             { errors.Add("Missing audience seating reference at " + i); continue; }
                             if (!seatIds.Add(seat.SeatId) || seat.SeatId != priority[i]) errors.Add("Invalid seat priority at " + i);
                             if (!seat.chairRoot || !chairIds.Add(seat.chairRoot)) errors.Add("Missing or duplicate chair at " + i);
-                            if (seat.supportsLaptop != (i < 6)) errors.Add("Invalid laptop support at " + i);
+                            if (!seat.supportsLaptop || !seat.laptopAnchor) errors.Add("Invalid laptop support at " + i);
                         }
 
                     }

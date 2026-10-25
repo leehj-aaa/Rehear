@@ -1,9 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using Object = UnityEngine.Object;
 
 [InitializeOnLoad]
 public static class RehearDynamicAudienceSetup
@@ -17,61 +19,89 @@ public static class RehearDynamicAudienceSetup
         try { ConfigureScenes(); System.IO.File.WriteAllText("Temp/RehearDynamicAudience.result", "PASS"); }
         catch (Exception e) { System.IO.File.WriteAllText("Temp/RehearDynamicAudience.result", e.ToString()); }
     }
+
     [MenuItem("Rehear/Audience/Configure Dynamic Audience Scenes")]
     public static void ConfigureScenes()
     {
-        var presentation = SceneManager.GetSceneByPath("Assets/01_Scene/Scene_02_Presentation.unity");
-        if (!presentation.isLoaded) presentation = EditorSceneManager.OpenScene("Assets/01_Scene/Scene_02_Presentation.unity", OpenSceneMode.Additive);
-        var seating = presentation.GetRootGameObjects().SelectMany(r => r.GetComponentsInChildren<AudienceSeating>(true)).Single();
-        string[] priority = { "rear_left", "rear_right", "middle_left", "middle_right", "front_left", "front_right",
-            "wall_left_inner", "wall_right_inner", "wall_left_outer", "wall_right_outer" };
-        var allSeats = seating.GetComponentsInChildren<AudienceSeat>(true);
-        seating.seats = priority.Select(id => allSeats.Single(s => s.SeatId == id)).ToArray();
-        var sourceChairs = presentation.GetRootGameObjects().Single(r => r.name == "Chair");
-        BindChairs(seating, sourceChairs);
+        var presentation = ReloadClean("Assets/01_Scene/Scene_02_Presentation.unity");
+        var source = presentation.GetRootGameObjects().SelectMany(r => r.GetComponentsInChildren<AudienceSeating>(true)).Single();
+        var sourceRoom = presentation.GetRootGameObjects().SelectMany(r => r.GetComponentsInChildren<ConferenceSeatLayout>(true)).Single();
+        source.seats = sourceRoom.OrderedSeats;
+        for (int i = 0; i < 10; i++)
+        {
+            sourceRoom.SeatPool[i].chairRoot = sourceRoom.Chairs[i].gameObject;
+            sourceRoom.SeatPool[i].supportsLaptop = true;
+        }
         EditorSceneManager.MarkSceneDirty(presentation);
         EditorSceneManager.SaveScene(presentation);
 
-        var feedback = EditorSceneManager.OpenScene("Assets/01_Scene/Scene_03_Feedback.unity", OpenSceneMode.Additive);
+        var feedback = ReloadClean("Assets/01_Scene/Scene_03_Feedback.unity");
         var owner = feedback.GetRootGameObjects().SelectMany(r => r.GetComponentsInChildren<FeedbackAudienceApplause>(true)).Single();
         var oldSeating = owner.GetComponentInChildren<AudienceSeating>(true);
-        var copy = UnityEngine.Object.Instantiate(seating.gameObject);
-        SceneManager.MoveGameObjectToScene(copy, feedback);
-        copy.name = seating.gameObject.name;
-        copy.transform.SetParent(owner.transform, true);
-        foreach (var binding in copy.GetComponents<PresentationAudienceBindings>()) UnityEngine.Object.DestroyImmediate(binding);
-        UnityEngine.Object.DestroyImmediate(oldSeating.gameObject);
-        foreach (var old in feedback.GetRootGameObjects().Where(r => r.name == "Chair").ToArray()) UnityEngine.Object.DestroyImmediate(old);
-        var chairs = UnityEngine.Object.Instantiate(sourceChairs);
-        chairs.name = "Chair";
-        SceneManager.MoveGameObjectToScene(chairs, feedback);
-        var copiedSeating = copy.GetComponent<AudienceSeating>();
-        BindChairs(copiedSeating, chairs);
-        var serialized = new SerializedObject(owner);
-        serialized.FindProperty("seating").objectReferenceValue = copiedSeating;
+        var feedbackTable = feedback.GetRootGameObjects().SelectMany(r => r.GetComponentsInChildren<Transform>(true))
+            .Single(t => t.name == sourceRoom.Table.name);
+        var mapping = new Dictionary<Transform, Transform>();
+        GameObject Copy(GameObject original)
+        {
+            var clone = Object.Instantiate(original);
+            clone.name = original.name;
+            SceneManager.MoveGameObjectToScene(clone, feedback);
+            var from = original.GetComponentsInChildren<Transform>(true);
+            var to = clone.GetComponentsInChildren<Transform>(true);
+            for (int i = 0; i < from.Length; i++) mapping.Add(from[i], to[i]);
+            return clone;
+        }
+        Object.DestroyImmediate(oldSeating.gameObject);
+        foreach (var room in feedback.GetRootGameObjects().SelectMany(r => r.GetComponentsInChildren<ConferenceSeatLayout>(true)).ToArray()) Object.DestroyImmediate(room.gameObject);
+        foreach (var root in feedback.GetRootGameObjects().Where(r => r.name == "Chair").ToArray()) Object.DestroyImmediate(root);
+        var actors = Copy(source.gameObject);
+        actors.transform.SetParent(owner.transform, true);
+        foreach (var binding in actors.GetComponents<PresentationAudienceBindings>()) Object.DestroyImmediate(binding);
+        Copy(presentation.GetRootGameObjects().Single(r => r.name == "Chair"));
+        var roomCopy = Copy(sourceRoom.gameObject).GetComponent<ConferenceSeatLayout>();
+        var seating = actors.GetComponent<AudienceSeating>();
+        seating.seats = source.seats.Select(s => mapping[s.transform].GetComponent<AudienceSeat>()).ToArray();
+        foreach (var seat in sourceRoom.SeatPool)
+        {
+            var target = mapping[seat.transform].GetComponent<AudienceSeat>();
+            target.chairRoot = mapping[seat.chairRoot.transform].gameObject;
+            target.supportsLaptop = seat.supportsLaptop;
+        }
+        var serialized = new SerializedObject(roomCopy);
+        serialized.FindProperty("table").objectReferenceValue = feedbackTable;
+        serialized.FindProperty("audienceSeating").objectReferenceValue = seating;
+        Remap(serialized.FindProperty("chairs"), sourceRoom.Chairs.Select(t => (Object)mapping[t]).ToArray());
+        Remap(serialized.FindProperty("seatPool"), sourceRoom.SeatPool.Select(s => (Object)mapping[s.transform].GetComponent<AudienceSeat>()).ToArray());
+        var originalRoom = new SerializedObject(sourceRoom);
+        var existing = originalRoom.FindProperty("existingActors");
+        Remap(serialized.FindProperty("existingActors"), Enumerable.Range(0, existing.arraySize)
+            .Select(i => (Object)mapping[(Transform)existing.GetArrayElementAtIndex(i).objectReferenceValue]).ToArray());
         serialized.ApplyModifiedPropertiesWithoutUndo();
+        feedbackTable.SetPositionAndRotation(sourceRoom.Table.position, sourceRoom.Table.rotation);
+        feedbackTable.localScale = sourceRoom.Table.localScale;
+        GameObjectUtility.SetStaticEditorFlags(feedbackTable.gameObject, GameObjectUtility.GetStaticEditorFlags(sourceRoom.Table.gameObject));
+        var applause = new SerializedObject(owner);
+        applause.FindProperty("seating").objectReferenceValue = seating;
+        applause.ApplyModifiedPropertiesWithoutUndo();
         EditorSceneManager.MarkSceneDirty(feedback);
         EditorSceneManager.SaveScene(feedback);
-        Debug.Log("Dynamic audience: presentation and feedback configured with ten ordered seats and unique chairs.");
+        SceneManager.SetActiveScene(presentation);
+        Debug.Log("Dynamic audience integration: ten unique models and matching conference furniture in presentation/feedback.");
     }
-
-    private static void BindChairs(AudienceSeating seating, GameObject root)
+    private static void Remap(SerializedProperty property, Object[] values)
     {
-        var chairs = root.transform.Cast<Transform>().ToList();
-        if (chairs.Count != 10) throw new InvalidOperationException("Expected ten prepared chairs.");
-        foreach (var seat in seating.seats)
-        {
-            var chair = chairs.OrderBy(c => HorizontalDistance(c.position, seat.transform.position)).First();
-            if (HorizontalDistance(chair.position, seat.transform.position) > 1f)
-                throw new InvalidOperationException("No nearby chair for " + seat.SeatId);
-            seat.chairRoot = chair.gameObject;
-            seat.supportsLaptop = seat.row != "wall";
-            chairs.Remove(chair);
-            EditorUtility.SetDirty(seat);
-        }
-        EditorUtility.SetDirty(seating);
+        property.arraySize = values.Length;
+        for (int i = 0; i < values.Length; i++) property.GetArrayElementAtIndex(i).objectReferenceValue = values[i];
     }
-    private static float HorizontalDistance(Vector3 a, Vector3 b) => new Vector2(a.x - b.x, a.z - b.z).sqrMagnitude;
+    private static Scene ReloadClean(string path)
+    {
+        var scene = SceneManager.GetSceneByPath(path);
+        if (scene.isLoaded)
+        {
+            if (scene.isDirty) throw new InvalidOperationException("Save pending scene edits before integration: " + path);
+            EditorSceneManager.CloseScene(scene, true);
+        }
+        return EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
+    }
 }
-
 
