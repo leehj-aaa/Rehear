@@ -22,7 +22,7 @@ namespace Rehear.Evc.Audience
 
         public async Task RunAsync(string sessionId, string token, IPresentationClock clock,
             Func<bool> active, Action<AudienceReactionResponse> deliver, Action<string> error,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken, int pollIntervalMs = 250)
         {
             AudienceReactionRequest request = null;
             int lastSequence = 0;
@@ -63,12 +63,13 @@ namespace Rehear.Evc.Audience
                     if (!active() || !clock.IsRunning) return;
                     if (response.sequence > lastSequence)
                     {
+                        response.accepted_client_time_s = request.client_time_s;
                         deliver?.Invoke(response);
                         lastSequence = response.sequence;
                     }
                     request = null;
                     reportedError = false;
-                    await delay(250, cancellationToken);
+                    await delay(pollIntervalMs, cancellationToken);
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }

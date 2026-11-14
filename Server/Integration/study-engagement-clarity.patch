@@ -1,0 +1,79 @@
+diff --git a/sushi-fast/odi/EVC/state_engine.py b/sushi-fast/odi/EVC/state_engine.py
+--- a/sushi-fast/odi/EVC/state_engine.py
++++ b/sushi-fast/odi/EVC/state_engine.py
+@@ -230,10 +230,17 @@
+     if study_population and interest is not None and knowledge is not None:
+         # Retain context while allowing a later segment to reverse an earlier impression.
+         # C is a changing state, while the knowledge prior is fixed across segments.
+         engagement_target = clamp(2 * interest - 1 + sensitivity.E * delta.E)
+-        clarity_target = clamp(2 * knowledge - 1 + sensitivity.C * delta.C)
++        engagement = .65 * previous.E + .35 * engagement_target
++        # A single dip should not erase comprehension. Use the recent attention
++        # state, then discount new positive evidence and apply a bounded cost.
++        recent_attention = .65 * previous.E + .35 * engagement
++        attention_loss = max(0.0, (-recent_attention - .25) / .75)
++        clarity_evidence = sensitivity.C * delta.C
++        clarity_evidence -= max(0.0, clarity_evidence) * .40 * attention_loss
++        clarity_target = clamp(2 * knowledge - 1 + clarity_evidence - .24 * attention_loss)
+         return AudienceState(
+-            E=.65 * previous.E + .35 * engagement_target,
++            E=engagement,
+-            V=previous.V + delta.V,
++            V=.65 * previous.V + .35 * clamp(.8 * delta.V),
+             C=.65 * previous.C + .35 * clarity_target,
+         ), sensitivity
+diff --git a/sushi-fast/odi/EVC/tests/test_study_engagement_clarity.py b/sushi-fast/odi/EVC/tests/test_study_engagement_clarity.py
+new file mode 100644
+--- /dev/null
++++ b/sushi-fast/odi/EVC/tests/test_study_engagement_clarity.py
+@@ -0,0 +1,50 @@
++from odi.EVC.schema import AudienceState, SmartStartOptions
++from odi.EVC.state_engine import initialize_audiences, update_audience_state
++
++
++def test_sustained_low_engagement_slows_comprehension_and_allows_recovery():
++    options = SmartStartOptions(presentation_title="Attention check", audience_count=10)
++    audience = initialize_audiences(options, 17)[0]
++    profile = audience.profile.model_copy(update={"topic_interest": .5, "prior_knowledge": .5})
++    agent = audience.model_copy(update={"profile": profile})
++    evidence = AudienceState(E=0, V=0, C=.4)
++
++    def update(engagement, study_population=True, delta=evidence):
++        agent.state = AudienceState(E=engagement, V=0, C=.2)
++        return update_audience_state(agent, delta, .5, .5, study_population=study_population)[0]
++
++    attentive = update(.6)
++    briefly_distracted = update(0, delta=AudienceState(E=-1, V=0, C=.4))
++    distracted = update(-.8)
++    assert distracted.C < attentive.C - .05
++    assert briefly_distracted.C == attentive.C
++    assert update(-.8, False).C == update(.6, False).C
++
++    agent.state = distracted
++    for _ in range(8):
++        agent.state, _ = update_audience_state(
++            agent, AudienceState(E=.8, V=0, C=.4), .5, .5, study_population=True
++        )
++    assert agent.state.E > 0
++    assert agent.state.C > attentive.C
++
++    # Even with low engagement, a higher knowledge prior still helps.
++    baseline = update(-.8)
++    agent.profile = agent.profile.model_copy(update={"prior_knowledge": .65})
++    assert update(-.8).C > baseline.C
++
++
++def test_study_valence_retains_context_without_accumulating_early_penalties():
++    options = SmartStartOptions(presentation_title="Valence check", audience_count=10)
++    agent = initialize_audiences(options, 17)[0]
++    agent.state = AudienceState(E=0, V=0, C=0)
++    for evidence in (-.4, -.5):
++        agent.state, _ = update_audience_state(
++            agent, AudienceState(E=0, V=evidence, C=0), .5, .5, study_population=True
++        )
++    assert -.25 < agent.state.V < -.15
++    for _ in range(6):
++        agent.state, _ = update_audience_state(
++            agent, AudienceState(E=0, V=.3, C=0), .5, .5, study_population=True
++        )
++    assert agent.state.V > .15

@@ -74,6 +74,22 @@ public static class AudienceAnimationCatalogBuilder
         );
 
         AddSharedActClips(entries);
+        AddFaceClips(entries);
+
+        foreach (var previous in catalog.Entries)
+        {
+            if (AudienceAnimationCatalog.IsClarityRecovery(previous.variationId))
+                entries[previous.variationId] = previous;
+            else if (previous.oneShot && entries.TryGetValue(previous.variationId, out var current))
+            {
+                current.oneShot = true;
+                // Keep installed, retargeted Generic clips when rebuilding the catalog.
+                if (previous.maleClip && AssetDatabase.GetAssetPath(previous.maleClip).StartsWith(ClipsRoot + "/Recovery/", StringComparison.Ordinal))
+                    current.maleClip = previous.maleClip;
+                if (previous.femaleClip && AssetDatabase.GetAssetPath(previous.femaleClip).StartsWith(ClipsRoot + "/Recovery/", StringComparison.Ordinal))
+                    current.femaleClip = previous.femaleClip;
+            }
+        }
 
         List<AudienceAnimationCatalog.Entry>
             sortedEntries =
@@ -118,6 +134,42 @@ public static class AudienceAnimationCatalogBuilder
 
         Selection.activeObject = catalog;
         EditorGUIUtility.PingObject(catalog);
+    }
+
+    private static void AddFaceClips(Dictionary<string, AudienceAnimationCatalog.Entry> entries)
+    {
+        const string faceFolder = ClipsRoot + "/Face";
+        if (!AssetDatabase.IsValidFolder(faceFolder)) return;
+        foreach (string guid in AssetDatabase.FindAssets("t:AnimationClip", new[] { faceFolder }))
+        {
+            string path = AssetDatabase.GUIDToAssetPath(guid);
+            string stem = Path.GetFileNameWithoutExtension(path);
+            bool female = stem.EndsWith("_F", StringComparison.OrdinalIgnoreCase);
+            if (!female && !stem.EndsWith("_M", StringComparison.OrdinalIgnoreCase)) continue;
+            string variation = CreateVariationId(stem);
+            if (!AudienceAnimationCatalog.IsFaceReaction(variation)) continue;
+            var clip = LoadMainAnimationClip(path);
+            if (!clip) continue;
+            var curves = AnimationUtility.GetCurveBindings(clip)
+                .Where(binding => binding.type == typeof(SkinnedMeshRenderer) &&
+                    binding.propertyName.StartsWith("blendShape.", StringComparison.Ordinal))
+                .GroupBy(binding => AudienceAnimationCatalog.BlendShapeKey(binding.propertyName),
+                    StringComparer.OrdinalIgnoreCase)
+                .Select(group => new AudienceAnimationCatalog.FaceCurve
+                {
+                    shape = group.Key,
+                    weight = AnimationUtility.GetEditorCurve(clip, group.First())
+                })
+                .Where(channel => channel.weight != null && channel.weight.length > 0).ToArray();
+            if (curves.Length == 0)
+            {
+                Debug.LogWarning("Audience face clip has no blend shape curves: " + path);
+                continue;
+            }
+            var entry = GetOrCreateEntry(variation, entries);
+            if (female) entry.femaleFace = curves;
+            else entry.maleFace = curves;
+        }
     }
 
     private static void AddGenderFolder(
@@ -171,6 +223,7 @@ public static class AudienceAnimationCatalogBuilder
                 CreateVariationId(
                     fileName
                 );
+            if (AudienceAnimationCatalog.IsClarityRecovery(variationId)) continue;
 
             AnimationClip clip =
                 LoadMainAnimationClip(

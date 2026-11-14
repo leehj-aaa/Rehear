@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Rehear.Evc.Audience;
 using Rehear.Evc.Contracts;
+using Rehear.Evc.Presentation;
 using UnityEngine;
 
 [DefaultExecutionOrder(-200)]
@@ -59,7 +60,7 @@ public sealed class AudienceSeating : MonoBehaviour
         audiencePrefabs = prefabPool.Take(activeSeats.Length).ToArray();
     }
 
-    private void Awake() => Initialize(Environment.TickCount);
+    private void Awake() => Initialize(AudienceExperiment.SeedFor(gameObject.scene.name) ?? Environment.TickCount);
     public void Initialize(int seed)
     {
         if (initialized && laptopRandom != null) return;
@@ -91,6 +92,10 @@ public sealed class AudienceSeating : MonoBehaviour
         {
             if (laptopPrefabs.Any(p => !p)) throw new InvalidOperationException("Missing laptop prefab.");
             foreach (var legacy in laptops ?? Array.Empty<GameObject>()) if (legacy) legacy.SetActive(false);
+            // Saved editor previews survive into Play mode. Reuse them instead of
+            // leaving a second set visible underneath newly spawned laptops.
+            foreach (Transform child in transform)
+                if (laptopPrefabs.Any(p => child.name == p.name)) child.gameObject.SetActive(false);
             for (int i = 0; i < Mathf.Clamp(InitialLaptopTarget, 0, count); i++) laptopPool.Add(CreateLaptop());
         }
         else laptopPool.AddRange((laptops ?? Array.Empty<GameObject>()).Where(l=>l));
@@ -177,7 +182,9 @@ public sealed class AudienceSeating : MonoBehaviour
             ? laptopPrefabs.FirstOrDefault(p => !laptopPool.Any(l => l.name == p.name))
             : laptopPool[0];
         if (!prefab) throw new InvalidOperationException("Every configured laptop model is already assigned.");
-        var instance = SpawnPrefab(prefab);
+        var existing = transform.Cast<Transform>().FirstOrDefault(child =>
+            child.name == prefab.name && !laptopPool.Contains(child.gameObject));
+        var instance = existing ? existing.gameObject : SpawnPrefab(prefab);
         instance.name = prefab.name;
         instance.SetActive(false);
         return instance;

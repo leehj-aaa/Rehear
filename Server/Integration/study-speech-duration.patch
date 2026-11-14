@@ -1,0 +1,82 @@
+diff --git a/sushi-fast/odi/EVC/state_engine.py b/sushi-fast/odi/EVC/state_engine.py
+--- a/sushi-fast/odi/EVC/state_engine.py
++++ b/sushi-fast/odi/EVC/state_engine.py
+@@ -250,6 +250,7 @@
+     prior_knowledge: float,
+     *,
+     study_population: bool = False,
++    speech_duration_s: float | None = None,
+ ) -> tuple[AudienceState, StateSensitivity]:
+     interest = agent.profile.topic_interest
+     knowledge = agent.profile.prior_knowledge
+@@ -262,21 +263,25 @@
+     )
+     previous = agent.state
+     if study_population and interest is not None and knowledge is not None:
++        # Preserve the original 35% gain over eight seconds of speech. With
++        # shorter segments, compose retention over time instead of per request.
++        retention = .65 if not speech_duration_s else .65 ** (speech_duration_s / 8.0)
++        gain = 1.0 - retention
+         # Retain context while allowing a later segment to reverse an earlier impression.
+         # C is a changing state, while the knowledge prior is fixed across segments.
+         engagement_target = clamp(2 * interest - 1 + sensitivity.E * delta.E)
+-        engagement = .65 * previous.E + .35 * engagement_target
++        engagement = retention * previous.E + gain * engagement_target
+         # A single dip should not erase comprehension. Use the recent attention
+         # state, then discount new positive evidence and apply a bounded cost.
+-        recent_attention = .65 * previous.E + .35 * engagement
++        recent_attention = retention * previous.E + gain * engagement
+         attention_loss = max(0.0, (-recent_attention - .25) / .75)
+         clarity_evidence = sensitivity.C * delta.C
+         clarity_evidence -= max(0.0, clarity_evidence) * .40 * attention_loss
+         clarity_target = clamp(2 * knowledge - 1 + clarity_evidence - .24 * attention_loss)
+         return AudienceState(
+             E=engagement,
+-            V=.65 * previous.V + .35 * clamp(.8 * delta.V),
+-            C=.65 * previous.C + .35 * clarity_target,
++            V=retention * previous.V + gain * clamp(.8 * delta.V),
++            C=retention * previous.C + gain * clarity_target,
+         ), sensitivity
+     return AudienceState(
+         E=previous.E + sensitivity.E * delta.E,
+diff --git a/sushi-fast/odi/EVC/reaction_scheduler.py b/sushi-fast/odi/EVC/reaction_scheduler.py
+--- a/sushi-fast/odi/EVC/reaction_scheduler.py
++++ b/sushi-fast/odi/EVC/reaction_scheduler.py
+@@ -84,6 +84,7 @@
+     # A stalled poll must not release six overdue decisions in one frame.
+     MIN_SEPARATION = 0.35
+     STUDY_EVIDENCE_SPACING = 0.24
++    WEIGHT_STUDY_EVIDENCE_BY_DURATION = False
+     CORE_CHANGE_MIN = .12
+     CLOSED_POSTURE_QUIET_SECONDS = 11.5
+     CLOSED_POSTURE_OPENING_SECONDS = 20.0
+@@ -189,7 +190,8 @@
+             listener.quiet_seconds = listener.quiet_seconds + evidence.metrics.duration_s if evidence.is_quiet else 0.0
+             agent.state, sensitivity = update_audience_state(
+                 agent, evidence.delta, self.interest, self.knowledge,
+-                study_population=len(self.listeners) == 10 and not evidence.is_quiet)
++                study_population=len(self.listeners) == 10 and not evidence.is_quiet,
++                speech_duration_s=evidence.metrics.duration_s if self.WEIGHT_STUDY_EVIDENCE_BY_DURATION else None)
+             update_engagement_counters(agent)
+             if len(self.listeners) == 10:
+                 if agent.state.C <= self.RECOVERY_LOW:
+diff --git a/sushi-fast/odi/EVC/pipeline.py b/sushi-fast/odi/EVC/pipeline.py
+--- a/sushi-fast/odi/EVC/pipeline.py
++++ b/sushi-fast/odi/EVC/pipeline.py
+@@ -239,6 +239,8 @@
+         # suppress the same seats. Keep the persisted audience list in canonical order.
+         offset = record.step % len(working_agents) if working_agents else 0
+         selection_order = working_agents[offset:] + working_agents[:offset]
++        speech_duration = (speech_metrics.duration_s if record.reaction_scheduler is not None and
++                           record.reaction_scheduler.WEIGHT_STUDY_EVIDENCE_BY_DURATION else None)
+         for agent in selection_order:
+             previous_state = agent.state.model_copy()
+             next_state, sensitivity = update_audience_state(
+@@ -247,6 +249,7 @@
+                 record.topic_interest,
+                 record.prior_knowledge,
+                 study_population=len(working_agents) == 10 and not is_quiet,
++                speech_duration_s=speech_duration,
+             )
+             agent.state = next_state
+             update_engagement_counters(agent)

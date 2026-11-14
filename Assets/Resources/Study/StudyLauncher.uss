@@ -1,0 +1,247 @@
+.study-ui {
+    --indigo: #0033ff;
+    --ink: #030812;
+    --secondary-ink: #353841;
+    --muted: #616678;
+    --outline: #caced9;
+    --white: #ffffff;
+    --radius-control: 8px;
+    -unity-font-definition: url("../../07_Fonts/Pretendard-Regular.otf");
+    color: var(--ink);
+    flex-grow: 1;
+}
+
+.study-scroll {
+    flex-grow: 1;
+}
+
+.study-scroll .unity-scroll-view__content-container {
+    align-items: center;
+}
+
+.study-card {
+    width: 94%;
+    max-width: 660px;
+    margin-top: 112px;
+    margin-bottom: 32px;
+    padding: 28px 32px 30px 32px;
+    background-color: rgba(255, 255, 255, 0.94);
+    border-width: 2px;
+    border-color: var(--white);
+    border-radius: 32px;
+    overflow: hidden;
+}
+
+.study-glow {
+    position: absolute;
+    top: -10px;
+    left: 0;
+    right: 0;
+    height: 124px;
+    background-image: url("../../Textures/UI/FigmaOpening/top-radial.png");
+    -unity-background-scale-mode: stretch-to-fill;
+    opacity: 0.42;
+}
+
+.study-byline {
+    -unity-font-definition: url("../../07_Fonts/Pretendard-Medium.otf");
+    color: var(--indigo);
+    font-size: 15px;
+    margin: 0 0 7px 0;
+}
+
+.study-title {
+    -unity-font-definition: url("../../07_Fonts/Pretendard-Bold.otf");
+    font-size: 36px;
+    margin: 0 0 4px 0;
+    white-space: normal;
+}
+
+.study-description {
+    color: var(--secondary-ink);
+    font-size: 17px;
+    margin: 0 0 20px 0;
+    white-space: normal;
+}
+
+.study-section {
+    -unity-font-definition: url("../../07_Fonts/Pretendard-Bold.otf");
+    font-size: 18px;
+    margin: 0 0 8px 0;
+}
+
+.study-decks {
+    flex-direction: row;
+    margin: 0 -5px 18px -5px;
+}
+
+.study-deck {
+    flex-direction: column;
+    flex-grow: 1;
+    flex-basis: 0;
+    min-width: 0;
+    height: 88px;
+    margin: 0 5px;
+    padding: 6px 10px;
+    justify-content: center;
+    align-items: center;
+    border-width: 1px;
+    border-color: var(--outline);
+    border-radius: var(--radius-control);
+    background-color: var(--white);
+    color: var(--ink);
+}
+
+.study-deck:hover,
+.study-deck:focus,
+.study-field .unity-text-field__input:focus {
+    border-color: var(--indigo);
+}
+
+.study-upload-icon {
+    width: 30px;
+    height: 30px;
+    background-image: url("upload.svg");
+    background-size: contain;
+}
+
+.study-deck-title {
+    -unity-font-definition: url("../../07_Fonts/Pretendard-Medium.otf");
+    font-size: 16px;
+    margin: 2px 0 0 0;
+}
+
+.study-deck-status {
+    max-width: 100%;
+    margin: 2px 0 0 0;
+    color: var(--muted);
+    font-size: 14px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.study-deck--test:disabled {
+    opacity: 1;
+}
+
+.study-deck--test .study-deck-status {
+    -unity-text-align: middle-center;
+    white-space: normal;
+}
+
+.study-field {
+    margin: 0;
+}
+
+.study-field .unity-text-field__input {
+    -unity-font-definition: url("../../07_Fonts/Pretendard-Regular.otf");
+    -unity-text-align: middle-left;
+    height: 50px;
+    padding-left: 20px;
+    padding-right: 11px;
+    font-size: 18px;
+    border-width: 1px;
+    border-color: var(--outline);
+    border-radius: var(--radius-control);
+    background-color: var(--white);
+    color: var(--ink);
+}
+
+.study-field .unity-base-text-field__input--placeholder {
+    color: #969cac;
+}
+
+.study-consent {
+    margin: 13px 0 2px 0;
+}
+
+.study-consent .unity-toggle__input {
+    align-items: center;
+}
+
+.study-consent .unity-toggle__checkmark {
+    width: 24px;
+    height: 24px;
+    flex-shrink: 0;
+    margin-right: 8px;
+    background-color: transparent;
+    border-width: 0;
+    background-image: url("consent-empty.svg");
+    background-size: contain;
+}
+
+.study-consent:checked .unity-toggle__checkmark {
+    background-image: url("consent-checked.svg");
+}
+
+.study-consent .unity-toggle__text {
+    white-space: normal;
+    color: var(--secondary-ink);
+    font-size: 15px;
+}
+
+.study-status {
+    margin: 8px 0 0 0;
+    color: var(--secondary-ink);
+    font-size: 15px;
+    white-space: normal;
+}
+
+.study-primary, .study-secondary {
+    height: 50px;
+    margin: 14px 0 0 0;
+    padding: 0 12px;
+    border-width: 0;
+    border-radius: var(--radius-control);
+    -unity-font-definition: url("../../07_Fonts/Pretendard-Medium.otf");
+    font-size: 18px;
+}
+
+.study-primary {
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    background-color: var(--indigo);
+    color: var(--white);
+}
+
+.study-primary:hover, .study-primary:focus {
+    background-color: #0028cc;
+}
+
+.study-primary:disabled {
+    opacity: 1;
+    background-color: var(--outline);
+    color: var(--secondary-ink);
+}
+
+.study-primary-title {
+    margin: 0;
+    -unity-font-definition: url("../../07_Fonts/Pretendard-Medium.otf");
+    font-size: 18px;
+}
+
+.study-arrow {
+    width: 24px;
+    height: 24px;
+    margin-left: 10px;
+    background-image: url("arrow-left.svg");
+    background-size: contain;
+    rotate: 180deg;
+}
+
+.study-primary:disabled .study-arrow {
+    -unity-background-image-tint-color: #353841;
+}
+
+.study-secondary {
+    background-color: var(--white);
+    color: var(--ink);
+    border-width: 1px;
+    border-color: var(--outline);
+}
+
+.study-secondary:hover, .study-secondary:focus {
+    border-color: var(--indigo);
+}

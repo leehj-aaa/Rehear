@@ -193,12 +193,11 @@ internal static class RehearGripScenePreview
             Undo.RecordObjects(view.steps, "Show grip guide");
             Undo.RecordObjects(guide.GetComponentsInChildren<TMP_Text>(true), "Grip guide text");
             Undo.RecordObject(guide.gameObject, "Show grip guide");
-            Undo.RecordObject(guide.continueButton, "Preview guide button");
+            Undo.RecordObject(guide.continueButton.gameObject, "Hide guide button");
             if (view.deskDirectionHints) Undo.RecordObject(view.deskDirectionHints, "Hide navigation");
             if (view.scriptDirectionHints) Undo.RecordObject(view.scriptDirectionHints, "Hide navigation");
             view.Show(-1);
             guide.Show("중지로 그립을 눌러요", "오른손 컨트롤러 옆면의 파란 버튼을 확인해 주세요.\n그립을 쥐면 일시정지하고, 놓았다 다시 쥐면 재개해요.");
-            guide.SetReady(true);
             foreach (var label in guide.GetComponentsInChildren<TMP_Text>()) label.ForceMeshUpdate(true);
             Canvas.ForceUpdateCanvases();
             EditorSceneManager.MarkSceneDirty(scene);

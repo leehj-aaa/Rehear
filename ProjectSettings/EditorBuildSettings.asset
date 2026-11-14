@@ -6,6 +6,9 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
+    path: Assets/01_Scene/Scene_Study.unity
+    guid: 9653544bdf19489880203185f0a3cc9f
+  - enabled: 1
     path: Assets/01_Scene/Scene_00.unity
     guid: c2297e04ba743474e859d7bc8391f4b4
   - enabled: 1
@@ -20,6 +23,9 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/01_Scene/Scene_03_Feedback.unity
     guid: e5767bcff39f3db48bf9b1a6ff9cdd83
+  - enabled: 1
+    path: Assets/01_Scene/Scene_02_Presentation_Random.unity
+    guid: 5f1524030ccd4b4b8eda98b047cb533f
   m_configObjects:
     Unity.XR.Oculus.Settings: {fileID: 11400000, guid: bfa1182bd221b4ca89619141f66f1260, type: 2}
     Unity.XR.WindowsMR.Settings: {fileID: 11400000, guid: dc5a169419fa04987b057f65238cf3ba, type: 2}

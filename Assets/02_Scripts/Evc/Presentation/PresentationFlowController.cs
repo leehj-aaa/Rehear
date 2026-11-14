@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Rehear.Evc.Audio;
@@ -32,6 +33,7 @@ namespace Rehear.Evc.Presentation
         [SerializeField] private EvcEnvironmentConfig environmentConfig;
         [SerializeField] private AudioSegmentCapture audioCapture;
         [SerializeField] private AudienceReactionCoordinator audienceCoordinator;
+        [SerializeField] private bool useRandomAudienceReactions;
         [SerializeField] private bool autoStart;
         [SerializeField] private string language = "ko-KR";
 
@@ -43,18 +45,45 @@ namespace Rehear.Evc.Presentation
         private PresentationQuestionService questionService;
         private Task startTask;
         private int lastSlideIndex;
+        private int pendingSlideTransition = -1;
         private bool presentationFinalizedForQuestions;
         private PresentationReportService reportService;
         private bool questionFlowStarted;
         private bool pausedByApplication;
         private CancellationTokenSource reactionCancellation;
+        private StudyRecorder study;
+        private const float QuietGraceSeconds = 4f;
+        private float continuousQuietSeconds;
+        private bool sendQuietEvidence;
+        private int startAttempt;
+        private int lastChangedSlide = -1;
+        private double lastSlideChangeTime;
         
 
         public ReportFeedback CurrentReport { get; private set; }
         public event Action<PresentationFlowState, string> StateChanged;
+        public event Action SlideTransitioned;
+        public event Action HumorDetected;
 
         public PresentationFlowState State { get; private set; } = PresentationFlowState.Idle;
         public IPresentationClock Clock => clock;
+        public bool UsesRandomAudienceReactions => useRandomAudienceReactions;
+        public StudyRecorder Study => study;
+        public bool StudyAudienceFinished { get; private set; }
+        public float LocalMaxSegmentSeconds { get; private set; } = 4f;
+        public bool UsesSpeechPauseSegmentation
+        {
+            get
+            {
+#if UNITY_EDITOR
+                return EvcEnvironmentConfig.UseLocalRecordingServer;
+#else
+                return false;
+#endif
+            }
+        }
+        public bool HasSpeechPause => UsesSpeechPauseSegmentation && updateService?.PendingCount == 0 &&
+            audioCapture != null && audioCapture.HasSpeechPause();
         public IReadOnlyList<GeneratedQuestion> Questions { get; private set; } = Array.Empty<GeneratedQuestion>();
         public bool CanRetryQuestions =>
                     questionFlowStarted &&
@@ -84,6 +113,36 @@ namespace Rehear.Evc.Presentation
             return startTask;
         }
 
+        public void MarkSlideTransition(int slideIndex)
+        {
+            if (State != PresentationFlowState.Running || StudyAudienceFinished || clock.IsPaused) return;
+            pendingSlideTransition = slideIndex;
+            lastChangedSlide = slideIndex;
+            lastSlideChangeTime = clock.ElapsedSeconds;
+            if (!useRandomAudienceReactions) SlideTransitioned?.Invoke();
+        }
+
+        public void SubmitLocalReaction(UnityCommandDto command, string trigger)
+        {
+            if (useRandomAudienceReactions || audienceCoordinator == null ||
+                StudyAudienceFinished || State != PresentationFlowState.Running || clock.IsPaused) return;
+            var response = new AudienceReactionResponse
+            {
+                request_id = "local-" + Guid.NewGuid().ToString("N"),
+                accepted_client_time_s = clock.ElapsedSeconds,
+                commands = new[] { command },
+                study_decision = new ReactionStudyDecision
+                {
+                    input_feature_code = trigger,
+                    mapping_rule_id = new[] { command.action_id },
+                    intended_trigger = trigger,
+                    trigger_timestamp_sec = clock.ElapsedSeconds
+                }
+            };
+            study?.RecordOpportunity(response, clock.ElapsedSeconds, replay: false);
+            audienceCoordinator.HandleCommands(response.request_id, response.commands);
+        }
+
         public async Task FlushSegmentAsync(
             string utterancePosition,
             int currentSlideIndex,
@@ -100,16 +159,44 @@ namespace Rehear.Evc.Presentation
             );
 
             var audio = audioCapture.FlushSegment();
-            if (audio == null)
+            string position = string.IsNullOrEmpty(utterancePosition)
+                ? audioCapture.LastUtterancePosition : utterancePosition;
+            if (audio != null && pendingSlideTransition == currentSlideIndex)
+            {
+                position = "slide_transition";
+                pendingSlideTransition = -1;
+            }
+            study?.Record(new StudyEvent
+            {
+                event_type = "audio_capture", time_sec = clock.ElapsedSeconds, slide_index = currentSlideIndex,
+                status = audio == null ? "no_segment" : "captured",
+                reason = audio == null ? (audioCapture.LastQuietSegmentSeconds > 0f ? "silence" : null) : position
+            });
+            float quietEvidence = 0f;
+            float capturedQuiet = audioCapture.LastQuietSegmentSeconds;
+            if (sendQuietEvidence && State == PresentationFlowState.Running &&
+                string.IsNullOrEmpty(utterancePosition) && capturedQuiet > 0f)
+            {
+                float remainingGrace = Mathf.Max(0f, QuietGraceSeconds - continuousQuietSeconds);
+                continuousQuietSeconds += capturedQuiet;
+                quietEvidence = Mathf.Clamp(capturedQuiet - remainingGrace, 0f, 30f);
+                if (quietEvidence < .1f) quietEvidence = 0f;
+            }
+            else
+            {
+                continuousQuietSeconds = 0f;
+            }
+            if (audio == null && quietEvidence <= 0f)
                 return;
 
             await updateService.EnqueueAsync(new AudioSegmentPayload
             {
                 Audio = audio,
                 ClientTimeSeconds = clock.ElapsedSeconds,
+                StudySlideIndex = currentSlideIndex,
                 SlideIndex = lastSlideIndex,
-                UtterancePosition = string.IsNullOrEmpty(utterancePosition)
-                    ? audioCapture.LastUtterancePosition : utterancePosition,
+                UtterancePosition = quietEvidence > 0f ? "silence_or_pause" : position,
+                QuietSeconds = quietEvidence,
                 Language = language
             }, cancellationToken);
         }
@@ -127,6 +214,7 @@ namespace Rehear.Evc.Presentation
             );
             // Capture the valid remainder before stopping the microphone. The capture
             // policy still filters silence and segments below the minimum duration.
+            continuousQuietSeconds = 0f;
             var pendingSegment = FlushSegmentAsync("utterance_boundary", currentSlideIndex, cancellationToken);
             audioCapture?.StopCapture();
             clock.Pause();
@@ -241,10 +329,73 @@ namespace Rehear.Evc.Presentation
             SetState(PresentationFlowState.Stopped, string.Empty);
         }
 
+        public void FinishStudyAudience()
+        {
+            if (StudyAudienceFinished) return;
+            StudyAudienceFinished = true;
+            reactionCancellation?.Cancel();
+            audienceCoordinator?.EnterQuestionPhase();
+        }
+
+        public async Task FinishStudyRoundAsync(int slideIndex, CancellationToken cancellationToken)
+        {
+            FinishStudyAudience();
+            try
+            {
+                await PauseAsync(slideIndex, cancellationToken);
+            }
+            catch (Exception error) when (!(error is OperationCanceledException))
+            {
+                study?.Record(new StudyEvent { event_type = "technical_error",
+                    time_sec = clock.ElapsedSeconds, technical_error_code = error.GetType().Name, source = "final_audio" });
+            }
+            if (updateService != null)
+            {
+                updateService.StopAccepting();
+                await updateService.WhenIdleAsync(cancellationToken);
+            }
+#if UNITY_EDITOR
+            if (study != null && EvcEnvironmentConfig.UseLocalRecordingServer && reportService != null)
+            {
+                try
+                {
+                    var report = await reportService.FinishAfterLastSegmentAsync(study.DurationSeconds, 0, cancellationToken);
+                    study.SaveRoundEvaluationEvidence(report);
+                }
+                catch (Exception error) when (error is EvcApiException || error is System.IO.IOException ||
+                    error is UnauthorizedAccessException)
+                {
+                    study.Record(new StudyEvent { event_type = "study_report_unavailable", time_sec = clock.ElapsedSeconds,
+                        technical_error_code = error is EvcApiException apiError ? apiError.ErrorCode : error.GetType().Name });
+                }
+            }
+#endif
+        }
+
+        public void SubmitStudyControlReaction(AudienceReactionResponse response)
+        {
+            if (study == null || StudyAudienceFinished || !useRandomAudienceReactions ||
+                State != PresentationFlowState.Running || clock.IsPaused)
+                return;
+            study.RecordOpportunity(response, clock.ElapsedSeconds, replay: true);
+            audienceCoordinator?.HandleIndependentReaction(response);
+        }
+
         private async Task StartInternalAsync(CancellationToken cancellationToken)
         {
+            StudyAudienceFinished = false;
+            pendingSlideTransition = -1;
+            lastChangedSlide = -1;
+            continuousQuietSeconds = 0f;
+            study = AudienceExperiment.IsStudyRound(gameObject.scene.name) ? AudienceExperiment.Study : null;
+            audienceCoordinator?.SetStudyRecorder(study);
             questionFlowStarted = false;
             presentationFinalizedForQuestions = false;
+            int attempt = ++startAttempt;
+            var startup = System.Diagnostics.Stopwatch.StartNew();
+            string phase = "configuration";
+            study?.Record(new StudyEvent { event_type = "round_start_attempt", start_attempt = attempt,
+                evc_server_base_url = environmentConfig?.ServerBaseUrl });
 
             SetState(PresentationFlowState.Starting, string.Empty);
             try
@@ -254,7 +405,21 @@ namespace Rehear.Evc.Presentation
                 if (!environmentConfig.TryValidate(out var configError))
                     throw new InvalidOperationException(configError);
                 if (!PresentationSessionContext.Current.HasPresentation)
-                    throw new InvalidOperationException("PIN 세션 데이터가 준비되지 않았습니다.");
+                    throw new InvalidOperationException("발표 자료가 준비되지 않았습니다.");
+
+                Func<CancellationToken, Task> ensureLocalReady = null;
+#if UNITY_EDITOR
+                if (EvcEnvironmentConfig.UseLocalRecordingServer &&
+                    EvcEnvironmentConfig.EnsureLocalRecordingReadyAsync != null)
+                    ensureLocalReady = EvcEnvironmentConfig.EnsureLocalRecordingReadyAsync;
+#endif
+                if (ensureLocalReady != null)
+                {
+                    phase = "local_server_health";
+                    await ensureLocalReady(cancellationToken);
+                    study?.Record(new StudyEvent { event_type = "round_start_ready", startup_phase = phase,
+                        start_attempt = attempt, startup_elapsed_sec = startup.Elapsed.TotalSeconds });
+                }
 
                 updateService?.Dispose();
                 updateService = null;
@@ -268,8 +433,14 @@ namespace Rehear.Evc.Presentation
                     apiClient,
                     PresentationSessionContext.Current,
                     sessionService,
-                    audienceCoordinator,
-                    environmentConfig.TransientRetryCount);
+                    useRandomAudienceReactions ? null : audienceCoordinator,
+                    environmentConfig.TransientRetryCount, study: study, studyClock: clock,
+                    onHumorCue: at =>
+                    {
+                        if (!useRandomAudienceReactions && !StudyAudienceFinished && State == PresentationFlowState.Running &&
+                            !clock.IsPaused && clock.ElapsedSeconds - at <= 3.5)
+                            HumorDetected?.Invoke();
+                    });
                 questionService = new PresentationQuestionService(
                     apiClient,
                     PresentationSessionContext.Current,
@@ -282,41 +453,145 @@ namespace Rehear.Evc.Presentation
                         environmentConfig.TransientRetryCount
                     );
 
-CurrentReport = null;
+                CurrentReport = null;
 
+                phase = "microphone";
                 if (audioCapture == null)
                     throw new InvalidOperationException("오디오 캡처가 연결되지 않았습니다.");
+                audioCapture.ConfigureLiveTranscription(null);
                 if (!await audioCapture.StartCaptureAsync(cancellationToken))
                     throw new InvalidOperationException("마이크 권한이 거부되었습니다.");
 
-                // slide_file is intentionally omitted until its source contract is supplied.
-                var startResponse = await sessionService.StartAsync(null, null, cancellationToken);
-                FindFirstObjectByType<AudienceSeating>()?.ApplyServerProfiles(startResponse.audiences);
+                phase = "smart_start";
+                var slideFile = study == null ? null : AudienceExperiment.StudySlideFile;
+                var audienceSeed = AudienceExperiment.SeedFor(gameObject.scene.name);
+                var audienceCount = study == null ? EvcContractRules.AudienceCount : EvcContractRules.StudyAudienceCount;
+                var linkPin = study == null && !useRandomAudienceReactions;
+                SmartStartResponse startResponse;
+                try
+                {
+                    startResponse = await sessionService.StartAsync(slideFile, audienceSeed, cancellationToken, linkPin, audienceCount);
+                }
+                catch (EvcApiException error) when (study != null && ensureLocalReady != null &&
+                    error.Kind == EvcErrorKind.Network && error.HttpStatus == 0)
+                {
+                    study.Record(new StudyEvent { event_type = "round_start_retry", startup_phase = phase,
+                        start_attempt = attempt, startup_elapsed_sec = startup.Elapsed.TotalSeconds,
+                        technical_error_code = error.Kind.ToString(), reason = error.ErrorCode });
+                    phase = "local_server_recovery";
+                    await ensureLocalReady(cancellationToken);
+                    phase = "smart_start";
+                    startResponse = await sessionService.StartAsync(slideFile, audienceSeed, cancellationToken, linkPin, audienceCount);
+                }
+                phase = "session_validation";
+                int displayedSlides = study == null ? 0 : AudienceExperiment.StudySlides.Length;
+                LocalMaxSegmentSeconds = UsesSpeechPauseSegmentation && startResponse.study_settings?.llm_provider == "jev"
+                    ? 2.5f : 4f;
+                int textSlides = startResponse.slides?.Count(slide => !string.IsNullOrWhiteSpace(slide?.text)) ?? -1;
+                if (slideFile != null && startResponse.slide_count != displayedSlides)
+                {
+                    study.Record(new StudyEvent { event_type = "slide_context_validation_failed",
+                        slide_count = displayedSlides, server_slide_count = startResponse.slide_count,
+                        slide_context_status = "page_count_mismatch" });
+                    throw new EvcApiException(EvcErrorKind.InvalidResponse, "study_slide_count_mismatch", 200,
+                        "The evaluation server returned a different page count from the study deck.");
+                }
+                if (study != null && !useRandomAudienceReactions && !startResponse.independent_reactions)
+                    throw new InvalidOperationException("서버가 실험용 청중 반응을 지원하지 않습니다.");
+                var seating = FindFirstObjectByType<AudienceSeating>();
+                seating?.ApplyServerProfiles(startResponse.audiences);
+                sendQuietEvidence = study != null && !useRandomAudienceReactions && startResponse.supports_quiet_evidence;
+                if (study != null && !useRandomAudienceReactions && !sendQuietEvidence)
+                    Debug.LogWarning("[EVC] 서버가 무음 시간에 따른 상태 변화를 지원하지 않습니다.");
+                study?.Record(new StudyEvent { event_type = "server_session_started",
+                    evc_session_id = startResponse.session_id, audience_profiles = startResponse.audiences,
+                    audience_seed = startResponse.seed, evc_server_base_url = environmentConfig.ServerBaseUrl,
+                    server_settings = startResponse.study_settings,
+                    slide_count = displayedSlides, server_slide_count = startResponse.slide_count,
+                    server_text_slide_count = textSlides, slide_context_status = slideFile == null ? "no_pdf" :
+                        textSlides < 0 ? "pdf_text_unverified" : textSlides == 0 ? "pdf_no_extractable_text" :
+                        textSlides < displayedSlides ? "pdf_partial_text" : "pdf_registered" });
+                if (study != null && seating)
+                    foreach (var agent in seating.members)
+                    {
+                        var seat = agent.GetComponent<AudienceSeatAssignment>()?.Seat;
+                        study.Record(new StudyEvent { event_type = "audience_seat", agent_id = agent.AgentId,
+                            actor_name = agent.name, seat_id = seat?.SeatId, has_laptop = seat && seat.HasLaptop });
+                    }
 
                 audienceCoordinator?.SetServerMode(true);
+                if (study != null) audioCapture.DiscardPendingSamples();
+                if (apiClient is UnityWebRequestEvcApiClient { CanStreamTranscription: true } streamingClient)
+                {
+                    var context = PresentationSessionContext.Current;
+                    audioCapture.ConfigureLiveTranscription(rate =>
+                        streamingClient.OpenTranscriptionStream(context.SessionId, context.SessionToken, rate, language));
+                }
                 clock.Start();
                 SetState(PresentationFlowState.Running, string.Empty);
-                if (startResponse.independent_reactions && audienceCoordinator != null)
+                study?.Record(new StudyEvent { event_type = "round_started", start_attempt = attempt,
+                    startup_elapsed_sec = startup.Elapsed.TotalSeconds });
+                if (!useRandomAudienceReactions && startResponse.independent_reactions && audienceCoordinator != null)
                 {
                     reactionCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                     var session = PresentationSessionContext.Current;
                     _ = new AudienceReactionPoller((IAudienceReactionClient)apiClient).RunAsync(
                         session.SessionId, session.SessionToken, clock,
                         () => State == PresentationFlowState.Running || State == PresentationFlowState.Paused,
-                        audienceCoordinator.HandleIndependentReaction,
-                        message => Debug.LogWarning("[EVC] " + message), reactionCancellation.Token);
+                        response =>
+                        {
+                            study?.Record(new StudyEvent { event_type = "reaction_poll",
+                                request_id = response.request_id, time_sec = response.accepted_client_time_s,
+                                received_sec = clock.ElapsedSeconds, step = response.sequence });
+                            if ((response.audiences?.Length ?? 0) > 0 || (response.commands?.Length ?? 0) > 0)
+                                study?.RecordOpportunity(response, clock.ElapsedSeconds, replay: false);
+                            if (study != null) LimitStudyPropCommands(response);
+                            audienceCoordinator.HandleIndependentReaction(response);
+                        },
+                        message =>
+                        {
+                            study?.Record(new StudyEvent { event_type = "technical_error", time_sec = clock.ElapsedSeconds,
+                                source = "reaction_poll", technical_error_code = "poll_failed" });
+                            Debug.LogWarning("[EVC] " + message);
+                        }, reactionCancellation.Token, pollIntervalMs: UsesSpeechPauseSegmentation ? 100 : 250);
                 }
-                else if (!startResponse.independent_reactions)
+                else if (!useRandomAudienceReactions && !startResponse.independent_reactions)
                     Debug.LogWarning("[EVC] 서버가 청중별 평가 주기를 아직 지원하지 않습니다. 서버 변경 사항을 배포해야 적용됩니다.");
             }
             catch (Exception exception) when (!(exception is OperationCanceledException))
             {
+                var api = exception as EvcApiException;
+                study?.Record(new StudyEvent { event_type = "technical_error", source = "round_start",
+                    technical_error_code = api?.Kind.ToString() ?? exception.GetType().Name,
+                    reason = api?.ErrorCode, http_status = api?.HttpStatus ?? 0,
+                    startup_phase = phase, start_attempt = attempt, startup_elapsed_sec = startup.Elapsed.TotalSeconds,
+                    evc_server_base_url = environmentConfig?.ServerBaseUrl });
                 audioCapture?.StopCapture();
                 audienceCoordinator?.SetServerMode(false);
                 clock.Stop();
                 SetState(PresentationFlowState.Failed, ToUserMessage(exception));
                 throw;
             }
+        }
+
+        private void LimitStudyPropCommands(AudienceReactionResponse response)
+        {
+            if (response.commands == null || response.commands.Length == 0) return;
+            string trigger = response.study_decision?.intended_trigger;
+            bool allowPhoto = lastChangedSlide >= 0 && clock.ElapsedSeconds - lastSlideChangeTime <= 2.5 &&
+                trigger == "slide_transition";
+            bool allowTyping = trigger is "utterance_boundary" or "silence_or_pause";
+            response.commands = response.commands.Where(command =>
+            {
+                string variation = command?.selected_variation_id;
+                bool rejected = variation != null &&
+                    ((!allowPhoto && variation.StartsWith("ACT_02.", StringComparison.Ordinal)) ||
+                     (!allowTyping && variation.StartsWith("ACT_01.", StringComparison.Ordinal)));
+                if (rejected)
+                    study.RecordCommand(response.request_id, command, clock.ElapsedSeconds,
+                        "prop_reaction_outside_context");
+                return !rejected;
+            }).ToArray();
         }
 
         private static string ToUserMessage(Exception exception)
@@ -345,6 +620,8 @@ CurrentReport = null;
 
         private void SetState(PresentationFlowState state, string message)
         {
+            if (State != state && state != PresentationFlowState.Stopped)
+                study?.Record(new StudyEvent { event_type = "flow_state", status = state.ToString(), time_sec = clock.ElapsedSeconds });
             if (state != PresentationFlowState.Running && state != PresentationFlowState.Paused)
             {
                 reactionCancellation?.Cancel();

@@ -11,6 +11,7 @@ public sealed class ConferenceSeatLayout : MonoBehaviour
     [SerializeField, Min(.6f)] private float chairSpacing = .85f;
     [SerializeField, Min(.25f)] private float tableEndMargin = .5f;
     [SerializeField, Min(0)] private float rearwardOffset = 1f;
+    [SerializeField, Min(0f)] private float rightFrontSpread = .09f;
     [SerializeField] private Transform table;
     [SerializeField] private Transform[] chairs = Array.Empty<Transform>();
     [SerializeField] private AudienceSeat[] seatPool = Array.Empty<AudienceSeat>();
@@ -18,6 +19,7 @@ public sealed class ConferenceSeatLayout : MonoBehaviour
     [SerializeField] private AudienceSeating audienceSeating;
     [SerializeField] private GameObject[] audiencePrefabPool = Array.Empty<GameObject>();
     [SerializeField, HideInInspector] private Vector3[] originalChairs, originalSeats, actorOffsets;
+    [SerializeField, HideInInspector] private Vector3[] laptopOffsets;
     [SerializeField, HideInInspector] private Quaternion[] chairRotations, seatRotations, actorRotations;
     [SerializeField, HideInInspector] private Vector3 originalTableScale, tableCenter, fixedTableCenter;
     [SerializeField, HideInInspector] private float originalLength;
@@ -61,6 +63,7 @@ public sealed class ConferenceSeatLayout : MonoBehaviour
         originalLength = mesh.size[lengthAxis] * Mathf.Abs(table.lossyScale[lengthAxis]);
         originalChairs = chairs.Select(c => c.position).ToArray(); chairRotations = chairs.Select(c => c.rotation).ToArray();
         originalSeats = seatPool.Select(s => s.transform.position).ToArray(); seatRotations = seatPool.Select(s => s.transform.rotation).ToArray();
+        CaptureLaptopOffsets();
         actorOffsets = new Vector3[MinimumSeats]; actorRotations = new Quaternion[MinimumSeats];
         for (int i = 0; i < MinimumSeats; i++) if (i < actors.Length && actors[i])
         {
@@ -75,6 +78,7 @@ public sealed class ConferenceSeatLayout : MonoBehaviour
         if (!table || chairs.Length != MaximumSeats || seatPool.Length != MaximumSeats || chairs.Any(c => !c) || seatPool.Any(s => !s))
             throw new InvalidOperationException("Create the conference seat pool in the editor first.");
         seatCount = count;
+        if (laptopOffsets == null || laptopOffsets.Length != MaximumSeats) CaptureLaptopOffsets();
         int perSide = (count + 1) / 2;
         float length = count == MinimumSeats ? originalLength : Mathf.Max(originalLength, (perSide - 1) * chairSpacing + 2 * tableEndMargin);
         var scale = originalTableScale; scale[lengthAxis] *= length / originalLength; table.localScale = scale;
@@ -118,7 +122,20 @@ public sealed class ConferenceSeatLayout : MonoBehaviour
                 chairs[i].SetPositionAndRotation(position, chairRotation);
                 var offset = Quaternion.Inverse(chairRotations[source]) * (originalSeats[source] - originalChairs[source]);
                 seatPool[i].transform.SetPositionAndRotation(position + chairRotation * offset, facing);
+                if (!rear && order.Length > 1)
+                {
+                    float frontSpread = onLeft ? .09f : rightFrontSpread;
+                    float gap = frontSpread * (1f - (float)slot / (order.Length - 1));
+                    var spread = across * Mathf.Sign(lateral) * gap;
+                    var anchor = seatPool[i].transform;
+                    chairs[i].position += spread;
+                    anchor.position += spread;
+                    if (seatPool[i].laptopAnchor)
+                        seatPool[i].laptopAnchor.position = anchor.TransformPoint(laptopOffsets[i]) - spread;
+                }
             }
+            if (count == MinimumSeats && seatPool[i].laptopAnchor)
+                seatPool[i].laptopAnchor.position = seatPool[i].transform.TransformPoint(laptopOffsets[i]);
             if (!Application.isPlaying && i < MinimumSeats && i < existingActors.Length && existingActors[i])
                 existingActors[i].SetPositionAndRotation(seatPool[i].transform.position + seatPool[i].transform.rotation * actorOffsets[i], seatPool[i].transform.rotation * actorRotations[i]);
         }
@@ -126,6 +143,9 @@ public sealed class ConferenceSeatLayout : MonoBehaviour
         seatPool[3].conversationPartner = seatPool[2];
         LayoutChanged?.Invoke(count);
     }
+
+    private void CaptureLaptopOffsets() => laptopOffsets = seatPool.Select(seat => seat.laptopAnchor
+        ? seat.transform.InverseTransformPoint(seat.laptopAnchor.position) : Vector3.zero).ToArray();
 
     public static int[] SideOrder(int count, bool left)
     {

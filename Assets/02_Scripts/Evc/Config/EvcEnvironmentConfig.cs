@@ -1,4 +1,8 @@
 using System;
+#if UNITY_EDITOR
+using System.Threading;
+using System.Threading.Tasks;
+#endif
 using UnityEngine;
 
 namespace Rehear.Evc.Config
@@ -21,15 +25,18 @@ namespace Rehear.Evc.Config
 
         public EvcEnvironment Environment => environment;
 #if UNITY_EDITOR
-        // Session-only opt-in. Never serialized into a scene or included in APKs.
+        // Editor-local opt-in. Never serialized into a scene or included in APKs.
+        public const string DefaultLocalRecordingBaseUrl = "http://127.0.0.1:8093";
         public static bool UseLocalRecordingServer { get; set; }
+        public static string LocalRecordingBaseUrl { get; set; } = DefaultLocalRecordingBaseUrl;
+        public static Func<CancellationToken, Task> EnsureLocalRecordingReadyAsync { get; set; }
 #endif
         public string ServerBaseUrl
         {
             get
             {
 #if UNITY_EDITOR
-                if (UseLocalRecordingServer) return "http://127.0.0.1:8093";
+                if (UseLocalRecordingServer) return LocalRecordingBaseUrl;
 #endif
                 return (serverBaseUrl ?? string.Empty).TrimEnd('/');
             }

@@ -175,11 +175,57 @@ internal static class ConferenceSeatLayoutRequests
             }
             if (text == "test") { TestLayouts(); return; }
             if (text == "assignments") { TestAssignments(); return; }
+            if (text == "sightlines") { TestSightlines(); return; }
             var layout = ConferenceSeatLayoutEditor.ApplyToScene(int.Parse(text));
             var report = $"seats={layout.SeatCount}; activeChairs={layout.Chairs.Count(t => t.gameObject.activeSelf)}; tableLength={layout.TableLength:F3}\n";
             File.WriteAllText("Temp/ConferenceSeatLayout.result", report);
         }
         catch (Exception e) { File.WriteAllText("Temp/ConferenceSeatLayout.result", e.ToString()); Debug.LogException(e); }
+    }
+
+    private static void TestSightlines()
+    {
+        const string report = "Temp/ConferenceSeatLayout.result";
+        File.WriteAllText(report, "");
+        foreach (string name in new[] { "Scene_02_Presentation", "Scene_02_Presentation_Random" })
+        {
+            var scene = EditorSceneManager.OpenPreviewScene($"Assets/01_Scene/{name}.unity");
+            try
+            {
+                var layout = scene.GetRootGameObjects().SelectMany(g => g.GetComponentsInChildren<ConferenceSeatLayout>(true)).Single();
+                var presenter = scene.GetRootGameObjects().SelectMany(g => g.GetComponentsInChildren<PresentationAudienceBindings>(true))
+                    .Single().presenterTarget;
+                var previousChairs = layout.Chairs.Select(chair => chair.position).ToArray();
+                var previousAnchors = layout.SeatPool.Select(seat => seat.transform.position).ToArray();
+                var previousLaptops = layout.SeatPool.Select(seat => seat.laptopAnchor.position).ToArray();
+                layout.SetSeatCount(10);
+                foreach (bool left in new[] { true, false })
+                {
+                    var ordered = ConferenceSeatLayout.SideOrder(10, left);
+                    for (int slot = 0; slot < ordered.Length; slot++)
+                    {
+                        int index = ordered[slot];
+                        float expected = (left ? .03f : .07f) * Mathf.Max(0, 3 - slot);
+                        var moved = layout.Chairs[index].position - previousChairs[index];
+                        var anchorMoved = layout.SeatPool[index].transform.position - previousAnchors[index];
+                        float towardRight = Vector3.Dot(moved, presenter.right);
+                        if (Mathf.Abs(moved.magnitude - expected) > .004f ||
+                            (expected > 0f && (left ? towardRight : -towardRight) >= 0f) ||
+                            Vector3.Distance(moved, anchorMoved) > .004f ||
+                            Vector3.Distance(layout.SeatPool[index].laptopAnchor.position, previousLaptops[index]) > .004f)
+                            throw new InvalidOperationException($"{name} seat {index}: expected {expected:F2} m outward, moved {moved:F3} m or moved laptop.");
+                    }
+                }
+                var arranged = layout.Chairs.Select(chair => chair.position).ToArray();
+                layout.SetSeatCount(10);
+                for (int index = 0; index < arranged.Length; index++)
+                    if (Vector3.Distance(layout.Chairs[index].position, arranged[index]) > .001f ||
+                        Vector3.Distance(layout.SeatPool[index].laptopAnchor.position, previousLaptops[index]) > .004f)
+                        throw new InvalidOperationException(name + " layout drifted when reapplied.");
+                File.AppendAllText(report, $"PASS {name}: outward chair and anchor spread, left 9/6/3/0 cm, right 21/14/7/0 cm, laptops retained.\n");
+            }
+            finally { EditorSceneManager.ClosePreviewScene(scene); }
+        }
     }
     private static void TestLayouts()
     {

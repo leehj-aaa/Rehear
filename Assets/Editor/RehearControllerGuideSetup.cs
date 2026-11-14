@@ -118,7 +118,6 @@ internal static class RehearControllerGuideSetup
         if (view.scriptDirectionHints) Undo.RecordObject(view.scriptDirectionHints, "Preview guide");
         view.Show(-1);
         guide.Show("검지로 트리거를 눌러요", "오른손 컨트롤러 앞쪽의 파란 버튼을 확인해 주세요.\n버튼을 가리킨 뒤 검지로 트리거를 눌러 선택해요.");
-        guide.SetReady(true);
         foreach (var text in guide.GetComponentsInChildren<TMP_Text>(true)) text.ForceMeshUpdate(true);
         Canvas.ForceUpdateCanvases();
         EditorSceneManager.MarkSceneDirty(scene);

@@ -128,3 +128,31 @@ InitTestScene*.unity*
 /Server/AzureSpeech/__pycache__/
 /Server/LocalRecording/.env
 /Server/LocalRecording/__pycache__/
+
+# Participant research data and derived CSV files
+/사용자 로그/
+/[Vv]ideo/
+/[Pp][Dd][Ff]/
+/evc_uploads/
+/output/
+/docx-review-*/
+/.mail-transfer-*/
+/Assets/_Recovery/
+/Assets/_Recovery.meta
+/Assets/PDF/
+/Assets/Resources/Study/TestDeck/
+/Assets/Resources/Study/TestDeck.meta
+/Assets/StreamingAssets/Study/__pycache__/
+/Assets/StreamingAssets/Study/__pycache__.meta
+*.[pP][dD][fF]
+*.[pP][dD][fF].meta
+*.mp4
+*.mp4.meta
+*.mov
+*.mov.meta
+*.jsonl
+control-trace.json
+**/CSV/
+
+# Local reference papers
+/paper/

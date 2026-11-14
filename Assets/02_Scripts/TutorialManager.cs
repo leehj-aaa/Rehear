@@ -1,4 +1,5 @@
 using System.Collections;
+using Rehear.Evc.Presentation;
 using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -102,6 +103,7 @@ public class TutorialManager : MonoBehaviour
     [Header("Scenes")]
     [UnityEngine.Serialization.FormerlySerializedAs("pinSceneName")]
     [SerializeField] private string presentationSceneName = "Scene_02_Presentation";
+    [SerializeField] private bool runAudienceExperiment;
 
     private TutorialStep currentStep;
     private InputAction stickAction;
@@ -117,7 +119,6 @@ public class TutorialManager : MonoBehaviour
     private Vector3 authoredRigPosition;
     private float authoredRigYaw;
     private bool demonstrating;
-    private bool waitingForGuideRelease;
     private float demonstrationReadyAt;
     private InputAction triggerAction;
 
@@ -267,7 +268,7 @@ public class TutorialManager : MonoBehaviour
 
     private void PlayTutorialTts(AudioClip clip)
     {
-        if (tutorialTtsAudioSource == null || clip == null)
+        if (tutorialTtsAudioSource == null || clip == null || tutorialTtsAudioSource.clip == clip)
             return;
 
         // 이전 단계 TTS가 아직 재생 중이라면 중단
@@ -361,7 +362,9 @@ if (currentStep == TutorialStep.RearSlidePractice &&
         {
             slideCompletionPending = false;
             if (currentStep == TutorialStep.SlidePractice) BeginDemonstration(TutorialStep.RearSlidePractice);
-            else if (currentStep == TutorialStep.RearSlidePractice) BeginDemonstration(TutorialStep.ScriptPractice);
+            else if (currentStep == TutorialStep.RearSlidePractice)
+                BeginDemonstration(AudienceExperiment.AwaitingTutorial
+                    ? TutorialStep.PausePractice : TutorialStep.ScriptPractice);
         }
         return true;
     }
@@ -414,20 +417,15 @@ if (currentStep == TutorialStep.RearSlidePractice &&
     public void OnPrimaryButtonPressed()
     {
         if (demonstrating)
-        {
-            if (Time.unscaledTime >= demonstrationReadyAt && !waitingForGuideRelease)
-            {
-                waitingForGuideRelease = true;
-                controlGuide?.SetWaitingForRelease();
-            }
             return;
-        }
         if (!AcceptButtonEvent())
             return;
 
         switch (currentStep)
         {
             case TutorialStep.ControllerGuide:
+                if (!GlobalButtonSound.Instance)
+                    PlayPracticeSound(triggerInputSound);
                 ShowPracticeIntro();
                 break;
 
@@ -441,7 +439,7 @@ if (currentStep == TutorialStep.RearSlidePractice &&
                 break;
 
             case TutorialStep.Complete:
-                LoadPinScene();
+                LoadPresentationScene();
                 break;
         }
     }
@@ -454,7 +452,7 @@ if (currentStep == TutorialStep.RearSlidePractice &&
 
         if (currentStep == TutorialStep.ControllerGuide)
         {
-            LoadPinScene();
+            LoadPresentationScene();
         }
         else if (currentStep == TutorialStep.Complete)
         {
@@ -571,7 +569,7 @@ if (currentStep == TutorialStep.RearSlidePractice &&
         controllerVisual?.Show(Quest3TutorialControllerVisual.Cue.Hidden);
         SetStage(controllerGuideSprite, false, null,controllerGuideTts);
         SetPrimaryButton(true, "튜토리얼 시작하기");
-        SetSecondaryButton(true, "건너뛰기");
+        SetSecondaryButton(!AudienceExperiment.AwaitingTutorial, "건너뛰기");
     }
 
     private void ShowPracticeIntro()
@@ -701,17 +699,14 @@ if (currentStep == TutorialStep.RearSlidePractice &&
 
     private void BeginDemonstration(TutorialStep practice)
     {
-        // Keep the nine authored Figma step indices stable. Demonstrations are a
-        // separate, input-blocking phase before each practice, never a counted action.
+        // Demonstrations preview the motion. Narration starts when input is accepted.
         if (!controlGuide) { EnterPractice(practice); return; }
         currentStep = practice;
         practiceCount = 0;
         scriptCompletionPending = slideCompletionPending = false;
         demonstrating = true;
-        waitingForGuideRelease = false;
         demonstrationReadyAt = Time.unscaledTime + demonstrationDuration;
         stickLatched = true;
-        tutorialTtsAudioSource?.Stop();
         if (scriptPanel) scriptPanel.SetActive(false);
         if (stageImage) stageImage.gameObject.SetActive(false);
         if (progressImage) progressImage.gameObject.SetActive(false);
@@ -753,19 +748,12 @@ if (currentStep == TutorialStep.RearSlidePractice &&
     private bool AdvanceDemonstration(float now, bool triggerHeld, bool gripHeld, Vector2 stick)
     {
         if (!demonstrating) return false;
-        if (!waitingForGuideRelease)
-        {
-            controlGuide?.SetReady(now >= demonstrationReadyAt);
-            return true;
-        }
-        // The click used to leave the guide must never become the first exercise
-        // input. Also require the stick and grip to be released before arming.
-        if (triggerHeld || gripHeld || stick.sqrMagnitude > releaseThreshold * releaseThreshold) return true;
+        // An input held during the preview must not count as an exercise action.
+        if (now < demonstrationReadyAt || triggerHeld || gripHeld ||
+            stick.sqrMagnitude > releaseThreshold * releaseThreshold) return true;
         demonstrating = false;
-        waitingForGuideRelease = false;
         controlGuide?.Hide();
         controllerVisual?.Show(Quest3TutorialControllerVisual.Cue.Hidden);
-        lastButtonTime = now;
         EnterPractice(currentStep);
         return true;
     }
@@ -830,11 +818,39 @@ if (currentStep == TutorialStep.RearSlidePractice &&
             secondaryButtonText.text = label;
     }
 
-    private void LoadPinScene()
+    private void LoadPresentationScene()
     {
+        if (AudienceExperiment.AwaitingTutorial && currentStep != TutorialStep.Complete)
+            return;
+
         PlayerPrefs.DeleteKey("ShowSessionReadyOnLoad");
         PlayerPrefs.Save();
 
-        SceneManager.LoadScene(presentationSceneName);
+        if (AudienceExperiment.AwaitingTutorial)
+        {
+            string studyScene;
+            try
+            {
+                studyScene = AudienceExperiment.CompleteStudyTutorial();
+                if (AudienceExperiment.Study.WriteError != null)
+                {
+                    AudienceExperiment.AbortStudy("log_write_failed");
+                    studyScene = AudienceExperiment.LauncherScene;
+                }
+            }
+            catch (System.InvalidOperationException exception)
+            {
+                Debug.LogWarning("[Study] " + exception.Message);
+                AudienceExperiment.AbortStudy("round_setup_failed");
+                studyScene = AudienceExperiment.LauncherScene;
+            }
+            SceneManager.LoadScene(studyScene);
+            return;
+        }
+
+        string nextScene = runAudienceExperiment && RuntimeSessionData.IsLoaded
+            ? AudienceExperiment.Begin(presentationSceneName)
+            : presentationSceneName;
+        SceneManager.LoadScene(nextScene);
     }
 }

@@ -10,10 +10,12 @@ using UnityEngine.Networking;
 
 namespace Rehear.Evc.Transport
 {
-    public sealed class UnityWebRequestEvcApiClient : IEvcApiClient, IAudienceReactionClient
+    public sealed class UnityWebRequestEvcApiClient : IEvcApiClient, IAudienceReactionClient, IEvcTranscriptionPreparer
     {
         private const string SessionTokenHeader = "X-EVC-Session-Token";
         private readonly EvcEnvironmentConfig config;
+        public bool CanPrepareTranscription { get; private set; }
+        internal bool CanStreamTranscription { get; private set; }
 
         public UnityWebRequestEvcApiClient(EvcEnvironmentConfig config)
         {
@@ -35,6 +37,8 @@ namespace Rehear.Evc.Transport
             AddOptionalField(sections, "topic_interest", request.topic_interest);
             sections.Add(Field("independent_reactions", "true"));
             AddOptionalField(sections, "prior_knowledge", request.prior_knowledge);
+            if (request.audience_count != EvcContractRules.AudienceCount)
+                sections.Add(Field("audience_count", request.audience_count.ToString(CultureInfo.InvariantCulture)));
             AddOptionalField(sections, "pre_session_pin", request.pre_session_pin);
             if (request.seed.HasValue)
                 sections.Add(Field("seed", request.seed.Value.ToString(CultureInfo.InvariantCulture)));
@@ -50,7 +54,48 @@ namespace Rehear.Evc.Transport
             using (var webRequest = UnityWebRequest.Post(config.BuildApiUrl("/smart-start"), sections))
             {
                 Configure(webRequest, null);
-                return await SendAndReadAsync<SmartStartResponse>(webRequest, cancellationToken);
+                var response = await SendAndReadAsync<SmartStartResponse>(webRequest, cancellationToken);
+#if UNITY_EDITOR
+                CanPrepareTranscription = EvcEnvironmentConfig.UseLocalRecordingServer &&
+                    webRequest.GetResponseHeader("X-Rehear-Prepare-Transcription") == "1";
+                CanStreamTranscription = EvcEnvironmentConfig.UseLocalRecordingServer &&
+                    new Uri(config.ServerBaseUrl).IsLoopback &&
+                    webRequest.GetResponseHeader("X-Rehear-Stream-Transcription") == "1";
+#endif
+                string settings = webRequest.GetResponseHeader("X-Rehear-Study-Settings");
+                if (!string.IsNullOrWhiteSpace(settings))
+                {
+                    try { response.study_settings = JsonUtility.FromJson<StudyServerSettings>(settings); }
+                    catch (ArgumentException) { Debug.LogWarning("[Study] Server settings could not be read."); }
+                }
+                return response;
+            }
+        }
+
+        internal LiveSegmentTranscription OpenTranscriptionStream(string sessionId, string token, int sampleRate, string language)
+        {
+            var requestId = Guid.NewGuid().ToString("D");
+            var url = new UriBuilder(config.BuildApiUrl("/sessions/" + sessionId + "/stream-transcription"));
+            url.Scheme = url.Scheme == "https" ? "wss" : "ws";
+            url.Query = "request_id=" + requestId + "&rate=" + sampleRate.ToString(CultureInfo.InvariantCulture) +
+                "&language=" + Uri.EscapeDataString(string.IsNullOrWhiteSpace(language) ? "ko-KR" : language);
+            return new LiveSegmentTranscription(url.Uri, token, requestId);
+        }
+
+        public async Task PrepareTranscriptionAsync(string sessionId, string sessionToken, string requestId,
+            BinaryFileDto audio, string language, CancellationToken cancellationToken)
+        {
+            var sections = new List<IMultipartFormSection>
+            {
+                Field("session_id", sessionId),
+                Field("request_id", requestId),
+                Field("language", language),
+                new MultipartFormFileSection("audio", audio.bytes, audio.file_name, audio.mime_type)
+            };
+            using (var request = UnityWebRequest.Post(config.BuildApiUrl("/prepare-transcription"), sections))
+            {
+                Configure(request, sessionToken);
+                await SendAsync(request, cancellationToken);
             }
         }
 
@@ -66,13 +111,13 @@ namespace Rehear.Evc.Transport
                 Field("expected_step", request.expected_step.ToString(CultureInfo.InvariantCulture)),
                 Field("client_time_s", request.client_time_s.ToString("R", CultureInfo.InvariantCulture)),
                 Field("current_slide_index", Math.Max(0, request.current_slide_index).ToString(CultureInfo.InvariantCulture)),
-                Field("language", string.IsNullOrWhiteSpace(request.language) ? "ko-KR" : request.language),
-                new MultipartFormFileSection(
-                    "audio",
-                    request.audio.bytes,
-                    request.audio.file_name,
-                    request.audio.mime_type)
+                Field("language", string.IsNullOrWhiteSpace(request.language) ? "ko-KR" : request.language)
             };
+            if (request.quiet_seconds > 0f)
+                sections.Add(Field("quiet_seconds", request.quiet_seconds.ToString("R", CultureInfo.InvariantCulture)));
+            else
+                sections.Add(new MultipartFormFileSection("audio", request.audio.bytes,
+                    request.audio.file_name, request.audio.mime_type));
 
             AddOptionalField(sections, "utterance_position", request.utterance_position);
 
@@ -222,10 +267,7 @@ namespace Rehear.Evc.Transport
                 request.SetRequestHeader(SessionTokenHeader, token);
         }
 
-        private static async Task<T> SendAndReadAsync<T>(
-            UnityWebRequest request,
-            CancellationToken cancellationToken)
-            where T : class
+        private static async Task SendAsync(UnityWebRequest request, CancellationToken cancellationToken)
         {
             using (cancellationToken.Register(request.Abort))
             {
@@ -240,7 +282,12 @@ namespace Rehear.Evc.Transport
             cancellationToken.ThrowIfCancellationRequested();
             if (request.result != UnityWebRequest.Result.Success)
                 throw CreateException(request);
+        }
 
+        private static async Task<T> SendAndReadAsync<T>(UnityWebRequest request, CancellationToken cancellationToken)
+            where T : class
+        {
+            await SendAsync(request, cancellationToken);
             var body = request.downloadHandler?.text;
             if (string.IsNullOrWhiteSpace(body))
             {
@@ -341,8 +388,8 @@ namespace Rehear.Evc.Transport
                 throw new ArgumentException("Segment request id is required.", nameof(request));
             if (request.expected_step < 0 || request.client_time_s < 0d)
                 throw new ArgumentOutOfRangeException(nameof(request), "Step and client time cannot be negative.");
-            if (request.audio == null || !request.audio.IsValid)
-                throw new ArgumentException("A non-empty audio file is required.", nameof(request));
+            if (request.quiet_seconds <= 0f && (request.audio == null || !request.audio.IsValid))
+                throw new ArgumentException("Segment requires valid audio or measured quiet time.", nameof(request));
             if (!string.IsNullOrWhiteSpace(request.utterance_position) &&
                 !EvcContractRules.IsUtterancePosition(request.utterance_position))
             {

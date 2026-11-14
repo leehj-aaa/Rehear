@@ -44,7 +44,7 @@ internal static class RehearPhotoSlideFacingCheck
             EditorUtility.SetDirty(bindings);
             EditorSceneManager.MarkSceneDirty(scene);
             foreach (var gaze in all.Select(transform => transform.GetComponent<AudienceGazeController>()).Where(gaze => gaze))
-                gaze.ConfigureTargets(bindings.presenterTarget, bindings.slideTarget, bindings.aroundTargets);
+                gaze.ConfigureTargets(bindings.presenterTarget, bindings.slideTarget);
             EditorSceneManager.SaveScene(scene);
         }
         var report = new StringBuilder();

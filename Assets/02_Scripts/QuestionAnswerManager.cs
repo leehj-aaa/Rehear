@@ -356,7 +356,8 @@ public class QuestionAnswerManager : MonoBehaviour
         return;
 
     isFinishingPresentation = true;
-    SetButtonState("리포트 생성 중...", false);
+    SetButtonState(AudienceExperiment.RoundFor(gameObject.scene.name) == 1
+        ? "다음 회차 준비 중…" : "리포트 생성 중...", false);
 
     if (audioSource != null)
         audioSource.Stop();
@@ -405,7 +406,14 @@ public class QuestionAnswerManager : MonoBehaviour
             );
 
         if (!this) return;
-        RuntimeReportData.Set(report);
+        if (!AudienceExperiment.TryCompleteRound(gameObject.scene.name, report, out var nextScene))
+            RuntimeReportData.Set(report);
+
+        if (nextScene != null)
+        {
+            SceneManager.LoadScene(nextScene);
+            return;
+        }
         LoadFeedbackScene();
     }
     catch (OperationCanceledException) { }

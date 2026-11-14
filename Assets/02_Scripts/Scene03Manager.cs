@@ -289,6 +289,14 @@ public class Scene03Manager : MonoBehaviour
 
     public void GoToScene2()
     {
+        if (Rehear.Evc.Presentation.AudienceExperiment.IsComplete)
+        {
+            RuntimeSessionData.Clear();
+            RuntimeReportData.Clear();
+            SceneManager.LoadScene("Scene_00");
+            return;
+        }
+
         SceneManager.LoadScene(
             "Scene_02_Presentation"
         );

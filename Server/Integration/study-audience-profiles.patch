@@ -1,0 +1,340 @@
+diff --git a/sushi-fast/odi/EVC/schema.py b/sushi-fast/odi/EVC/schema.py
+--- a/sushi-fast/odi/EVC/schema.py
++++ b/sushi-fast/odi/EVC/schema.py
+@@ -39,7 +39,9 @@
+ OutputLayer = Literal["Face", "Body", "GazeHead"]
+ BlendMode = Literal["override", "additive"]
+ MotionClass = Literal["stable", "transient"]
+-AudienceRow = Literal["front", "middle", "rear"]
++AudienceRow = Literal["front", "middle", "rear", "extra_1", "extra_2"]
++AudienceCount = Literal[6, 10]
++AUDIENCE_ID_PATTERN = r"^audience_(?:0[1-9]|10)$"
+ AudienceSeat = Literal["left", "right"]
+ EventName = Literal[
+     "slide_transition",
+@@ -320,7 +322,7 @@
+ 
+ 
+ class AudienceSnapshot(StrictModel):
+-    agent_id: str = Field(pattern=r"^audience_0[1-6]$")
++    agent_id: str = Field(pattern=AUDIENCE_ID_PATTERN)
+     profile: AudienceProfile
+     state: AudienceState
+ 
+@@ -337,7 +339,7 @@
+ 
+ 
+ class AudienceRuntimeState(StrictModel):
+-    agent_id: str = Field(pattern=r"^audience_0[1-6]$")
++    agent_id: str = Field(pattern=AUDIENCE_ID_PATTERN)
+     profile: AudienceProfile
+     state: AudienceState
+     previous_dominant_axis: DominantAxis | None = None
+@@ -531,7 +533,7 @@
+ 
+ 
+ class UnityCommand(StrictModel):
+-    agent_id: str = Field(pattern=r"^audience_0[1-6]$")
++    agent_id: str = Field(pattern=AUDIENCE_ID_PATTERN)
+     start_time: float = Field(ge=0.0)
+     layer: OutputLayer
+     action_id: str = Field(pattern=r"^(face|body|gaze_head)\.[a-z0-9_]+$")
+@@ -550,7 +552,7 @@
+ 
+ 
+ class AudienceDecision(StrictModel):
+-    agent_id: str = Field(pattern=r"^audience_0[1-6]$")
++    agent_id: str = Field(pattern=AUDIENCE_ID_PATTERN)
+     previous_state: AudienceState
+     sensitivity: StateSensitivity
+     state: AudienceState
+@@ -569,6 +571,7 @@
+ 
+ class SmartStartOptions(StrictModel):
+     independent_reactions: bool = False
++    audience_count: AudienceCount = 6
+     presentation_title: str = Field(min_length=1, max_length=200)
+     topic_interest: Literal[0.25, 0.5, 0.75] = 0.5
+     prior_knowledge: Literal[0.25, 0.5, 0.75] = 0.5
+@@ -600,7 +603,7 @@
+     initial_evc_state: AudienceState
+     topic_interest: float
+     prior_knowledge: float
+-    audiences: list[AudienceSnapshot] = Field(min_length=6, max_length=6)
++    audiences: list[AudienceSnapshot] = Field(min_length=6, max_length=10)
+     step: Literal[0] = 0
+     expires_in_s: int = Field(gt=0)
+     slide_count: int = Field(ge=0)
+@@ -620,7 +623,7 @@
+     session_id: UUID
+     presentation_title: str
+     evc_state: AudienceState
+-    audiences: list[AudienceSnapshot] = Field(min_length=6, max_length=6)
++    audiences: list[AudienceSnapshot] = Field(min_length=6, max_length=10)
+     step: int = Field(ge=0)
+     created_at: datetime
+     updated_at: datetime
+@@ -654,7 +657,7 @@
+     delta: StateDeltaBreakdown
+     evc_state: AudienceState
+     behavior: BehaviorCommand | None
+-    audiences: list[AudienceDecision] = Field(min_length=6, max_length=6)
++    audiences: list[AudienceDecision] = Field(min_length=6, max_length=10)
+     commands: list[UnityCommand]
+     warnings: list[str] = Field(default_factory=list)
+     no_op_reason: str | None = Field(default=None, max_length=128)
+diff --git a/sushi-fast/odi/EVC/router.py b/sushi-fast/odi/EVC/router.py
+--- a/sushi-fast/odi/EVC/router.py
++++ b/sushi-fast/odi/EVC/router.py
+@@ -81,11 +81,13 @@
+     seed: int | None = Form(None),
+     pre_session_pin: str | None = Form(None),
+     independent_reactions: bool = Form(False),
++    audience_count: int = Form(6),
+ ):
+     stored_slide: Path | None = None
+     try:
+         options = SmartStartOptions(
+             independent_reactions=independent_reactions,
++            audience_count=audience_count,
+             presentation_title=presentation_title,
+             topic_interest=normalize_contract_setting(topic_interest),
+             prior_knowledge=normalize_contract_setting(prior_knowledge),
+diff --git a/sushi-fast/odi/EVC/state_engine.py b/sushi-fast/odi/EVC/state_engine.py
+--- a/sushi-fast/odi/EVC/state_engine.py
++++ b/sushi-fast/odi/EVC/state_engine.py
+@@ -23,6 +23,10 @@
+     ("audience_04", "middle", "right"),
+     ("audience_05", "rear", "left"),
+     ("audience_06", "rear", "right"),
++    ("audience_07", "extra_1", "left"),
++    ("audience_08", "extra_1", "right"),
++    ("audience_09", "extra_2", "left"),
++    ("audience_10", "extra_2", "right"),
+ )
+ 
+ 
+@@ -31,19 +35,22 @@
+     return int.from_bytes(digest[:8], byteorder="big", signed=False)
+ 
+ 
+-def create_agent_rngs(session_seed: int) -> dict[str, random.Random]:
++def create_agent_rngs(session_seed: int, count: int = 6) -> dict[str, random.Random]:
+     return {
+         agent_id: random.Random(derive_agent_seed(session_seed, agent_id))
+-        for agent_id, _, _ in AUDIENCE_LAYOUT
++        for agent_id, _, _ in AUDIENCE_LAYOUT[:count]
+     }
+ 
+ 
+-def choose_laptop_agents(session_seed: int) -> set[str]:
++def choose_laptop_agents(session_seed: int, count: int) -> set[str]:
+     session_rng = random.Random(session_seed)
+-    return {
++    seats = {
+         session_rng.choice([f"audience_{index:02d}" for index in range(1, 5)]),
+         session_rng.choice(["audience_05", "audience_06"]),
+     }
++    if count == 10:
++        seats.update(session_rng.sample([entry[0] for entry in AUDIENCE_LAYOUT[6:]], 2))
++    return seats
+ 
+ 
+ def initialize_audiences(
+@@ -51,17 +58,22 @@
+     seed: int,
+     rngs: dict[str, random.Random] | None = None,
+ ) -> list[AudienceRuntimeState]:
+-    agent_rngs = rngs if rngs is not None else create_agent_rngs(seed)
+-    expected_ids = {agent_id for agent_id, _, _ in AUDIENCE_LAYOUT}
++    count = options.audience_count
++    layout = AUDIENCE_LAYOUT[:count]
++    agent_rngs = rngs if rngs is not None else create_agent_rngs(seed, count)
++    expected_ids = {agent_id for agent_id, _, _ in layout}
+     if set(agent_rngs) != expected_ids:
+-        raise ValueError("agent RNG map must contain exactly audience_01 through audience_06")
+-
+-    laptop_agents = choose_laptop_agents(seed)
+-    interests = distribute_population_trait(options.topic_interest, seed, "topic_interest")
+-    knowledge = distribute_population_trait(options.prior_knowledge, seed, "prior_knowledge")
++        raise ValueError(f"agent RNG map must contain exactly audience_01 through audience_{count:02d}")
++
++    laptop_agents = choose_laptop_agents(seed, count)
++    if count == 10:
++        interests, knowledge = study_population_traits(options.topic_interest, options.prior_knowledge, seed)
++    else:
++        interests = distribute_population_trait(options.topic_interest, seed, "topic_interest")
++        knowledge = distribute_population_trait(options.prior_knowledge, seed, "prior_knowledge")
+     audiences: list[AudienceRuntimeState] = []
+ 
+-    for index, (agent_id, row, seat) in enumerate(AUDIENCE_LAYOUT):
++    for index, (agent_id, row, seat) in enumerate(layout):
+         rng = agent_rngs[agent_id]
+         # Preserve the independent behavioral-trait RNG sequence for an existing seed.
+         rng.uniform(-0.05, 0.05)
+@@ -122,6 +134,24 @@
+     return values
+ 
+ 
++def study_population_traits(interest: float, knowledge: float, seed: int) -> tuple[list[float], list[float]]:
++    """Centered two-dimensional Latin hypercube with low rank correlation."""
++    rng = random.Random(derive_agent_seed(seed, "study-profile-v1"))
++    strata = list(range(10))
++    interest_ranks = rng.sample(strata, 10)
++    # Minimize |Spearman rho|. Both marginals have the same fixed rank variance.
++    knowledge_ranks = min(
++        (rng.sample(strata, 10) for _ in range(32)),
++        key=lambda ranks: abs(sum((i - 4.5) * (k - 4.5) for i, k in zip(interest_ranks, ranks))),
++    )
++
++    def values(center, ranks):
++        half_width = min(0.20, center, 1.0 - center)
++        return [center + half_width * (2 * (rank + 0.5) / 10 - 1) for rank in ranks]
++
++    return values(interest, interest_ranks), values(knowledge, knowledge_ranks)
++
++
+ 
+ def aggregate_state(audiences: list[AudienceRuntimeState]) -> AudienceState:
+     if not audiences:
+@@ -184,6 +214,8 @@
+     delta: AudienceState,
+     topic_interest: float,
+     prior_knowledge: float,
++    *,
++    study_population: bool = False,
+ ) -> tuple[AudienceState, StateSensitivity]:
+     interest = agent.profile.topic_interest
+     knowledge = agent.profile.prior_knowledge
+@@ -195,6 +227,16 @@
+            else negative_change_sensitivity(prior_knowledge)) if delta.C < 0 else 1.0,
+     )
+     previous = agent.state
++    if study_population and interest is not None and knowledge is not None:
++        # Retain context while allowing a later segment to reverse an earlier impression.
++        # C is a changing state, while the knowledge prior is fixed across segments.
++        engagement_target = clamp(2 * interest - 1 + sensitivity.E * delta.E)
++        clarity_target = clamp(2 * knowledge - 1 + sensitivity.C * delta.C)
++        return AudienceState(
++            E=.65 * previous.E + .35 * engagement_target,
++            V=previous.V + delta.V,
++            C=.65 * previous.C + .35 * clarity_target,
++        ), sensitivity
+     return AudienceState(
+         E=previous.E + sensitivity.E * delta.E,
+         V=previous.V + delta.V,
+diff --git a/sushi-fast/odi/EVC/session_store.py b/sushi-fast/odi/EVC/session_store.py
+--- a/sushi-fast/odi/EVC/session_store.py
++++ b/sushi-fast/odi/EVC/session_store.py
+@@ -132,7 +132,7 @@
+                 raise SessionCapacityError("maximum active EVC session count reached")
+ 
+             seed = options.seed if options.seed is not None else secrets.randbits(31)
+-            rngs = create_agent_rngs(seed)
++            rngs = create_agent_rngs(seed, options.audience_count)
+             audiences = initialize_audiences(options, seed, rngs=rngs)
+             raw_token = secrets.token_urlsafe(32)
+             now = datetime.now(timezone.utc)
+diff --git a/sushi-fast/odi/EVC/pipeline.py b/sushi-fast/odi/EVC/pipeline.py
+--- a/sushi-fast/odi/EVC/pipeline.py
++++ b/sushi-fast/odi/EVC/pipeline.py
+@@ -227,6 +227,7 @@
+                 delta.common,
+                 record.topic_interest,
+                 record.prior_knowledge,
++                study_population=len(working_agents) == 10,
+             )
+             agent.state = next_state
+             update_engagement_counters(agent)
+diff --git a/sushi-fast/odi/EVC/reaction_scheduler.py b/sushi-fast/odi/EVC/reaction_scheduler.py
+--- a/sushi-fast/odi/EVC/reaction_scheduler.py
++++ b/sushi-fast/odi/EVC/reaction_scheduler.py
+@@ -160,7 +160,8 @@
+             evidence = listener.pending.popleft()
+             evidence_steps.append(evidence.step)
+             agent.state, sensitivity = update_audience_state(
+-                agent, evidence.delta, self.interest, self.knowledge)
++                agent, evidence.delta, self.interest, self.knowledge,
++                study_population=len(self.listeners) == 10)
+             update_engagement_counters(agent)
+             listener.consumed_step = evidence.step
+         context = evidence.context.model_copy(update={"client_time_s": now})
+diff --git a/sushi-fast/odi/EVC/tests/test_session_initialization.py b/sushi-fast/odi/EVC/tests/test_session_initialization.py
+--- a/sushi-fast/odi/EVC/tests/test_session_initialization.py
++++ b/sushi-fast/odi/EVC/tests/test_session_initialization.py
+@@ -88,6 +88,75 @@
+         initialize_audiences(options(), 1234, rngs=rngs)
+ 
+ 
++def test_ten_study_profiles_are_stratified_matched_and_nearly_orthogonal():
++    for seed in range(100):
++        common = dict(seed=seed, audience_count=10, independent_reactions=True)
++        a = initialize_audiences(SmartStartOptions(presentation_title="Topic A", **common), seed)
++        b = initialize_audiences(SmartStartOptions(presentation_title="Topic B", **common), seed)
++        assert [member.model_dump() for member in a] == [member.model_dump() for member in b]
++        assert [member.agent_id for member in a] == [f"audience_{i:02d}" for i in range(1, 11)]
++        assert len({(member.profile.row, member.profile.seat) for member in a}) == 10
++        assert sum(member.profile.has_laptop for member in a) == 4
++        interests = [member.profile.topic_interest for member in a]
++        knowledge = [member.profile.prior_knowledge for member in a]
++        for values in (interests, knowledge):
++            assert sorted(values) == pytest.approx([.32 + .04 * i for i in range(10)])
++            assert sum(values) / len(values) == pytest.approx(.5)
++        cross = sum((i - .5) * (k - .5) for i, k in zip(interests, knowledge))
++        assert abs(cross / sum((i - .5) ** 2 for i in interests)) < .15
++
++
++def test_ten_study_profiles_use_one_shared_evaluation_for_all_listeners(tmp_path, monkeypatch):
++    import importlib
++    from functools import partial
++    from uuid import UUID, uuid4
++    from fastapi import FastAPI
++    from httpx import ASGITransport, AsyncClient
++    from odi.EVC.pipeline import update_pipeline
++    from odi.EVC.schema import SegmentContext
++    from odi.EVC.tests.test_command_pipeline_api import STTProvider, EvaluationProvider
++    routes = importlib.import_module("odi.EVC.router")
++
++    async def scenario():
++        store = SessionStore()
++        monkeypatch.setattr(routes, "session_store", store)
++        monkeypatch.setattr(routes, "create_pipeline_session", partial(create_pipeline_session, store=store))
++        app = FastAPI()
++        app.include_router(routes.router)
++        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
++            root = "/xreal_rehear/evc"
++            started = await client.post(root + "/smart-start", data={
++                "presentation_title": "Ten-seat pilot", "audience_count": "10",
++                "seed": "42", "independent_reactions": "true",
++            })
++            assert started.status_code == 200, started.text
++            payload = started.json()
++            sid = UUID(payload["session_id"])
++            token = payload["session_token"]
++            assert len(payload["audiences"]) == 10
++            response = await update_pipeline(
++                session_id=sid, token=token, request_id=uuid4(), expected_step=0,
++                context=SegmentContext(client_time_s=8), audio_path=tmp_path / "unused.wav",
++                stt_provider=STTProvider(), evaluation_provider=EvaluationProvider(), store=store)
++            assert len(response.audiences) == 10 and not response.commands
++            assert len({entry.state.C for entry in response.audiences}) == 10
++            headers = {"X-EVC-Session-Token": token}
++            seen = set()
++            for tick in range(32):
++                reactions = await client.post(f"{root}/sessions/{sid}/reactions", headers=headers,
++                    json={"request_id": str(uuid4()), "client_time_s": 8 + tick * .5})
++                assert reactions.status_code == 200, reactions.text
++                reaction = reactions.json()
++                assert len(reaction["audiences"]) <= 1
++                for decision in reaction["audiences"]:
++                    assert reaction["study_decision"]["evidence_steps"] == [1]
++                    assert decision["agent_id"] not in seen
++                    seen.add(decision["agent_id"])
++            assert seen == {f"audience_{i:02d}" for i in range(1, 11)}
++
++    asyncio.run(scenario())
++
++
+ def test_session_store_auth_capacity_and_expiry() -> None:
+     async def scenario() -> None:
+         now = [100.0]

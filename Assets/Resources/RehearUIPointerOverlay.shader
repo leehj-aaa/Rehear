@@ -1,6 +1,6 @@
 Shader "Rehear/UI/PointerOverlay"
 {
-    Properties { _Color ("Color", Color) = (0.75, 0.92, 1, 1) }
+    Properties { _Color ("Color", Color) = (0.15, 0.55, 1, 1) }
     SubShader
     {
         Tags { "RenderPipeline"="UniversalPipeline" "Queue"="Overlay" "RenderType"="Transparent" }

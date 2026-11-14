@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
+using Rehear.Evc.Config;
 using Rehear.Evc.Contracts;
 using Rehear.Evc.Presentation;
 using Rehear.Evc.Session;
@@ -13,8 +14,10 @@ namespace Rehear.Evc.Update
     public sealed class AudioSegmentPayload
     {
         public BinaryFileDto Audio;
+        public float QuietSeconds;
         public double ClientTimeSeconds;
         public int SlideIndex;
+        public int StudySlideIndex;
         public string UtterancePosition;
         public string Language = "ko-KR";
     }
@@ -38,6 +41,9 @@ namespace Rehear.Evc.Update
         private readonly IAudienceCommandSink commandSink;
         private readonly int maxTransientRetries;
         private readonly Func<int, CancellationToken, Task> retryDelay;
+        private readonly StudyRecorder study;
+        private readonly IPresentationClock studyClock;
+        private readonly Action<double> onHumorCue;
         private readonly CancellationTokenSource lifetimeCancellation = new CancellationTokenSource();
         private Task queueTail = Task.CompletedTask;
         private bool accepting = true;
@@ -55,7 +61,8 @@ namespace Rehear.Evc.Update
             EvcSessionService sessionService,
             IAudienceCommandSink commandSink,
             int maxTransientRetries = 2,
-            Func<int, CancellationToken, Task> retryDelay = null)
+            Func<int, CancellationToken, Task> retryDelay = null,
+            StudyRecorder study = null, IPresentationClock studyClock = null, Action<double> onHumorCue = null)
         {
             this.apiClient = apiClient ?? throw new ArgumentNullException(nameof(apiClient));
             this.context = context ?? throw new ArgumentNullException(nameof(context));
@@ -63,6 +70,9 @@ namespace Rehear.Evc.Update
             this.commandSink = commandSink;
             this.maxTransientRetries = Math.Max(0, maxTransientRetries);
             this.retryDelay = retryDelay ?? DefaultRetryDelayAsync;
+            this.study = study;
+            this.studyClock = studyClock;
+            this.onHumorCue = onHumorCue;
         }
 
         public bool IsAccepting
@@ -101,7 +111,7 @@ namespace Rehear.Evc.Update
                 if (!accepting)
                     throw new InvalidOperationException("The EVC update queue no longer accepts segments.");
 
-                var requestId = Guid.NewGuid().ToString("D");
+                var requestId = payload.Audio?.StreamingRequestId ?? Guid.NewGuid().ToString("D");
                 var previous = queueTail;
                 pendingCount++;
                 var operation = ProcessAfterAsync(previous, payload, requestId, cancellationToken);
@@ -168,13 +178,22 @@ namespace Rehear.Evc.Update
             var succeeded = false;
             try
             {
-                await previous;
                 using (var linked = CancellationTokenSource.CreateLinkedTokenSource(
                            callerCancellation,
                            lifetimeCancellation.Token))
                 {
                     var cancellationToken = linked.Token;
+                    var language = string.IsNullOrWhiteSpace(payload.Language) ? "ko-KR" : payload.Language;
+                    Task preparation = payload.Audio?.StreamingTranscription;
+                    if (preparation == null && !previous.IsCompleted && !cancellationToken.IsCancellationRequested &&
+                        payload.QuietSeconds <= 0f &&
+                        apiClient is IEvcTranscriptionPreparer { CanPrepareTranscription: true } preparer)
+                        preparation = PrepareTranscriptionAsync(preparer, payload.Audio, language, requestId, cancellationToken);
+                    await previous;
+                    if (preparation != null) await preparation;
                     cancellationToken.ThrowIfCancellationRequested();
+                    if (payload.Audio?.StreamingTranscription is { Result: false })
+                        UnityEngine.Debug.LogWarning("[EVC] 음성 스트리밍 응답이 없어 녹음 구간을 다시 인식합니다.");
 
                     if (!context.HasEvcSession)
                         throw new InvalidOperationException("EVC session has not started.");
@@ -196,11 +215,28 @@ namespace Rehear.Evc.Update
                         client_time_s = lastClientTime,
                         current_slide_index = slideIndex,
                         utterance_position = payload.UtterancePosition,
-                        language = string.IsNullOrWhiteSpace(payload.Language) ? "ko-KR" : payload.Language,
+                        language = language,
+                        quiet_seconds = payload.QuietSeconds,
                         audio = payload.Audio
                     };
 
                     EvcUpdateResponse response = null;
+                    double segmentStart = payload.ClientTimeSeconds;
+                    if (study != null)
+                    {
+                        // Capture is PCM16; use the WAV header for channels and rate.
+                        var wav = payload.Audio?.bytes;
+                        double seconds = wav != null && wav.Length > 44
+                            ? (wav.Length - 44) / (double)Math.Max(1, BitConverter.ToInt32(wav, 28))
+                            : payload.QuietSeconds;
+                        segmentStart = Math.Max(0, payload.ClientTimeSeconds - seconds);
+                        study.Record(new StudyEvent { event_type = "audio_segment", request_id = requestId,
+                            slide_index = payload.StudySlideIndex, server_slide_index = slideIndex,
+                            segment_end_sec = payload.ClientTimeSeconds,
+                            segment_start_sec = segmentStart,
+                            reason = payload.QuietSeconds > 0f ? "sustained_silence" : payload.UtterancePosition,
+                            time_sec = payload.ClientTimeSeconds });
+                    }
                     for (var attempt = 0; ; attempt++)
                     {
                         try
@@ -210,6 +246,10 @@ namespace Rehear.Evc.Update
                         }
                         catch (EvcApiException exception)
                         {
+                            study?.Record(new StudyEvent { event_type = "technical_error", request_id = requestId,
+                                source = "audio_update", technical_error_code = exception.Kind.ToString(),
+                                reason = exception.ErrorCode, http_status = exception.HttpStatus,
+                                time_sec = studyClock.ElapsedSeconds });
                             EvcSafeDiagnostics.RequestFailed("update", requestId, expectedStep, exception);
                             if (exception.Kind == EvcErrorKind.Conflict && exception.ErrorCode == "step_conflict")
                             {
@@ -226,6 +266,20 @@ namespace Rehear.Evc.Update
 
                     ValidateResponse(response, request);
                     context.ConfirmUpdate(response, expectedStep);
+                    var transcript = response.latest_speech?.Trim();
+                    study?.Record(new StudyEvent { event_type = "audio_evaluation", request_id = requestId,
+                        step = response.step, time_sec = payload.ClientTimeSeconds, received_sec = studyClock.ElapsedSeconds,
+                        segment_start_sec = segmentStart, segment_end_sec = payload.ClientTimeSeconds,
+                        slide_index = payload.StudySlideIndex, server_slide_index = slideIndex, status = response.status,
+                        reason = payload.QuietSeconds > 0f ? "sustained_silence" : response.no_op_reason,
+                        transcript_excerpt = !string.IsNullOrEmpty(transcript) ? transcript.Substring(0, Math.Min(transcript.Length, 240)) : null,
+#if UNITY_EDITOR
+                        transcript = EvcEnvironmentConfig.UseLocalRecordingServer && study.HasRecordingConsent ? transcript : null,
+#endif
+                        speech_metrics = response.speech_metrics, evaluation = response.evaluation, audiences = response.audiences });
+                    if (response.evaluation?.short_reason == "deliberate_humor" &&
+                        payload.UtterancePosition is "utterance_boundary" or "silence_or_pause")
+                        onHumorCue?.Invoke(payload.ClientTimeSeconds);
                     int commandCount =
                         response.commands != null
                             ? response.commands.Length
@@ -268,12 +322,27 @@ namespace Rehear.Evc.Update
             }
         }
 
+        private async Task PrepareTranscriptionAsync(IEvcTranscriptionPreparer preparer, BinaryFileDto audio,
+            string language, string requestId, CancellationToken cancellationToken)
+        {
+            try
+            {
+                await preparer.PrepareTranscriptionAsync(context.SessionId, context.SessionToken, requestId,
+                    audio, language, cancellationToken);
+            }
+            catch (EvcApiException exception)
+            {
+                // The ordered update still includes the original WAV and can transcribe it normally.
+                EvcSafeDiagnostics.RequestFailed("prepare-transcription", requestId, context.Step, exception);
+            }
+        }
+
         private static void ValidatePayload(AudioSegmentPayload payload)
         {
             if (payload == null)
                 throw new ArgumentNullException(nameof(payload));
-            if (payload.Audio == null || !payload.Audio.IsValid)
-                throw new ArgumentException("Segment audio is missing or empty.", nameof(payload));
+            if (payload.QuietSeconds <= 0f && (payload.Audio == null || !payload.Audio.IsValid))
+                throw new ArgumentException("Segment requires valid audio or measured quiet time.", nameof(payload));
             if (payload.ClientTimeSeconds < 0d)
                 throw new ArgumentOutOfRangeException(nameof(payload), "Client time cannot be negative.");
             if (!string.IsNullOrWhiteSpace(payload.UtterancePosition) &&

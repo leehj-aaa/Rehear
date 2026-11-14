@@ -16,9 +16,17 @@ public sealed class PodiumScriptToggle : MonoBehaviour
     {
         if (scriptPanel && previousVisible != scriptPanel.activeSelf) Refresh();
     }
+    internal void HideForStudy()
+    {
+        if (scriptPanel) scriptPanel.SetActive(false);
+        var button = GetComponent<Button>();
+        if (!button && label) button = label.GetComponentInParent<Button>(true);
+        if (button) button.gameObject.SetActive(false);
+    }
+
     public void ToggleScript()
     {
-        if (!scriptPanel) return;
+        if (!scriptPanel || (controller && !controller.CanUseScript)) return;
         if (controller && controller.scriptPanel == scriptPanel) controller.OpenScriptPanel();
         else scriptPanel.SetActive(!scriptPanel.activeSelf);
         Refresh();

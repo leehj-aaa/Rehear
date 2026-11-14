@@ -11,6 +11,7 @@ namespace Rehear.Evc.Audience
 {
     public sealed class AudienceReactionCoordinator : MonoBehaviour, IAudienceCommandSink, IAudienceStateSink
     {
+        private const double IndependentActorSpacing = .35;
         [SerializeField] private AudienceAgent[] agents = Array.Empty<AudienceAgent>();
         [SerializeField, Min(1f)] private float dedupeTtlSeconds = 120f;
         [SerializeField, Min(16)] private int maxDedupeEntries = 512;
@@ -23,8 +24,13 @@ namespace Rehear.Evc.Audience
         private readonly Dictionary<string, LayerReservation> activeLayers =
             new Dictionary<string, LayerReservation>(StringComparer.Ordinal);
         private IPresentationClock clock;
+        private StudyRecorder study;
         private bool serverMode;
         private int responseVersion;
+        private double nextIndependentStart;
+        private double lastIndependentStart = double.NegativeInfinity;
+        private int lastIndependentVersion;
+        private string lastIndependentActor;
         private readonly Dictionary<string, int> latestAgentVersion = new Dictionary<string, int>(StringComparer.Ordinal);
 
         private void Awake()
@@ -43,6 +49,8 @@ namespace Rehear.Evc.Audience
         {
             clock = presentationClock;
         }
+
+        public void SetStudyRecorder(StudyRecorder recorder) => study = recorder;
 
         public void ConfigureAgents(AudienceAgent[] sceneAgents)
         {
@@ -73,7 +81,7 @@ namespace Rehear.Evc.Audience
                     continue;
                 }
 
-                agent.ApplyAudienceState(audience.state.E, audience.state.C);
+                agent.ApplyAudienceState(audience.state.E, audience.state.C, audience.state.V);
             }
         }
 
@@ -134,6 +142,7 @@ namespace Rehear.Evc.Audience
                 var command = commands[index];
                 if (!TryValidate(command, out var reason))
                 {
+                    RecordCommand(requestId, command, reason);
                     EvcSafeDiagnostics.CommandDropped(requestId, command?.agent_id, command?.layer, reason);
                     continue;
                 }
@@ -143,7 +152,10 @@ namespace Rehear.Evc.Audience
                     : command.sync_group;
                 var key = (requestId ?? string.Empty) + "|" + command.agent_id + "|" + sync;
                 if (recentlyExecuted.ContainsKey(key))
+                {
+                    RecordCommand(requestId, command, "duplicate_command");
                     continue;
+                }
 
                 if (!groups.TryGetValue(key, out var group))
                 {
@@ -170,22 +182,34 @@ namespace Rehear.Evc.Audience
             // Rotate the order per evaluation; one actor's Face/Body/Gaze keep the same offset.
             responseAgents.Sort((a, b) => StableHash((requestId ?? "") + a).CompareTo(StableHash((requestId ?? "") + b)));
             var delays = new Dictionary<string, float>(StringComparer.Ordinal);
-            for (int i = 0; i < responseAgents.Count; i++)
-                delays[responseAgents[i]] = independent || responseAgents.Count < 2 ? 0 : reactionSpreadSeconds * i / (responseAgents.Count - 1);
-            float conversationDelay = float.MaxValue;
-            foreach (var id in conversationAgents) conversationDelay = Mathf.Min(conversationDelay, delays[id]);
-            foreach (var id in conversationAgents) delays[id] = conversationDelay;
-
             // Server times refer to audio capture time, before STT/LLM latency. A fresh
             // evaluation is still useful on receipt; shift the entire batch, retaining offsets.
             double timeShift = Math.Max(0, clock.ElapsedSeconds - firstStart);
+            if (independent)
+            {
+                double batchStart = firstStart + timeShift;
+                foreach (string id in responseAgents)
+                {
+                    double start = Math.Max(batchStart, nextIndependentStart);
+                    delays[id] = (float)(start - batchStart);
+                    nextIndependentStart = start + IndependentActorSpacing;
+                }
+            }
+            else
+            {
+                for (int i = 0; i < responseAgents.Count; i++)
+                    delays[responseAgents[i]] = responseAgents.Count < 2 ? 0 : reactionSpreadSeconds * i / (responseAgents.Count - 1);
+                float conversationDelay = float.MaxValue;
+                foreach (var id in conversationAgents) conversationDelay = Mathf.Min(conversationDelay, delays[id]);
+                foreach (var id in conversationAgents) delays[id] = conversationDelay;
+            }
             var orderedGroups = new List<KeyValuePair<string, List<UnityCommandDto>>>(groups);
             orderedGroups.Sort((a, b) => IsBodyAction(a.Value[0]).CompareTo(IsBodyAction(b.Value[0])));
             foreach (var pair in orderedGroups)
             {
                 recentlyExecuted[pair.Key] = Time.realtimeSinceStartup;
                 StartCoroutine(ExecuteGroupAtAbsoluteTime(requestId, pair.Value, version,
-                    timeShift + delays[pair.Value[0].agent_id]));
+                    timeShift + delays[pair.Value[0].agent_id], independent));
             }
         }
 
@@ -194,6 +218,9 @@ namespace Rehear.Evc.Audience
             StopAllCoroutines();
             activeLayers.Clear();
             latestAgentVersion.Clear();
+            nextIndependentStart = 0;
+            lastIndependentStart = double.NegativeInfinity;
+            lastIndependentActor = null;
         }
 
         public void CancelAll()
@@ -221,27 +248,45 @@ namespace Rehear.Evc.Audience
             return errors;
         }
 
-        private IEnumerator ExecuteGroupAtAbsoluteTime(string requestId, List<UnityCommandDto> commands, int version, double offset)
+        private IEnumerator ExecuteGroupAtAbsoluteTime(string requestId, List<UnityCommandDto> commands,
+            int version, double offset, bool independent)
         {
             var earliestStart = float.MaxValue;
             for (var index = 0; index < commands.Count; index++)
                 earliestStart = Mathf.Min(earliestStart, commands[index].start_time);
 
             double scheduledStart = earliestStart + offset;
+            string actor = commands[0].agent_id;
 
             // Wait against presentation time so an app/presentation pause also pauses
             // scheduled audience reactions. Realtime waits would execute while the clock
             // is intentionally frozen.
             while (clock != null &&
                    clock.IsRunning &&
-                   (clock.IsPaused || clock.ElapsedSeconds < scheduledStart))
+                   (clock.IsPaused || clock.ElapsedSeconds < scheduledStart ||
+                    (independent && (lastIndependentActor != actor || lastIndependentVersion != version) &&
+                     clock.ElapsedSeconds < lastIndependentStart + IndependentActorSpacing)))
             {
-                if (!latestAgentVersion.TryGetValue(commands[0].agent_id, out var latest) || latest != version) yield break;
+                if (!latestAgentVersion.TryGetValue(commands[0].agent_id, out var latest) || latest != version)
+                {
+                    foreach (var command in commands) RecordCommand(requestId, command, "superseded");
+                    yield break;
+                }
                 yield return null;
             }
             if (clock == null || !clock.IsRunning)
                 yield break;
-            if (!latestAgentVersion.TryGetValue(commands[0].agent_id, out var current) || current != version) yield break;
+            if (!latestAgentVersion.TryGetValue(commands[0].agent_id, out var current) || current != version)
+            {
+                foreach (var command in commands) RecordCommand(requestId, command, "superseded");
+                yield break;
+            }
+            if (independent && (lastIndependentActor != actor || lastIndependentVersion != version))
+            {
+                lastIndependentActor = actor;
+                lastIndependentVersion = version;
+                lastIndependentStart = clock.ElapsedSeconds;
+            }
 
             // All commands in this sync group execute in this same frame.
             commands.Sort((left, right) => right.priority.CompareTo(left.priority));
@@ -254,6 +299,7 @@ namespace Rehear.Evc.Audience
                 if (command.layer == "Body") layerKey += IsBodyAction(command) ? "|action" : "|core";
                 if (!touchedLayers.Add(layerKey))
                 {
+                    RecordCommand(requestId, command, "lower_priority_collision");
                     EvcSafeDiagnostics.CommandDropped(requestId, command.agent_id, command.layer, "lower_priority_collision");
                     continue;
                 }
@@ -264,12 +310,15 @@ namespace Rehear.Evc.Audience
                     reservation.EndTime > now &&
                     reservation.Priority > command.priority)
                 {
+                    RecordCommand(requestId, command, "active_higher_priority");
                     EvcSafeDiagnostics.CommandDropped(requestId, command.agent_id, command.layer, "active_higher_priority");
                     continue;
                 }
 
+                if (study != null) command.study_request_id = requestId;
                 if (!agentLookup[command.agent_id].TryExecute(command, out var reason))
                 {
+                    RecordCommand(requestId, command, reason);
                     Debug.LogWarning(
                         "[EVC 청중 액션 매핑 실패]" +
                         "\nAgent ID: " + command.agent_id +
@@ -289,6 +338,7 @@ namespace Rehear.Evc.Audience
                     continue;
                 }
 
+                RecordCommand(requestId, command, null);
                 activeLayers[layerKey] = new LayerReservation
                 {
                     Priority = command.priority,
@@ -296,6 +346,11 @@ namespace Rehear.Evc.Audience
                     EndTime = now + Math.Max(0.01f, command.duration)
                 };
             }
+        }
+
+        private void RecordCommand(string requestId, UnityCommandDto command, string error)
+        {
+            study?.RecordCommand(requestId, command, clock?.ElapsedSeconds ?? 0, error);
         }
 
         private bool TryValidate(UnityCommandDto command, out string reason)

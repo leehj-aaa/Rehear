@@ -42,10 +42,12 @@ public class PresentationManager : MonoBehaviour
         if (nextSlideHint) ScriptScroller.EnsureDirectionCaption(nextSlideHint.gameObject, "슬라이드", font);
         currentIndex = 0;
 
+        bool localStudy = Rehear.Evc.Presentation.AudienceExperiment.IsStudyRound(gameObject.scene.name);
+        if (localStudy) slides = Rehear.Evc.Presentation.AudienceExperiment.StudySlides;
         // Firebase 다운로드 중에도 기존 발표자료를 바로 표시한다.
         UpdateDisplay();
 
-        if (useRuntimeSessionSlides)
+        if (!localStudy && useRuntimeSessionSlides)
         {
             StartCoroutine(
                 LoadRuntimeSessionSlides()

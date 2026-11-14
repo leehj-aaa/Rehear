@@ -112,7 +112,7 @@ internal static class RehearQuestionFlowPreview
         if(!bindings.presenterTarget) throw new Exception("Presenter gaze target is missing.");
         gazes=bodies.Select(b=>b.GetComponent<AudienceGazeController>()).ToArray();
         foreach(var gaze in gazes) if(gaze){
-            gaze.ConfigureTargets(bindings.presenterTarget,bindings.slideTarget,bindings.aroundTargets);
+            gaze.ConfigureTargets(bindings.presenterTarget,bindings.slideTarget);
             gaze.ResetManualGaze();
         }
         questionBody=bodies.Single(b=>b.name.StartsWith("Aud_W_03_FF2_Casual",StringComparison.OrdinalIgnoreCase));

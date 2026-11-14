@@ -296,7 +296,7 @@ internal static class RehearSessionReadySetup
             SceneManager.MoveGameObjectToScene(copy,previewScene);
             var seating=copy.GetComponent<AudienceSeating>();
             seating.Initialize(1234);
-            if(seating.members.Length!=6 || seating.seats.Any(s=>!s.Occupant)) throw new Exception("Prestart audience seats are incomplete.");
+            if(seating.members.Length!=seating.seats.Length || seating.seats.Any(s=>!s.Occupant)) throw new Exception("Prestart audience seats are incomplete.");
             foreach(var actor in seating.members)
             {
                 var body=actor.GetComponent<AudienceAnimationPlayer>();
@@ -567,7 +567,7 @@ internal static class RehearSessionReadySetup
             // A movable world-space modal cannot use the room's baked occlusion.
             overlay.useOcclusionCulling=false;
             var overlayData=new SerializedObject(overlay.GetComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>());
-            overlayData.FindProperty("m_ClearDepth").boolValue=true;
+            overlayData.FindProperty("m_ClearDepth").boolValue=false;
             overlayData.ApplyModifiedPropertiesWithoutUndo();
             view.GetComponent<Canvas>().worldCamera=overlay;
             EditorUtility.SetDirty(overlay); EditorUtility.SetDirty(view.GetComponent<Canvas>());
@@ -1028,7 +1028,7 @@ internal static class RehearSessionReadySetup
         data.cameraStack.Clear(); data.cameraStack.Add(liveOverlay); sync.uiCamera=liveOverlay; overlay=liveOverlay;
         overlay.useOcclusionCulling=false;
         var overlayData=new SerializedObject(overlay.GetComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>());
-        overlayData.FindProperty("m_ClearDepth").boolValue=true; overlayData.ApplyModifiedPropertiesWithoutUndo();
+        overlayData.FindProperty("m_ClearDepth").boolValue=false; overlayData.ApplyModifiedPropertiesWithoutUndo();
         var ownCanvas=view.GetComponent<Canvas>();
         ownCanvas.worldCamera=overlay;
         var camPoint=overlay.WorldToViewportPoint(view.transform.position);

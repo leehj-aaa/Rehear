@@ -75,11 +75,23 @@ public sealed class FeedbackAudienceApplause : MonoBehaviour
     private void StartApplauseAudio()
     {
         if (!applauseLoop) return;
-        if (!applauseSource) applauseSource = gameObject.AddComponent<AudioSource>();
+        if (!applauseSource)
+        {
+            var emitter = new GameObject("Seated Audience Applause");
+            emitter.transform.SetParent(transform, false);
+            var center = Vector3.zero;
+            foreach (var member in seating.members) center += member.transform.position;
+            emitter.transform.position = center / seating.members.Length + Vector3.up * 1.1f;
+            applauseSource = emitter.AddComponent<AudioSource>();
+        }
         applauseSource.playOnAwake = false;
         applauseSource.clip = applauseLoop;
         applauseSource.loop = true;
-        applauseSource.spatialBlend = 0f;
+        applauseSource.spatialBlend = 1f;
+        applauseSource.dopplerLevel = 0f;
+        applauseSource.minDistance = 3f;
+        applauseSource.maxDistance = 15f;
+        applauseSource.spread = 70f;
         applauseSource.volume = 0f;
         audioFade = 0f;
         applauseSource.Play();

@@ -12,6 +12,9 @@ namespace Rehear.Evc.Contracts
         public string file_name;
         public string mime_type;
 
+        [NonSerialized] internal string StreamingRequestId;
+        [NonSerialized] internal Task<bool> StreamingTranscription;
+
         public bool IsValid => bytes != null && bytes.Length > 0 &&
                                !string.IsNullOrWhiteSpace(file_name) &&
                                !string.IsNullOrWhiteSpace(mime_type);
@@ -23,6 +26,7 @@ namespace Rehear.Evc.Contracts
         public string presentation_title;
         public string topic_interest;
         public string prior_knowledge;
+        public int audience_count = EvcContractRules.AudienceCount;
         public int? seed;
         public string pre_session_pin;
         public BinaryFileDto slide_file;
@@ -52,6 +56,7 @@ namespace Rehear.Evc.Contracts
     public sealed class SmartStartResponse
     {
         public bool independent_reactions;
+        public bool supports_quiet_evidence;
         public string session_id;
         public string session_token;
         public int seed;
@@ -59,6 +64,22 @@ namespace Rehear.Evc.Contracts
         public int slide_count;
         public string status;
         public AudienceDto[] audiences;
+        public StudySlideInfo[] slides;
+        public StudyServerSettings study_settings;
+    }
+
+    [Serializable]
+    public sealed class StudySlideInfo
+    {
+        public string text;
+    }
+
+    [Serializable]
+    public sealed class StudyServerSettings
+    {
+        public string llm_provider, llm_model_id, evaluation_prompt_version, temperature, evc_state_version;
+        public string reaction_policy_version;
+        public string speech_provider, azure_region, speech_config_version;
     }
 
     [Serializable]
@@ -72,6 +93,7 @@ namespace Rehear.Evc.Contracts
         public int current_slide_index;
         public string utterance_position;
         public string language = "ko-KR";
+        public float quiet_seconds;
         public BinaryFileDto audio;
     }
 
@@ -89,6 +111,10 @@ namespace Rehear.Evc.Contracts
         public int priority;
         public string blend_mode;
         public float intensity;
+        public bool has_slide_focus;
+        public float slide_focus_x, slide_focus_y;
+        [NonSerialized] public string study_request_id;
+        [NonSerialized] public bool study_uses_baked_clip;
     }
 
     [Serializable]
@@ -103,7 +129,41 @@ namespace Rehear.Evc.Contracts
     public sealed class AudienceUpdateDto
     {
         public string agent_id;
+        public EvcStateDto previous_state;
         public EvcStateDto state;
+        public string dominant_axis;
+        public string direction;
+        public string no_op_reason;
+    }
+
+    [Serializable]
+    public sealed class StudySpeechMetrics
+    {
+        public float duration_s, speech_rate_wps, pause_total_s, avg_confidence, vocal_delivery_score;
+        public int word_count, pause_count, filler_count, repeated_word_count;
+    }
+
+    [Serializable]
+    public sealed class StudyEvaluation
+    {
+        public string move;
+        public string short_reason;
+        public float confidence;
+        public string[] missing_inputs;
+        public StudyContentScores content;
+        public StudyDeliveryScores delivery;
+    }
+
+    [Serializable]
+    public sealed class StudyContentScores
+    {
+        public float organization, supporting_material, central_message, cer_validity;
+    }
+
+    [Serializable]
+    public sealed class StudyDeliveryScores
+    {
+        public float language_clarity, vocal_delivery, gaze_delivery, slide_speech_alignment;
     }
 
     [Serializable]
@@ -111,10 +171,13 @@ namespace Rehear.Evc.Contracts
     {
         public bool independent_reactions;
         public string no_op_reason;
+        public string latest_speech;
         public string session_id;
         public string request_id;
         public int step;
         public string status;
+        public StudySpeechMetrics speech_metrics;
+        public StudyEvaluation evaluation;
         public AudienceUpdateDto[] audiences;
         public UnityCommandDto[] commands;
     }
@@ -144,8 +207,31 @@ namespace Rehear.Evc.Contracts
         public string session_id;
         public string request_id;
         public int sequence;
+        [NonSerialized] public double accepted_client_time_s;
         public AudienceUpdateDto[] audiences;
         public UnityCommandDto[] commands;
+        public ReactionStudyDecision study_decision;
+    }
+
+    [Serializable]
+    public sealed class ReactionStudyDecision
+    {
+        public int[] evidence_steps;
+        public string input_feature_code;
+        public EvcStateDto input_feature_value;
+        public ReactionTriggerThreshold trigger_threshold;
+        public string[] mapping_rule_id;
+        public string intended_trigger;
+        public double trigger_timestamp_sec;
+        public string selected_valence;
+    }
+
+    [Serializable]
+    public sealed class ReactionTriggerThreshold
+    {
+        public float state_low_max, state_high_min, core_change_min, core_change_observed;
+        public float quiet_evidence_seconds, closed_posture_quiet_min, closed_posture_E_max, closed_posture_V_max;
+        public bool checks_core_change;
     }
 
     public interface IAudienceReactionClient
@@ -336,6 +422,13 @@ namespace Rehear.Evc.Contracts
         public ReportFeedback report;
     }
 
+    public interface IEvcTranscriptionPreparer
+    {
+        bool CanPrepareTranscription { get; }
+        Task PrepareTranscriptionAsync(string sessionId, string sessionToken, string requestId,
+            BinaryFileDto audio, string language, CancellationToken cancellationToken);
+    }
+
     public interface IEvcApiClient
     {
         Task<SmartStartResponse> StartSessionAsync(StartSessionRequest request, CancellationToken cancellationToken);
@@ -405,6 +498,7 @@ namespace Rehear.Evc.Contracts
     public static class EvcContractRules
     {
         public const int AudienceCount = 6;
+        public const int StudyAudienceCount = 10;
 
         public static readonly string[] RequiredAudienceIds =
         {
@@ -434,14 +528,14 @@ namespace Rehear.Evc.Contracts
             return value == "override" || value == "additive";
         }
 
-        public static IReadOnlyList<string> ValidateAudienceSet(AudienceDto[] audiences)
+        public static IReadOnlyList<string> ValidateAudienceSet(AudienceDto[] audiences, int expectedCount = AudienceCount)
         {
             var errors = new List<string>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
 
-            if (audiences == null || audiences.Length != AudienceCount)
+            if (audiences == null || audiences.Length != expectedCount)
             {
-                errors.Add("audiences must contain exactly six entries.");
+                errors.Add($"audiences must contain exactly {expectedCount} entries.");
                 return errors;
             }
 
@@ -452,10 +546,11 @@ namespace Rehear.Evc.Contracts
                     errors.Add("audiences contains a missing or duplicate agent id.");
             }
 
-            for (var i = 0; i < RequiredAudienceIds.Length; i++)
+            for (var i = 1; i <= expectedCount; i++)
             {
-                if (!seen.Contains(RequiredAudienceIds[i]))
-                    errors.Add("audiences is missing " + RequiredAudienceIds[i] + ".");
+                var id = "audience_" + i.ToString("D2", System.Globalization.CultureInfo.InvariantCulture);
+                if (!seen.Contains(id))
+                    errors.Add("audiences is missing " + id + ".");
             }
 
             return errors;

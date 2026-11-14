@@ -24,7 +24,7 @@ internal static class RehearPhotoGripPivotSetup
         catch (Exception error) { File.WriteAllText(Report, error.ToString()); }
     }
 
-    private static void Apply()
+    internal static void Apply(bool onlyMissingPivots = false)
     {
         var report = new StringBuilder();
         // Exact Aud_W_01_FT2_Business values confirmed in the inspector while the authored
@@ -47,6 +47,7 @@ internal static class RehearPhotoGripPivotSetup
                 if (!phone) throw new InvalidOperationException(root.name + ": Photo Phone reference is missing.");
 
                 var pivot = hand.Cast<Transform>().FirstOrDefault(item => item.name == "PhoneGripPivot");
+                if (onlyMissingPivots && pivot && phone.transform.parent == pivot) continue;
                 if (!pivot)
                 {
                     var phonePosition = phone.transform.position;

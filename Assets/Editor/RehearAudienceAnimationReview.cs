@@ -12,7 +12,7 @@ public sealed partial class RehearAudienceMotionPreview
     static readonly System.Collections.Generic.List<GameObject> focusedSuspended=new System.Collections.Generic.List<GameObject>();
     static AudienceAnimationCatalog.Entry[] reviewEntries;
     static int reviewIndex;
-    static float reviewDuration;
+    static float reviewDuration, reviewStartedAt;
     static string reviewStatus;
     static readonly string[] ReviewGroups={"BL_","AL_","EM_","CT_","ACT_","QS_","AP_"};
     static readonly string[] ReviewGroupNames={"기본 듣기","주의·긍정 반응","감정 반응","이해·혼란 반응","개별 행동","질문 손들기","박수"};
@@ -52,8 +52,7 @@ public sealed partial class RehearAudienceMotionPreview
     static void StartReview()
     {
         focusedReview=false;
-        if(!root)Open();
-        Restart();
+        OpenPreview(true);
         var catalog=AssetDatabase.LoadAssetAtPath<AudienceAnimationCatalog>("Assets/Settings/AudienceAnimationCatalog.asset");
         reviewEntries=catalog.Entries.Where(e=>e!=null && !string.IsNullOrEmpty(e.variationId) &&
                 e.variationId!="ACT_08.side_conversation_r")
@@ -62,6 +61,12 @@ public sealed partial class RehearAudienceMotionPreview
         if(reviewEntries.Length==0)throw new InvalidOperationException("No audience animations registered.");
         reviewMode=true;cursor=trace.frames.Length;reviewAuto=true;
         SelectReview(0);
+    }
+
+    static void SelectConversationReview()
+    {
+        SelectReview(Array.FindIndex(reviewEntries,e=>AudienceSeatAssignment.IsSideConversation(e.variationId)));
+        reviewAuto=false;
     }
 
     static void SelectReview(int index)
@@ -82,7 +87,7 @@ public sealed partial class RehearAudienceMotionPreview
                 reviewDuration=Mathf.Max(reviewDuration,e.maleClip?e.maleClip.length:0,e.femaleClip?e.femaleClip.length:0);
         }
         reviewStatus="기본 자세로 전환 중";
-        for(int i=0;i<gazes.Length;i++)if(gazes[i])nextGaze[i]=gazes[i].ResetManualGaze();
+        foreach(var gaze in gazes) if(gaze) gaze.ResetManualGaze();
         SceneView.RepaintAll();if(window)window.Repaint();
     }
 
@@ -90,8 +95,13 @@ public sealed partial class RehearAudienceMotionPreview
     {
         if(focusedReview){AdvanceFocusedProps();return;}
         if(!reviewStarted && elapsed>=1f) {
-            reviewStarted=true;
             var entry=reviewEntries[reviewIndex];
+            if(entry.variationId==AudienceAnimationPlayer.QuestionGesture && bodies.Any(body=>!body.IsAtBaseline)) {
+                if(elapsed>=8f)throw new InvalidOperationException("Audience did not return to baseline for the question gesture.");
+                return;
+            }
+            reviewStarted=true;
+            reviewStartedAt=elapsed;
             bool paired=AudienceSeatAssignment.IsSideConversation(entry.variationId);
             bool pairSent=false;int count=0;
             foreach(var body in bodies) {
@@ -106,12 +116,13 @@ public sealed partial class RehearAudienceMotionPreview
                 if(paired)pairSent=true;
                 latest[body.GetComponent<Rehear.Evc.Audience.AudienceAgent>().AgentId]=ReviewTitle(entry);count++;
             }
-            if(count==0)throw new InvalidOperationException("No eligible audience for "+entry.variationId);
+            if(count==0 || (paired && count!=2))
+                throw new InvalidOperationException("Unexpected eligible audience count for "+entry.variationId+": "+count);
             reviewStatus=$"{count}명 재생 중 · 시선·소품 포함";
             File.AppendAllText("Temp/RehearAnimationReview.txt",$"START {reviewIndex+1}/{reviewEntries.Length} {entry.variationId} actors={count} duration={reviewDuration:F2}\n");
         }
         // Allow the laptop turn to complete before judging the end of a full clip.
-        float end=1f+reviewDuration+2f;
+        float end=reviewStartedAt+reviewDuration+2f;
         if(reviewStarted && !reviewReturned && elapsed>=end) {
             foreach(var body in bodies){body.ReleaseQuestionTurn();body.StopAction();}
             reviewReturned=true;reviewStatus="기본 자세로 복귀 중";
@@ -301,6 +312,7 @@ public sealed partial class RehearAudienceMotionPreview
         if(GUILayout.Button(paused?"계속 재생":"일시정지")){paused=!paused;lastTime=EditorApplication.timeSinceStartup;}
         int selected=EditorGUILayout.Popup("동작 선택",reviewIndex,reviewEntries.Select(ReviewTitle).ToArray());
         if(selected!=reviewIndex)SelectReview(selected);
+        if(GUILayout.Button("맨 뒤 두 사람 대화 보기"))SelectConversationReview();
         EditorGUILayout.HelpBox("점검용으로 같은 동작을 함께 재생합니다. 타이핑은 노트북 보유자, 옆 대화는 맨 뒤 두 사람에게만 적용됩니다.",MessageType.Info);
         if(GUILayout.Button("점검 종료"))StopPreview();
     }
@@ -309,11 +321,14 @@ public sealed partial class RehearAudienceMotionPreview
     {
         StartReview();reviewAuto=false;
         File.WriteAllText("Temp/RehearAnimationReview.txt","");
-        for(int i=0;i<reviewEntries.Length;i++) {
-            SelectReview(i);reviewAuto=false;
-            for(int frame=0;frame<65;frame++){elapsed+=.02f;EvaluatePreview(.02f);}
-            if(!reviewStarted)throw new Exception("Review did not start: "+i);
-        }
+        checkingReview=true;
+        try {
+            for(int i=0;i<reviewEntries.Length;i++) {
+                SelectReview(i);reviewAuto=false;
+                for(int frame=0;frame<400 && !reviewStarted;frame++){elapsed+=.02f;EvaluatePreview(.02f);}
+                if(!reviewStarted)throw new Exception("Review did not start: "+i);
+            }
+        }finally{checkingReview=false;}
         File.AppendAllText("Temp/RehearAnimationReview.txt",$"PASS {reviewEntries.Length} steps: every registered animation starts on eligible seats; L/R tested together. Visual review still required.\n");
         SelectReview(0);reviewAuto=false;
     }

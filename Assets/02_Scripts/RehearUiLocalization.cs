@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
+using Rehear.Evc.Presentation;
 using TMPro;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -9,7 +10,8 @@ using UnityEngine.SceneManagement;
 public sealed class RehearUiLocalization : MonoBehaviour
 {
     const string Preference = "Rehear.UiLanguage";
-    public static string Language { get; private set; } = "ko";
+    static string preferredLanguage = "ko";
+    public static string Language => AudienceExperiment.Study != null ? "ko" : preferredLanguage;
     static RehearUiLocalization instance;
     sealed class Entry { public TMP_Text text; public string source, rendered; }
     readonly Dictionary<int, Entry> labels = new();
@@ -74,6 +76,9 @@ public sealed class RehearUiLocalization : MonoBehaviour
         { "발표 모드", "Presentation" },
         { "발표 시간", "Presentation time" },
         { "발표 시작하기", "Start presentation" },
+        { "1회차 발표 시작하기", "Start round 1" },
+        { "2회차 발표 시작하기", "Start round 2" },
+        { "다음 회차 준비 중…", "Preparing the next round…" },
         { "발표 연습 시작하기", "Start practice" },
         { "발표 준비하기", "Prepare presentation" },
         { "발표 환경", "Room" },
@@ -111,6 +116,10 @@ public sealed class RehearUiLocalization : MonoBehaviour
         { "중지로 그립을 눌러요", "Squeeze the grip" },
         { "지우기", "Backspace" },
         { "직접 해보기", "Try it" },
+        { "동작을 확인해 주세요", "Watch the demo" },
+        { "버튼과 조이스틱을 놓아 주세요", "Release the controls" },
+        { "켜짐", "ON" },
+        { "꺼짐", "OFF" },
         { "질문하는 중...", "Asking a question..." },
         { "질의응답 하기", "Start Q&A" },
         { "질의응답하기", "Start Q&A" },
@@ -128,6 +137,7 @@ public sealed class RehearUiLocalization : MonoBehaviour
         { "다시 시도", "Retry" },
         { "시작 실패", "Couldn't start" },
         { "연결을 확인해주세요.", "Check your connection." },
+        { "PC의 로컬 AI 서버를 켤 수 없습니다.", "The local AI server could not start." },
         { "연결 실패", "Connection failed" },
         { "발표 종료하기", "End presentation" },
         { "청중 질문 중…", "Audience speaking…" },
@@ -194,7 +204,7 @@ public sealed class RehearUiLocalization : MonoBehaviour
         { "오른손 컨트롤러 옆면의 파란 버튼을 확인해 주세요.\n그립을 쥐면 일시정지하고, 놓았다 다시 쥐면 재개해요.", "Squeeze the right grip to pause.\nRelease and squeeze again to resume." },
     };
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetStatics() { instance = null; Language = "ko"; }
+    static void ResetStatics() { instance = null; preferredLanguage = "ko"; }
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     static void Boot()
     {
@@ -202,15 +212,15 @@ public sealed class RehearUiLocalization : MonoBehaviour
         var go = new GameObject("ReHear UI Language");
         DontDestroyOnLoad(go);
         instance = go.AddComponent<RehearUiLocalization>();
-        Language = PlayerPrefs.GetString(Preference, "ko");
+        preferredLanguage = PlayerPrefs.GetString(Preference, "ko");
         SceneManager.sceneLoaded += instance.OnSceneLoaded;
         TMPro_EventManager.TEXT_CHANGED_EVENT.Add(instance.TrackChanged);
     }
     public static void SetLanguage(string language)
     {
-        Language = !string.IsNullOrWhiteSpace(language) &&
+        preferredLanguage = !string.IsNullOrWhiteSpace(language) &&
             (language.StartsWith("en", System.StringComparison.OrdinalIgnoreCase) || language == "영어") ? "en" : "ko";
-        PlayerPrefs.SetString(Preference, Language);
+        PlayerPrefs.SetString(Preference, preferredLanguage);
         PlayerPrefs.Save();
         if (instance) { instance.Scan(); instance.Refresh(); }
         RefreshGeometry();
@@ -237,12 +247,31 @@ public sealed class RehearUiLocalization : MonoBehaviour
     }
     static string Original(string value)
     {
-        foreach(var copy in English)if(copy.Value==value)return copy.Key;
+        if (string.IsNullOrWhiteSpace(value)) return value;
+        string key = value.Trim();
+        foreach (var copy in English)
+            if (copy.Value == key) return copy.Key;
+
+        var count = Regex.Match(key, @"^(\d+) (min|questions|people|remaining)$");
+        if (count.Success)
+        {
+            string unit = count.Groups[2].Value switch
+            {
+                "min" => "분",
+                "questions" => "개",
+                "people" => "명",
+                _ => "회 남음"
+            };
+            return count.Groups[1].Value + unit;
+        }
         return value;
     }
-    public static string Translate(string value)
+    public static string Translate(string value) =>
+        Language == "en" ? TranslateToEnglish(value) : value;
+
+    public static string TranslateToEnglish(string value)
     {
-        if (Language != "en" || string.IsNullOrWhiteSpace(value)) return value;
+        if (string.IsNullOrWhiteSpace(value)) return value;
         string key = value.Trim();
         if (English.TryGetValue(key, out var translated)) return translated;
         var count = Regex.Match(key, @"^(\d+)\s*(분|개|명|회 남음)$");
@@ -293,7 +322,7 @@ public sealed class RehearUiLocalization : MonoBehaviour
         {
             var e = pair.Value;
             if (!e.text) { expired.Add(pair.Key); continue; }
-            if (e.text.text != e.rendered) e.source = e.text.text;
+            if (e.text.text != e.rendered) e.source = Original(e.text.text);
             e.rendered = Translate(e.source);
             if (e.text.text != e.rendered) e.text.text = e.rendered;
         }

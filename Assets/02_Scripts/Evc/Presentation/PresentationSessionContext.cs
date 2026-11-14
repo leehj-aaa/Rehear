@@ -69,9 +69,9 @@ namespace Rehear.Evc.Presentation
             get { lock (gate) return sessionStatus; }
         }
 
-        public PresentationValidationResult BeginPresentation(PresentationDataDto data)
+        public PresentationValidationResult BeginPresentation(PresentationDataDto data, bool localStudy = false)
         {
-            var validation = PresentationDataValidator.Validate(data);
+            var validation = PresentationDataValidator.Validate(data, localStudy);
             if (!validation.IsValid)
                 return validation;
 

@@ -19,6 +19,12 @@ public class GlobalButtonSound : MonoBehaviour
     private float lastPlayTime = -1f;
     private const float DuplicateBlockTime = 0.05f;
 
+    internal static void EnsureInitialized(AudioClip clip)
+    {
+        if (!Instance && clip)
+            new GameObject("Global Button Sound").AddComponent<GlobalButtonSound>().clickSound = clip;
+    }
+
     private void Awake()
     {
         if (Instance != null && Instance != this)

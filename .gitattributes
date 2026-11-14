@@ -26,3 +26,4 @@
 *.FBX filter=lfs diff=lfs merge=lfs -text
 *.hdr filter=lfs diff=lfs merge=lfs -text
 *.exr filter=lfs diff=lfs merge=lfs -text
+/Assets/06_Animation/Clips/Recovery/*_V4.anim filter=lfs diff=lfs merge=lfs -text

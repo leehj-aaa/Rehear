@@ -25,9 +25,14 @@ namespace Rehear.Evc.Audience
         void StopCommand();
     }
 
+    public interface IIntegratedCommandPlayer : IRawCommandPlayer
+    {
+        bool TryPlayIntegratedCommand(UnityCommandDto command, out string reason);
+    }
+
     public interface IAudienceStateReceiver
     {
-        void ApplyAudienceState(float engagement, float clarity);
+        void ApplyAudienceState(float engagement, float clarity, float valence = 0f);
     }
 
     public interface IAudienceQuestionWaitReceiver
@@ -97,6 +102,7 @@ namespace Rehear.Evc.Audience
                 return false;
             }
 
+            string rawFailure = null;
             for (int index = 0;
                 index < rawCommandPlayers.Count;
                 index++)
@@ -116,35 +122,33 @@ namespace Rehear.Evc.Audience
                 {
                     return true;
                 }
+                rawFailure = reason;
             }
 
-            if (actionRegistry == null || !actionRegistry.TryGet(command.action_id, out var action))
+            if (actionRegistry != null && actionRegistry.TryGet(command.action_id, out var action))
             {
-                reason = "unknown_action";
-                return false;
+                if (action.layer != command.layer)
+                {
+                    reason = "action_layer_mismatch";
+                    return false;
+                }
+                if (players.TryGetValue(command.layer, out var layerPlayers))
+                    foreach (var player in layerPlayers)
+                    {
+                        if (!player.CanPlay(action, command.blend_mode)) continue;
+                        player.Play(action, command);
+                        return true;
+                    }
+                rawFailure ??= command.blend_mode == "additive" ? "additive_not_supported" : "player_unavailable";
             }
 
-            if (action.layer != command.layer)
+            foreach (var raw in rawCommandPlayers)
             {
-                reason = "action_layer_mismatch";
-                return false;
+                if (raw.Layer == command.layer || !(raw is IIntegratedCommandPlayer integrated)) continue;
+                if (integrated.TryPlayIntegratedCommand(command, out reason)) return true;
+                rawFailure ??= reason;
             }
-
-            if (!players.TryGetValue(command.layer, out var layerPlayers))
-            {
-                reason = command.blend_mode == "additive" ? "additive_not_supported" : "player_unavailable";
-                return false;
-            }
-
-            for (var index = 0; index < layerPlayers.Count; index++)
-            {
-                if (!layerPlayers[index].CanPlay(action, command.blend_mode))
-                    continue;
-                layerPlayers[index].Play(action, command);
-                return true;
-            }
-
-            reason = command.blend_mode == "additive" ? "additive_not_supported" : "player_unavailable";
+            reason = rawFailure ?? "unknown_action";
             return false;
         }
 
@@ -176,13 +180,13 @@ namespace Rehear.Evc.Audience
             }
         }
 
-        public void ApplyAudienceState(float engagement, float clarity)
+        public void ApplyAudienceState(float engagement, float clarity, float valence = 0f)
         {
             var behaviours = GetComponents<MonoBehaviour>();
             for (var index = 0; index < behaviours.Length; index++)
             {
                 if (behaviours[index] is IAudienceStateReceiver receiver)
-                    receiver.ApplyAudienceState(engagement, clarity);
+                    receiver.ApplyAudienceState(engagement, clarity, valence);
             }
         }
 
@@ -191,17 +195,14 @@ namespace Rehear.Evc.Audience
             players.Clear();
             rawCommandPlayers.Clear();
 
-            if (actionPlayerBehaviours == null || actionPlayerBehaviours.Length == 0)
-                actionPlayerBehaviours = GetComponents<MonoBehaviour>();
-
-            for (var index = 0; index < actionPlayerBehaviours.Length; index++)
-            {   if (actionPlayerBehaviours[index]
-                    is IRawCommandPlayer rawPlayer)
-                {
+            var local = GetComponents<MonoBehaviour>();
+            var configured = actionPlayerBehaviours != null && actionPlayerBehaviours.Length > 0
+                ? actionPlayerBehaviours : local;
+            foreach (var behaviour in configured)
+            {
+                if (behaviour is IRawCommandPlayer rawPlayer)
                     rawCommandPlayers.Add(rawPlayer);
-                }
-
-                if (!(actionPlayerBehaviours[index] is IActionPlayer player) || string.IsNullOrWhiteSpace(player.Layer))
+                if (!(behaviour is IActionPlayer player) || string.IsNullOrWhiteSpace(player.Layer))
                     continue;
                 if (!players.TryGetValue(player.Layer, out var layerPlayers))
                 {
@@ -210,6 +211,9 @@ namespace Rehear.Evc.Audience
                 }
                 layerPlayers.Add(player);
             }
+            foreach (var behaviour in local)
+                if (behaviour is IIntegratedCommandPlayer integrated && !rawCommandPlayers.Contains(integrated))
+                    rawCommandPlayers.Add(integrated);
         }
     }
 }

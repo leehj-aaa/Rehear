@@ -1,0 +1,129 @@
+diff --git a/sushi-fast/odi/EVC/behavior_engine.py b/sushi-fast/odi/EVC/behavior_engine.py
+--- a/sushi-fast/odi/EVC/behavior_engine.py
++++ b/sushi-fast/odi/EVC/behavior_engine.py
+@@ -127,8 +127,14 @@
+     dominant_axis: DominantAxis | None,
+     direction: Direction | None,
+     now_s: float,
++    *,
++    comprehension_nod_during_speech: bool = False,
+ ) -> bool:
+-    if context.utterance_position not in clip.utterance_positions:
++    if context.utterance_position not in clip.utterance_positions and not (
++        comprehension_nod_during_speech
++        and context.utterance_position == "during_speech"
++        and clip.variation_id == "CT_01.comprehension_nod"
++    ):
+         return False
+     if clip.requires_slide_reference and not context.slide_reference:
+         return False
+@@ -218,6 +224,7 @@
+     delta: AudienceState,
+     now_s: float,
+     sustained_quiet: bool = False,
++    comprehension_nod_during_speech: bool = False,
+ ) -> CandidateSet:
+     dominant_axis, direction = choose_dominant_axis(
+         agent.state,
+@@ -235,7 +242,8 @@
+         clip
+         for clip in catalog.core
+         if clip.parent_group == base_group_for_axis(dominant_axis)
+-        and core_clip_matches(clip, agent, context, dominant_axis, direction, now_s)
++        and core_clip_matches(clip, agent, context, dominant_axis, direction, now_s,
++                              comprehension_nod_during_speech=comprehension_nod_during_speech)
+     )
+     used_fallback = False
+     if not core:
+diff --git a/sushi-fast/odi/EVC/pipeline.py b/sushi-fast/odi/EVC/pipeline.py
+--- a/sushi-fast/odi/EVC/pipeline.py
++++ b/sushi-fast/odi/EVC/pipeline.py
+@@ -387,8 +387,12 @@
+             )
+         record.report_segments.append(report_segment)
+         if record.reaction_scheduler is not None:
++            clear_speech = (evaluation.delivery.language_clarity >= .40 and
++                            "language_clarity" not in evaluation.missing_inputs and
++                            speech_metrics.avg_confidence >= .50 and speech_metrics.word_count >= 3)
+             record.reaction_scheduler.publish(Evidence(next_step, delta.common.model_copy(),
+-                context.model_copy(deep=True), speech_metrics.model_copy(), current_slide_text))
++                context.model_copy(deep=True), speech_metrics.model_copy(), current_slide_text,
++                clear_speech=clear_speech))
+         _cache_response(record.request_cache, request_id, response)
+         record_update(
+             response,
+diff --git a/sushi-fast/odi/EVC/reaction_scheduler.py b/sushi-fast/odi/EVC/reaction_scheduler.py
+--- a/sushi-fast/odi/EVC/reaction_scheduler.py
++++ b/sushi-fast/odi/EVC/reaction_scheduler.py
+@@ -13,7 +13,8 @@
+ 
+ from pydantic import Field
+ 
+-from .behavior_engine import (build_candidate_set, commit_selection, select_behaviors,
++from .behavior_engine import (build_candidate_set, choose_dominant_axis, commit_selection,
++    core_clip_matches, select_behaviors,
+     limit_synchronized_core_choice, limit_synchronized_action_choice,
+     update_engagement_counters, action_clip_matches, closed_posture_state,
+     CLOSED_POSTURE_ENGAGEMENT, CLOSED_POSTURE_VALENCE)
+@@ -57,6 +57,7 @@
+     metrics: SpeechMetrics
+     slide_text: str
+     is_quiet: bool = False
++    clear_speech: bool = False
+ 
+ 
+ @dataclass
+@@ -85,6 +86,8 @@
+     MIN_SEPARATION = 0.35
+     STUDY_EVIDENCE_SPACING = 0.24
+     WEIGHT_STUDY_EVIDENCE_BY_DURATION = False
++    ENABLE_COMPREHENSION_NOD_DURING_SPEECH = False
++    LIVE_NOD_MAX_EVIDENCE_AGE = 1.5
+     CORE_CHANGE_MIN = .12
+     CLOSED_POSTURE_QUIET_SECONDS = 11.5
+     CLOSED_POSTURE_OPENING_SECONDS = 20.0
+@@ -131,8 +134,34 @@
+             # Keep the listeners' ordering, but wake them promptly when a
+             # completed speech evaluation arrives instead of waiting for idle clocks.
+             ordered = sorted(self.listeners.values(), key=lambda listener: listener.next_at)
++            if (self._live_nod_evidence(evidence, self.last_time)
++                    and self.last_time - self.last_transient >= self.TRANSIENT_ROOM_GAP):
++                # Give one eligible listener an early turn. The usual selector
++                # and room cooldown still decide whether that turn emits a nod.
++                first = next((listener for listener in ordered if self._can_nod(listener, evidence)), None)
++                if first is not None and first is not ordered[0]:
++                    first.next_at = min(self.last_time, ordered[0].next_at) - self.STUDY_EVIDENCE_SPACING
++                    ordered.sort(key=lambda listener: listener.next_at)
+             for index, listener in enumerate(ordered):
+                 listener.next_at = min(listener.next_at, self.last_time + index * self.STUDY_EVIDENCE_SPACING)
++
++    def _live_nod_evidence(self, evidence, now):
++        return (self.ENABLE_COMPREHENSION_NOD_DURING_SPEECH and len(self.listeners) == 10
++                and evidence.clear_speech and evidence.context.utterance_position == "during_speech"
++                and now - evidence.context.client_time_s <= self.LIVE_NOD_MAX_EVIDENCE_AGE)
++
++    def _can_nod(self, listener, evidence):
++        if len(listener.pending) != 1 or self.last_time < listener.last_recovery + self.RECOVERY_DURATION:
++            return False
++        agent = listener.agent
++        state, _ = update_audience_state(agent, evidence.delta, self.interest, self.knowledge,
++                                         study_population=True, speech_duration_s=evidence.metrics.duration_s)
++        if self._state_distance(state, listener.last_transient_state) < self.CORE_CHANGE_MIN:
++            return False
++        axis, direction = choose_dominant_axis(state, agent.previous_dominant_axis)
++        return core_clip_matches(self.core_specs["CT_01.comprehension_nod"],
++                                 agent.model_copy(update={"state": state}), evidence.context,
++                                 axis, direction, self.last_time, comprehension_nod_during_speech=True)
+ 
+     def tick(self, session_id, request):
+         if request.request_id in self.cache:
+@@ -229,7 +258,8 @@
+         )
+         candidates = build_candidate_set(agent=agent, context=context, catalog=self.catalog,
+             speech_metrics=evidence.metrics, current_slide_text=evidence.slide_text,
+-            delta=evidence.delta, now_s=now, sustained_quiet=sustained_quiet)
++            delta=evidence.delta, now_s=now, sustained_quiet=sustained_quiet,
++            comprehension_nod_during_speech=self._live_nod_evidence(evidence, now))
+         selection = select_behaviors(agent, candidates, listener.choice_rng)
+         peers = [l for l in self.listeners.values() if l is not listener]
+         core_counts = Counter(l.current_core for l in peers if l.current_core)

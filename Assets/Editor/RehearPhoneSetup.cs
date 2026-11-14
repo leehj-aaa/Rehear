@@ -12,7 +12,9 @@ using UnityEngine.Animations;
  const BindingFlags Flags=BindingFlags.NonPublic|BindingFlags.Instance;
  static RehearPhoneSetup(){EditorApplication.update+=Poll;}
  static void Poll(){if(AssetDatabase.IsAssetImportWorkerProcess()||EditorApplication.isCompiling||EditorApplication.isUpdating||EditorApplication.isPlayingOrWillChangePlaymode||!File.Exists("Temp/RehearPhone.request"))return;
- var command=File.ReadAllText("Temp/RehearPhone.request").Trim();File.Delete("Temp/RehearPhone.request");try{if(command=="device")SetupDevicePhones();Setup(command=="setup");}catch(Exception e){File.WriteAllText("Temp/RehearPhoneReport.txt",e.ToString());}}
+ var command=File.ReadAllText("Temp/RehearPhone.request").Trim();File.Delete("Temp/RehearPhone.request");try{
+ if(command=="fill-missing"){SetupDevicePhones(true);Setup(true,true);RehearPhotoGripPivotSetup.Apply(true);CheckPhoneBindings();return;}
+ if(command=="device")SetupDevicePhones();Setup(command=="setup");}catch(Exception e){File.WriteAllText("Temp/RehearPhoneReport.txt",e.ToString());}}
  static void Capture(GameObject root,GameObject phone){
  var go=new GameObject("Phone preview camera");UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(go,root.scene);var camera=go.AddComponent<Camera>();camera.scene=root.scene;camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=Color.gray;
  camera.transform.position=phone.transform.position+new Vector3(.18f,.10f,.5f);camera.transform.LookAt(phone.transform.position);camera.orthographic=true;camera.orthographicSize=.19f;camera.nearClipPlane=.01f;
@@ -21,17 +23,19 @@ using UnityEngine.Animations;
  try{camera.Render();RenderTexture.active=rt;var tex=new Texture2D(800,800,TextureFormat.RGB24,false);tex.ReadPixels(new Rect(0,0,800,800),0,0);tex.Apply();File.WriteAllBytes("Temp/RehearPhonePreview-"+root.name+".png",tex.EncodeToPNG());UnityEngine.Object.DestroyImmediate(tex);}finally{RenderTexture.active=old;camera.targetTexture=null;rt.Release();UnityEngine.Object.DestroyImmediate(rt);UnityEngine.Object.DestroyImmediate(go);}
  }
  [MenuItem("Rehear/Setup Device Checking Phone")]
- static void SetupDevicePhones(){
+ static void SetupDevicePhones()=>SetupDevicePhones(false);
+ static void SetupDevicePhones(bool onlyMissing){
  var source=AssetDatabase.LoadAssetAtPath<GameObject>("Assets/03_Prefabs/phone.prefab");
  var cat=AssetDatabase.LoadAssetAtPath<AudienceAnimationCatalog>("Assets/Settings/AudienceAnimationCatalog.asset");
  foreach(var path in Directory.GetFiles("Assets/03_Prefabs/Audience/Presentation","Aud_*.prefab").Select(p=>p.Replace('\\','/'))){
  var root=PrefabUtility.LoadPrefabContents(path);try{
  var player=root.GetComponentInChildren<AudienceAnimationPlayer>(true);var a=root.GetComponentInChildren<Animator>();
  var field=typeof(AudienceAnimationPlayer).GetField("devicePhone",Flags);
+ var phone=(GameObject)field.GetValue(player);
+ if(onlyMissing && phone)continue;
  var bones=root.GetComponentsInChildren<Transform>(true);var positions=bones.Select(t=>t.localPosition).ToArray();var rotations=bones.Select(t=>t.localRotation).ToArray();var scales=bones.Select(t=>t.localScale).ToArray();var hints=bones.Select(t=>new SerializedObject(t).FindProperty("m_LocalEulerAnglesHint").vector3Value).ToArray();
  cat.TryGetClip("ACT_03.devicechecking",player.Gender,out var clip);clip.SampleAnimation(a.gameObject,clip.length*.5f);
  var hand=bones.Single(t=>t.name=="hand_r");var middle=bones.Single(t=>t.name=="middle_01_r");
- var phone=(GameObject)field.GetValue(player);
  if(!phone) phone=(GameObject)PrefabUtility.InstantiatePrefab(source,hand);
  phone.name="Device Phone";
  var index=bones.Single(t=>t.name=="index_01_r");
@@ -53,11 +57,14 @@ using UnityEngine.Animations;
  field.SetValue(player,phone);EditorUtility.SetDirty(player);PrefabUtility.SaveAsPrefabAsset(root,path);
  }finally{PrefabUtility.UnloadPrefabContents(root);}}
  }
- static void Setup(bool save){var s=new StringBuilder();var source=AssetDatabase.LoadAssetAtPath<GameObject>("Assets/03_Prefabs/phone.prefab");
+ static void Setup(bool save,bool onlyMissing=false){var s=new StringBuilder();var source=AssetDatabase.LoadAssetAtPath<GameObject>("Assets/03_Prefabs/phone.prefab");
  var cat=AssetDatabase.LoadAssetAtPath<AudienceAnimationCatalog>("Assets/Settings/AudienceAnimationCatalog.asset");
  foreach(var path in Directory.GetFiles("Assets/03_Prefabs/Audience/Presentation","Aud_*.prefab").Select(p=>p.Replace('\\','/'))){
  var root=PrefabUtility.LoadPrefabContents(path);try{
  var player=root.GetComponentInChildren<AudienceAnimationPlayer>(true);var a=root.GetComponentInChildren<Animator>();
+ var field=typeof(AudienceAnimationPlayer).GetField("photoPhone",Flags);
+ var phone=(GameObject)field.GetValue(player);
+ if(onlyMissing && phone)continue;
  var bones=root.GetComponentsInChildren<Transform>(true);var positions=bones.Select(t=>t.localPosition).ToArray();var rotations=bones.Select(t=>t.localRotation).ToArray();var scales=bones.Select(t=>t.localScale).ToArray();var hints=bones.Select(t=>new SerializedObject(t).FindProperty("m_LocalEulerAnglesHint").vector3Value).ToArray();
  cat.TryGetClip("ACT_02.photoslide",player.Gender,out var clip);
  if(path.EndsWith("Aud_M_01_MY2_SmartCasual.prefab") || path.EndsWith("Aud_W_01_FT2_Business.prefab")) {
@@ -66,8 +73,6 @@ using UnityEngine.Animations;
  for(float time=0;time<inspectionClip.length;time+=1f){inspectionClip.SampleAnimation(a.gameObject,time);s.AppendLine($"DEVICE {root.name} t={time:F1}/{inspectionClip.length:F1} left={root.transform.InverseTransformPoint(lh.position):F3} right={root.transform.InverseTransformPoint(rh.position):F3}");}
  for(int i=0;i<bones.Length;i++){if(!bones[i])continue;bones[i].localPosition=positions[i];bones[i].localRotation=rotations[i];bones[i].localScale=scales[i];var serialized=new SerializedObject(bones[i]);serialized.FindProperty("m_LocalEulerAnglesHint").vector3Value=hints[i];serialized.ApplyModifiedPropertiesWithoutUndo();}
  }
- var field=typeof(AudienceAnimationPlayer).GetField("photoPhone",Flags);
- GameObject phone=(GameObject)field.GetValue(player);
  var device=(GameObject)typeof(AudienceAnimationPlayer).GetField("devicePhone",Flags).GetValue(player);
  if(save){
 root.name=System.IO.Path.GetFileNameWithoutExtension(path);
@@ -113,6 +118,7 @@ root.name=System.IO.Path.GetFileNameWithoutExtension(path);
  field.SetValue(player,phone);EditorUtility.SetDirty(player);
  PrefabUtility.SaveAsPrefabAsset(root,path);
  }
+ if(onlyMissing)continue;
  if(!phone||phone.activeSelf||phone.transform.parent.name!="hand_l")throw new Exception(path+" missing/inactive hand attachment");
  typeof(AudienceAnimationPlayer).GetMethod("CreateAnimationGraph",Flags).Invoke(player,null);
  var advance=typeof(AudienceAnimationPlayer).GetMethod("Advance",Flags);
@@ -135,6 +141,65 @@ root.name=System.IO.Path.GetFileNameWithoutExtension(path);
  s.AppendLine("PASS "+root.name+": nested source phone, left hand, hidden idle; photo and device checking, crossfade, completion/stop/disable/other action. local="+phone.transform.localPosition.ToString("F4"));
  }finally{PrefabUtility.UnloadPrefabContents(root);}}
  File.WriteAllText("Temp/RehearPhoneReport.txt",s.ToString());}
+
+ static void CheckPhoneBindings()
+ {
+     const string report="Temp/RehearPhoneReport.txt";
+     File.WriteAllText(report,"");
+     foreach(var path in Directory.GetFiles("Assets/03_Prefabs/Audience/Presentation","Aud_*.prefab"))
+     {
+         var root=PrefabUtility.LoadPrefabContents(path.Replace('\\','/'));
+         try
+         {
+             var body=root.GetComponentInChildren<AudienceAnimationPlayer>(true);
+             var photo=(GameObject)typeof(AudienceAnimationPlayer).GetField("photoPhone",Flags).GetValue(body);
+             var device=(GameObject)typeof(AudienceAnimationPlayer).GetField("devicePhone",Flags).GetValue(body);
+             if(!photo || photo.transform.parent.parent.name!="hand_l" ||
+                !device || device.transform.parent.name!="hand_r")
+                 throw new Exception(root.name+": invalid phone attachments");
+             if(photo.activeSelf || device.activeSelf)
+             {
+                 photo.SetActive(false);device.SetActive(false);
+                 PrefabUtility.RecordPrefabInstancePropertyModifications(photo);
+                 PrefabUtility.RecordPrefabInstancePropertyModifications(device);
+                 PrefabUtility.SaveAsPrefabAsset(root,path.Replace('\\','/'));
+             }
+             var anchor=new GameObject("Phone check seat");
+             UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(anchor,root.scene);
+             var pose=body.GetComponent<AudienceSeatedPose>();
+             anchor.transform.SetPositionAndRotation(pose ? body.transform.TransformPoint(pose.localHip) : body.transform.position,
+                 body.transform.rotation * (pose ? Quaternion.Inverse(pose.facingCorrection) : Quaternion.identity));
+             var seat=anchor.AddComponent<AudienceSeat>();
+             var assignment=body.GetComponent<AudienceSeatAssignment>();
+             if(!assignment)assignment=body.gameObject.AddComponent<AudienceSeatAssignment>();
+             assignment.Assign(seat);seat.Assign(assignment,false);
+             body.enabled=true;
+             typeof(AudienceAnimationPlayer).GetMethod("CreateAnimationGraph",Flags).Invoke(body,null);
+             var graph=(PlayableGraph)typeof(AudienceAnimationPlayer).GetField("playableGraph",Flags).GetValue(body);
+             var advance=typeof(AudienceAnimationPlayer).GetMethod("Advance",Flags);
+             graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+             try
+             {
+                 void Step(float seconds)
+                 {
+                     for(int i=0;i<Mathf.RoundToInt(seconds*60);i++)
+                     {advance.Invoke(body,new object[]{1f/60f});graph.Evaluate(1f/60f);body.ApplyPropPoses();}
+                 }
+                 if(!body.PlayServerVariation("ACT_03.devicechecking",6,1))throw new Exception(root.name+": device animation rejected");
+                 Step(2f);
+                 if(!device.activeInHierarchy || photo.activeSelf)throw new Exception(root.name+": right-hand phone did not appear");
+                 if(!body.PlayServerVariation("ACT_02.photoslide",6,1))throw new Exception(root.name+": photo animation rejected");
+                 Step(2f);
+                 if(!photo.activeInHierarchy || device.activeSelf)throw new Exception(root.name+": left-hand phone did not appear");
+                 body.StopAction();Step(3f);
+                 if(photo.activeSelf || device.activeSelf)throw new Exception(root.name+": a phone remained after the action");
+             }
+             finally{if(graph.IsValid())graph.Destroy();}
+             File.AppendAllText(report,$"PASS {root.name}: right-hand device, left-hand photo, both hidden at rest.\n");
+         }
+         finally{PrefabUtility.UnloadPrefabContents(root);}
+     }
+ }
 }
 
 

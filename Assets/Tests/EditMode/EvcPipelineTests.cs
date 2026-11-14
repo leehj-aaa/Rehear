@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -40,6 +42,21 @@ namespace Rehear.Evc.Tests
             var samples = new float[16000];
             for (int i = 0; i < (int)(16000 * (1 - trailingSilence)); i++) samples[i] = .05f;
             Assert.That(AudioSegmentCapture.ClassifyUtterancePosition(samples, 1, 16000, .002f), Is.EqualTo(expected));
+        }
+
+        [TestCase(.60f, .42f, true)]
+        [TestCase(.70f, .32f, false)]
+        [TestCase(1.02f, 0f, false)]
+        [TestCase(.02f, .42f, false)]
+        [TestCase(0f, .42f, false)]
+        public void SpeechPause_RequiresBothRecentSpeechAndTrailingSilence(float speech, float silence, bool expected)
+        {
+            const int rate = 16000;
+            var samples = new float[(int)(rate * 1.04f)];
+            int speechEnd = samples.Length - Mathf.RoundToInt(rate * silence);
+            int speechStart = speechEnd - Mathf.RoundToInt(rate * speech);
+            for (int i = speechStart; i < speechEnd; i++) samples[i] = .05f;
+            Assert.That(AudioSegmentCapture.EndsAtSpeechPause(samples, 1, rate, .002f), Is.EqualTo(expected));
         }
         private PresentationSessionContext context;
 
@@ -275,16 +292,207 @@ namespace Rehear.Evc.Tests
             Assert.That(captured, Does.Not.Contain("transcript contents"));
         }
 
-        [Test]
-        public async Task SessionStart_StoresSixAgentsAndStepOnce()
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task SessionStart_StoresSixAgentsAndOnlyLinksPinWhenRequested(bool linkPin)
         {
             var fake = new FakeEvcApiClient { StartResponse = CreateStartResponse() };
             var service = new EvcSessionService(fake, context);
-            await service.StartAsync(null, 42, CancellationToken.None);
+            await service.StartAsync(null, 42, CancellationToken.None, linkPresentationPin: linkPin);
             Assert.That(context.HasEvcSession, Is.True);
             Assert.That(context.Step, Is.Zero);
             Assert.That(context.Seed, Is.EqualTo(7));
             Assert.That(fake.LastStartRequest.presentation_title, Is.EqualTo("Test Presentation"));
+            Assert.That(fake.LastStartRequest.pre_session_pin, Is.EqualTo(linkPin ? context.Presentation.pin : null));
+            Assert.That(fake.LastStartRequest.seed, Is.EqualTo(42));
+        }
+
+        [Test]
+        public void AudienceExperiment_BothOrdersKeepOneSeedAndShowOnlyTheBackchannelReport()
+        {
+            const string backchannelScene = "Scene_02_Presentation";
+            const string randomScene = "Scene_02_Presentation_Random";
+            var originalRandomState = UnityEngine.Random.state;
+            var testedFirstScenes = new HashSet<string>();
+            try
+            {
+                UnityEngine.Random.InitState(42);
+                for (int i = 0; i < 16 && testedFirstScenes.Count < 2; i++)
+                {
+                    string first = AudienceExperiment.Begin(backchannelScene);
+                    if (!testedFirstScenes.Add(first)) continue;
+
+                    bool backchannelFirst = first == backchannelScene;
+                    string expectedSecond = backchannelFirst ? randomScene : backchannelScene;
+                    var backchannelReport = new ReportFeedback();
+                    var randomReport = new ReportFeedback();
+                    var seed = AudienceExperiment.SeedFor(first);
+                    Assert.That(seed, Is.Not.Null);
+                    Assert.That(AudienceExperiment.RoundFor(first), Is.EqualTo(1));
+                    Assert.That(AudienceExperiment.RoundFor(expectedSecond), Is.Zero);
+                    context.ApplySmartStart(CreateStartResponse());
+
+                    Assert.That(AudienceExperiment.TryCompleteRound(first,
+                        backchannelFirst ? backchannelReport : randomReport, out var second), Is.True);
+                    Assert.That(second, Is.EqualTo(expectedSecond));
+                    Assert.That(context.HasPresentation, Is.True);
+                    Assert.That(context.HasEvcSession, Is.False);
+                    Assert.That(RuntimeReportData.IsLoaded, Is.False);
+                    Assert.That(AudienceExperiment.RoundFor(second), Is.EqualTo(2));
+                    Assert.That(AudienceExperiment.SeedFor(second), Is.EqualTo(seed));
+                    Assert.That(AudienceExperiment.TryCompleteRound(first, backchannelReport, out _), Is.False);
+
+                    Assert.That(AudienceExperiment.TryCompleteRound(second,
+                        backchannelFirst ? randomReport : backchannelReport, out var next), Is.True);
+                    Assert.That(next, Is.Null);
+                    Assert.That(AudienceExperiment.IsComplete, Is.True);
+                    Assert.That(RuntimeReportData.Report, Is.SameAs(backchannelReport));
+                }
+                Assert.That(testedFirstScenes, Is.EquivalentTo(new[] { backchannelScene, randomScene }));
+            }
+            finally
+            {
+                AudienceExperiment.Clear();
+                RuntimeReportData.Clear();
+                UnityEngine.Random.state = originalRandomState;
+            }
+        }
+
+        [TestCase("P_TEST", false)]
+        [TestCase(StudyRecorder.TestParticipantId, true)]
+        public void LocalStudy_RecordsAssignmentBothRoundsAndSurveyHandoffsWithoutPin(string participantId, bool isTest)
+        {
+            var slide = new Texture2D(2, 2) { name = "Test slide" };
+            string logRoot = isTest ? Path.Combine(StudyRecorder.Root, "_test") : StudyRecorder.Root;
+            string logFolder = null;
+            try
+            {
+                var settings = new StudyEvent { task_duration_sec = 60, recording_consent = true,
+                    framework_version = "framework-test", mapping_rule_version = "rules-test",
+                    animation_set_version = "assets-test" };
+                string entryScene = AudienceExperiment.BeginStudy(participantId, settings, null,
+                    new[] { slide }, new[] { slide }, "topic1", "topic2");
+                var recorder = AudienceExperiment.Study;
+                logFolder = recorder.Folder;
+                Assert.That(recorder.IsTest, Is.EqualTo(isTest));
+                Assert.That(Path.GetDirectoryName(logFolder), Is.EqualTo(logRoot));
+                string first = entryScene;
+                if (isTest)
+                {
+                    Assert.That(first, Is.EqualTo(AudienceExperiment.BackchannelScene));
+                    Assert.That(recorder.Condition, Is.EqualTo("A"));
+                    Assert.That(recorder.Round, Is.EqualTo(1));
+                }
+                else
+                {
+                    Assert.That(entryScene, Is.EqualTo(AudienceExperiment.TutorialScene));
+                    Assert.That(AudienceExperiment.AwaitingTutorial, Is.True);
+                    Assert.That(AudienceExperiment.IsStudyRound(entryScene), Is.False);
+                    Assert.That(recorder.Round, Is.Zero);
+                    Assert.Throws<InvalidOperationException>(() => AudienceExperiment.EnterStudyRound());
+                    first = AudienceExperiment.CompleteStudyTutorial();
+                }
+                Assert.That(AudienceExperiment.AwaitingTutorial, Is.False);
+                Assert.That(context.Presentation.pin, Is.Null);
+                Assert.That(AudienceExperiment.IsStudyRound(first), Is.True);
+                Assert.That(AudienceExperiment.StudySlides[0], Is.SameAs(slide));
+                Assert.Throws<InvalidOperationException>(() => AudienceExperiment.EnterStudyRound());
+                Assert.Throws<InvalidOperationException>(() => AudienceExperiment.CompleteStudyTutorial());
+                RecordPilotReactions(recorder);
+                AudienceExperiment.CompleteStudyRound(60, "time_limit");
+                Assert.That(AudienceExperiment.AwaitingSurvey, Is.True);
+
+                string second = AudienceExperiment.EnterStudyRound();
+                Assert.That(second, Is.Not.EqualTo(first));
+                Assert.That(context.Presentation.pin, Is.Null);
+                Assert.That(recorder.Round, Is.EqualTo(2));
+                RecordPilotReactions(recorder);
+                AudienceExperiment.CompleteStudyRound(60, "time_limit");
+                AudienceExperiment.FinishStudy();
+
+                var entries = File.ReadAllLines(Path.Combine(logFolder, "events.jsonl"))
+                    .Select(JsonUtility.FromJson<StudyEvent>).ToArray();
+                Assert.That(entries.All(e => e.participant_id == participantId && e.session_id == recorder.SessionId), Is.True);
+                Assert.That(entries[0].condition_order, Is.EqualTo("AB").Or.EqualTo("BA"));
+                if (isTest) Assert.That(entries[0].condition_order, Is.EqualTo("AB"));
+                var expectedStart = isTest ? new[] { "study_started", "round_assigned" }
+                    : new[] { "study_started", "tutorial_completed", "round_assigned" };
+                Assert.That(entries.Take(expectedStart.Length).Select(e => e.event_type), Is.EqualTo(expectedStart));
+                Assert.That(entries[expectedStart.Length - 1].condition_type,
+                    Is.EqualTo(entries[0].condition_order.Substring(0, 1)));
+                Assert.That(entries.Where(e => e.event_type == "round_assigned").Select(e => e.condition_seq),
+                    Is.EqualTo(new[] { 1, 2 }));
+                Assert.That(entries.Where(e => e.event_type == "survey_handoff_confirmed").Count(), Is.EqualTo(2));
+                Assert.That(entries.Last().status, Is.EqualTo("completed"));
+                var trace = JsonUtility.FromJson<StudyTrace>(File.ReadAllText(Path.Combine(logFolder, "control-trace.json")));
+                Assert.That(trace.opportunities.Select(item => item.commands.Length), Is.EqualTo(new[] { 0, 1 }));
+                Assert.That(trace.opportunities[1].commands[0].start_time, Is.EqualTo(12.75f));
+            }
+            finally
+            {
+                AudienceExperiment.Clear();
+                UnityEngine.Object.DestroyImmediate(slide);
+                if (logFolder != null && Path.GetDirectoryName(logFolder) == logRoot)
+                    Directory.Delete(logFolder, recursive: true);
+            }
+        }
+
+        [Test]
+        public void StudyAssignment_AlternatesDistinctParticipantsAndIgnoresTestSessions()
+        {
+            string root = Path.Combine(Path.GetTempPath(), "rehear-assignment-" + Guid.NewGuid().ToString("N"));
+            var folders = new List<string>();
+            void Save(string parent, string id, string order, string time)
+            {
+                string folder = Path.Combine(parent, Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(folder);
+                folders.Add(folder);
+                File.WriteAllText(Path.Combine(folder, "events.jsonl"), JsonUtility.ToJson(new StudyEvent
+                {
+                    event_type = "study_started", participant_id = id, condition_order = order,
+                    timestamp_utc = time, session_id = Path.GetFileName(folder)
+                }));
+            }
+
+            try
+            {
+                Assert.That(StudyRecorder.AssignBackchannelFirst(root, null), Is.True);
+                Save(root, "P001", "AB", "2026-11-11T01:00:00Z");
+                Save(Path.Combine(root, "_test"), "000", "BA", "2026-11-11T01:01:00Z");
+                Assert.That(StudyRecorder.AssignBackchannelFirst(root, null), Is.False);
+                Save(root, "P002", "BA", "2026-11-11T01:02:00Z");
+                Save(root, "P001", "AB", "2026-11-11T01:03:00Z");
+                Assert.That(StudyRecorder.AssignBackchannelFirst(root, null), Is.True);
+                Assert.That(StudyRecorder.AssignBackchannelFirst(root, "p002"), Is.False);
+            }
+            finally
+            {
+                foreach (string folder in folders)
+                {
+                    File.Delete(Path.Combine(folder, "events.jsonl"));
+                    Directory.Delete(folder);
+                }
+                if (Directory.Exists(Path.Combine(root, "_test"))) Directory.Delete(Path.Combine(root, "_test"));
+                if (Directory.Exists(root)) Directory.Delete(root);
+            }
+        }
+
+        private static void RecordPilotReactions(StudyRecorder recorder)
+        {
+            if (recorder.Condition != "A") return;
+            recorder.RecordOpportunity(new AudienceReactionResponse { request_id = "noop" }, 7, replay: false);
+            var accepted = new UnityCommandDto { agent_id = "audience_01", layer = "Body", selected_variation_id = "AL_01.active_following" };
+            var rejected = new UnityCommandDto { agent_id = "audience_02", selected_variation_id = "unknown" };
+            var neverStarted = new UnityCommandDto { agent_id = "audience_03", layer = "Body", selected_variation_id = "BL_03.quiet_stable_posture" };
+            recorder.RecordOpportunity(new AudienceReactionResponse
+            {
+                request_id = "reactions", commands = new[] { accepted, rejected, neverStarted }
+            }, 12, replay: false);
+            recorder.RecordCommand("reactions", rejected, 12, "unknown_variation");
+            recorder.RecordCommand("reactions", accepted, 12.5, null);
+            recorder.RecordCommand("reactions", neverStarted, 12.6, null);
+            recorder.Record(new StudyEvent { event_type = "motion_onset", request_id = "reactions",
+                agent_id = accepted.agent_id, action_code = accepted.selected_variation_id, time_sec = 12.75 });
         }
 
         [Test]
@@ -425,6 +633,42 @@ namespace Rehear.Evc.Tests
                 Assert.That(updates.FailedCount, Is.Zero);
                 Assert.That(updates.LastProcessingMilliseconds, Is.GreaterThanOrEqualTo(0d));
                 Assert.That(context.Step, Is.EqualTo(20));
+            }
+        }
+
+        [Test]
+        public async Task UpdateQueue_PreparesNextAudioWhilePreviousUpdateIsInFlight()
+        {
+            context.ApplySmartStart(CreateStartResponse());
+            var releaseFirstUpdate = new TaskCompletionSource<bool>();
+            var preparationStarted = new TaskCompletionSource<string>();
+            var fake = new FakeEvcApiClient
+            {
+                SegmentHandler = async request =>
+                {
+                    if (request.expected_step == 0)
+                        await releaseFirstUpdate.Task;
+                    return SuccessfulUpdate(request);
+                },
+                PrepareHandler = requestId => preparationStarted.TrySetResult(requestId)
+            };
+
+            using (var updates = new EvcUpdateService(fake, context, new EvcSessionService(fake, context), null, 0))
+            {
+                var first = updates.EnqueueAsync(CreateSegment(8d), CancellationToken.None);
+                var second = updates.EnqueueAsync(CreateSegment(16d), CancellationToken.None);
+                try
+                {
+                    Assert.That(preparationStarted.Task.IsCompletedSuccessfully, Is.True);
+                    Assert.That(fake.SegmentRequests, Has.Count.EqualTo(1));
+                }
+                finally
+                {
+                    releaseFirstUpdate.SetResult(true);
+                    await Task.WhenAll(first, second);
+                }
+                Assert.That(fake.SegmentRequests[1].request_id, Is.EqualTo(await preparationStarted.Task));
+                Assert.That(context.Step, Is.EqualTo(2));
             }
         }
 
@@ -993,7 +1237,7 @@ namespace Rehear.Evc.Tests
             }
         }
 
-        private sealed class FakeEvcApiClient : IEvcApiClient
+        private sealed class FakeEvcApiClient : IEvcApiClient, IEvcTranscriptionPreparer
         {
             private int concurrentSegments;
             public SmartStartResponse StartResponse;
@@ -1001,6 +1245,8 @@ namespace Rehear.Evc.Tests
             public StartSessionRequest LastStartRequest;
             public readonly List<EvcSegmentRequest> SegmentRequests = new List<EvcSegmentRequest>();
             public Func<EvcSegmentRequest, Task<EvcUpdateResponse>> SegmentHandler;
+            public Action<string> PrepareHandler;
+            public bool CanPrepareTranscription => PrepareHandler != null;
             public int MaxConcurrentSegments;
             public int GenerateQuestionCalls;
             public int GetQuestionCalls;
@@ -1040,6 +1286,13 @@ namespace Rehear.Evc.Tests
                 {
                     concurrentSegments--;
                 }
+            }
+
+            public Task PrepareTranscriptionAsync(string sessionId, string sessionToken, string requestId,
+                BinaryFileDto audio, string language, CancellationToken cancellationToken)
+            {
+                PrepareHandler?.Invoke(requestId);
+                return Task.CompletedTask;
             }
 
             public Task<SessionResponse> GetSessionAsync(string sessionId, string token, CancellationToken cancellationToken)

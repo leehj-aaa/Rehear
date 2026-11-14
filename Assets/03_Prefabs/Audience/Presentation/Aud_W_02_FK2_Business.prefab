@@ -7031,6 +7031,7 @@ MonoBehaviour:
   gender: 1
   catalog: {fileID: 11400000, guid: c54f216f91584e342b3654d6f587f2fb, type: 2}
   idleClipOverride: {fileID: 0}
+  nativeFaceRig: {fileID: 0}
   defaultIdleVariation: BL_03.quiet_stable_posture
   randomizeIdleStartTime: 1
   blendDuration: 1.38
@@ -15815,7 +15816,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 5560905291789515636, guid: 4b658ae02ca4e154f80cea2d74db1ef1, type: 3}
       propertyPath: m_IsActive
-      value: 1
+      value: 0
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []

@@ -1,5 +1,276 @@
 %YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
+--- !u!1 &6639871692853188953
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 4697371144917193314}
+  m_Layer: 0
+  m_Name: PhoneGripPivot
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &4697371144917193314
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6639871692853188953}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0.5390446, y: 0.732422, z: 0.37112108, w: 0.18777153}
+  m_LocalPosition: {x: -0.0936, y: 0.0331, z: -0.0323}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children:
+  - {fileID: 6877344333334207588}
+  m_Father: {fileID: 8232334483933880273}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1001 &4158680344427324992
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 7857784119946424550}
+    m_Modifications:
+    - target: {fileID: 3032176635680216034, guid: 4b658ae02ca4e154f80cea2d74db1ef1, type: 3}
+      propertyPath: m_LocalScale.x
+      value: 0.94171387
+      objectReference: {fileID: 0}
+    - target: {fileID: 3032176635680216034, guid: 4b658ae02ca4e154f80cea2d74db1ef1, type: 3}
+      propertyPath: m_LocalScale.y
+      value: 0.94171387
+      objectReference: {fileID: 0}
+    - target: {fileID: 3032176635680216034, guid: 4b658ae02ca4e154f80cea2d74db1ef1, type: 3}
+      propertyPath: m_LocalScale.z
+      value: 0.94171387
+      objectReference: {fileID: 0}
+    - target: {fileID: 3032176635680216034, guid: 4b658ae02ca4e154f80cea2d74db1ef1, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0.085026965
+      objectReference: {fileID: 0}
+    - target: {fileID: 3032176635680216034, guid: 4b658ae02ca4e154f80cea2d74db1ef1, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: -0.010685477
+      objectReference: {fileID: 0}
+    - target: {fileID: 3032176635680216034, guid: 4b658ae02ca4e154f80cea2d74db1ef1, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0.03729415
+      objectReference: {fileID: 0}
+    - target: {fileID: 3032176635680216034, guid: 4b658ae02ca4e154f80cea2d74db1ef1, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: -0.014219344
+      objectReference: {fileID: 0}
+    - target: {fileID: 3032176635680216034, guid: 4b658ae02ca4e154f80cea2d74db1ef1, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: -0.08447701
+      objectReference: {fileID: 0}
+    - target: {fileID: 3032176635680216034, guid: 4b658ae02ca4e154f80cea2d74db1ef1, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: -0.65615505
+      objectReference: {fileID: 0}
+    - target: {fileID: 3032176635680216034, guid: 4b658ae02ca4e154f80cea2d74db1ef1, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0.74974793
+      objectReference: {fileID: 0}
+    - target: {fileID: 3032176635680216034, guid: 4b658ae02ca4e154f80cea2d74db1ef1, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3032176635680216034, guid: 4b658ae02ca4e154f80cea2d74db1ef1, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3032176635680216034, guid: 4b658ae02ca4e154f80cea2d74db1ef1, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5560905291789515636, guid: 4b658ae02ca4e154f80cea2d74db1ef1, type: 3}
+      propertyPath: m_Name
+      value: Device Phone
+      objectReference: {fileID: 0}
+    - target: {fileID: 5560905291789515636, guid: 4b658ae02ca4e154f80cea2d74db1ef1, type: 3}
+      propertyPath: m_IsActive
+      value: 0
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 4b658ae02ca4e154f80cea2d74db1ef1, type: 3}
+--- !u!4 &1414953991519352226 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 3032176635680216034, guid: 4b658ae02ca4e154f80cea2d74db1ef1, type: 3}
+  m_PrefabInstance: {fileID: 4158680344427324992}
+  m_PrefabAsset: {fileID: 0}
+--- !u!1 &8402261543014194484 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 5560905291789515636, guid: 4b658ae02ca4e154f80cea2d74db1ef1, type: 3}
+  m_PrefabInstance: {fileID: 4158680344427324992}
+  m_PrefabAsset: {fileID: 0}
+--- !u!1001 &8459247387307347846
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 4697371144917193314}
+    m_Modifications:
+    - target: {fileID: 3032176635680216034, guid: 4b658ae02ca4e154f80cea2d74db1ef1, type: 3}
+      propertyPath: m_LocalScale.x
+      value: 0.9987891
+      objectReference: {fileID: 0}
+    - target: {fileID: 3032176635680216034, guid: 4b658ae02ca4e154f80cea2d74db1ef1, type: 3}
+      propertyPath: m_LocalScale.y
+      value: 0.9987891
+      objectReference: {fileID: 0}
+    - target: {fileID: 3032176635680216034, guid: 4b658ae02ca4e154f80cea2d74db1ef1, type: 3}
+      propertyPath: m_LocalScale.z
+      value: 0.9987891
+      objectReference: {fileID: 0}
+    - target: {fileID: 3032176635680216034, guid: 4b658ae02ca4e154f80cea2d74db1ef1, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3032176635680216034, guid: 4b658ae02ca4e154f80cea2d74db1ef1, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3032176635680216034, guid: 4b658ae02ca4e154f80cea2d74db1ef1, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3032176635680216034, guid: 4b658ae02ca4e154f80cea2d74db1ef1, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 3032176635680216034, guid: 4b658ae02ca4e154f80cea2d74db1ef1, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3032176635680216034, guid: 4b658ae02ca4e154f80cea2d74db1ef1, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3032176635680216034, guid: 4b658ae02ca4e154f80cea2d74db1ef1, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3032176635680216034, guid: 4b658ae02ca4e154f80cea2d74db1ef1, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3032176635680216034, guid: 4b658ae02ca4e154f80cea2d74db1ef1, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3032176635680216034, guid: 4b658ae02ca4e154f80cea2d74db1ef1, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5560905291789515636, guid: 4b658ae02ca4e154f80cea2d74db1ef1, type: 3}
+      propertyPath: m_Name
+      value: Photo Phone
+      objectReference: {fileID: 0}
+    - target: {fileID: 5560905291789515636, guid: 4b658ae02ca4e154f80cea2d74db1ef1, type: 3}
+      propertyPath: m_IsActive
+      value: 0
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents:
+    - targetCorrespondingSourceObject: {fileID: 5560905291789515636, guid: 4b658ae02ca4e154f80cea2d74db1ef1, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 2070696519422880789}
+  m_SourcePrefab: {fileID: 100100000, guid: 4b658ae02ca4e154f80cea2d74db1ef1, type: 3}
+--- !u!1 &4055778747850110194 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 5560905291789515636, guid: 4b658ae02ca4e154f80cea2d74db1ef1, type: 3}
+  m_PrefabInstance: {fileID: 8459247387307347846}
+  m_PrefabAsset: {fileID: 0}
+--- !u!114 &2070696519422880789
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4055778747850110194}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ba26251901677d547b15669497700c22, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::AudiencePhotoGrip
+  restPose:
+  - bone: clavicle_r
+    rotation: {x: 0.82014406, y: 0.18363896, z: 0.5401889, w: -0.042854793}
+  - bone: upperarm_r
+    rotation: {x: 0.03120362, y: -0.37169245, z: 0.40054962, w: 0.8369176}
+  - bone: lowerarm_r
+    rotation: {x: -0.0000025006848, y: -0.0000046242812, z: 0.41183785, w: 0.91125715}
+  - bone: hand_r
+    rotation: {x: -0.6780924, y: 0.041047893, z: 0.01867714, w: 0.7335918}
+  - bone: index_metacarpal_r
+    rotation: {x: 0.06936901, y: -0.026332213, z: 0.052042868, w: 0.9958846}
+  - bone: index_01_r
+    rotation: {x: -0.024326451, y: -0.03737764, z: -0.018712448, w: 0.99882984}
+  - bone: index_02_r
+    rotation: {x: -0.00069731975, y: 0.026511682, z: -0.11269396, w: 0.99327576}
+  - bone: index_03_r
+    rotation: {x: -0.0002783683, y: 0.007271032, z: -0.07989934, w: 0.9967764}
+  - bone: middle_metacarpal_r
+    rotation: {x: 0.003946654, y: 0.020706974, z: 0.077813424, w: 0.99674505}
+  - bone: middle_01_r
+    rotation: {x: -0.07388932, y: -0.013196236, z: -0.016918847, w: 0.9970356}
+  - bone: middle_02_r
+    rotation: {x: 0.058068696, y: 0.06372803, z: -0.03878167, w: 0.99552137}
+  - bone: middle_03_r
+    rotation: {x: -0.033695504, y: 0.008246469, z: -0.04598341, w: 0.9983397}
+  - bone: pinky_metacarpal_r
+    rotation: {x: -0.170379, y: 0.12483527, z: 0.018957779, w: 0.9772552}
+  - bone: pinky_01_r
+    rotation: {x: 0.03121162, y: -0.05312623, z: 0.05727509, w: 0.99645525}
+  - bone: pinky_02_r
+    rotation: {x: -0.02824844, y: 0.030698204, z: -0.047808886, w: 0.99798495}
+  - bone: pinky_03_r
+    rotation: {x: 0.0003858128, y: 0.024113394, z: -0.049812544, w: 0.99846745}
+  - bone: ring_metacarpal_r
+    rotation: {x: -0.08039918, y: 0.0681343, z: 0.039947506, w: 0.9936287}
+  - bone: ring_01_r
+    rotation: {x: -0.02006061, y: -0.054453075, z: 0.064230174, w: 0.99624646}
+  - bone: ring_02_r
+    rotation: {x: 0.016359113, y: 0.039665483, z: -0.042905718, w: 0.9981574}
+  - bone: ring_03_r
+    rotation: {x: -0.038083635, y: 0.027824592, z: -0.08345474, w: 0.99539477}
+  - bone: thumb_01_r
+    rotation: {x: 0.58621377, y: -0.19478959, z: 0.05779638, w: 0.78426397}
+  - bone: thumb_02_r
+    rotation: {x: -0.01992563, y: -0.01950569, z: -0.008572321, w: 0.9995744}
+  - bone: thumb_03_r
+    rotation: {x: 0.00764144, y: 0.014182502, z: -0.16594379, w: 0.98600364}
+  - bone: lowerarm_twist_01_r
+    rotation: {x: 0.039729413, y: -0.0000019713257, z: 0.000000016641872, w: 0.99921054}
+  - bone: lowerarm_twist_02_r
+    rotation: {x: 0.019998614, y: 0.0000061628407, z: 0.00000031671289, w: 0.9998}
+  - bone: upperarm_twist_01_r
+    rotation: {x: -0.23629051, y: 0.0000113285605, z: 0.000013394848, w: 0.9716824}
+  - bone: upperarm_twist_02_r
+    rotation: {x: -0.118361555, y: 0.000014328022, z: 0.000006510428, w: 0.9929706}
+  leftPose: []
+  wristInThigh: {x: -0.29811367, y: 0.096135214, z: 0.04505548}
+  wristRotationInThigh: {x: 0.28752434, y: -0.8347832, z: -0.46268186, w: 0.07995544}
+--- !u!4 &6877344333334207588 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 3032176635680216034, guid: 4b658ae02ca4e154f80cea2d74db1ef1, type: 3}
+  m_PrefabInstance: {fileID: 8459247387307347846}
+  m_PrefabAsset: {fileID: 0}
 --- !u!1001 &8725446562162384508
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -12070,7 +12341,13 @@ PrefabInstance:
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
-    m_AddedGameObjects: []
+    m_AddedGameObjects:
+    - targetCorrespondingSourceObject: {fileID: 803932062607491501, guid: d3d04ff8597308846a9d8f9ad32c16d7, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 4697371144917193314}
+    - targetCorrespondingSourceObject: {fileID: -7774490119401427302, guid: d3d04ff8597308846a9d8f9ad32c16d7, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 1414953991519352226}
     m_AddedComponents:
     - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: d3d04ff8597308846a9d8f9ad32c16d7, type: 3}
       insertIndex: -1
@@ -12082,6 +12359,16 @@ PrefabInstance:
       insertIndex: -1
       addedObject: {fileID: 3811529270700832375}
   m_SourcePrefab: {fileID: 100100000, guid: d3d04ff8597308846a9d8f9ad32c16d7, type: 3}
+--- !u!4 &7857784119946424550 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: -7774490119401427302, guid: d3d04ff8597308846a9d8f9ad32c16d7, type: 3}
+  m_PrefabInstance: {fileID: 8725446562162384508}
+  m_PrefabAsset: {fileID: 0}
+--- !u!4 &8232334483933880273 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 803932062607491501, guid: d3d04ff8597308846a9d8f9ad32c16d7, type: 3}
+  m_PrefabInstance: {fileID: 8725446562162384508}
+  m_PrefabAsset: {fileID: 0}
 --- !u!1 &8491091498179928877 stripped
 GameObject:
   m_CorrespondingSourceObject: {fileID: 919132149155446097, guid: d3d04ff8597308846a9d8f9ad32c16d7, type: 3}
@@ -12125,15 +12412,17 @@ MonoBehaviour:
   gender: 0
   catalog: {fileID: 11400000, guid: c54f216f91584e342b3654d6f587f2fb, type: 2}
   idleClipOverride: {fileID: 0}
+  headLocalGazeForward: {x: 0, y: -1, z: 0}
+  nativeFaceRig: {fileID: 0}
   defaultIdleVariation: BL_03.quiet_stable_posture
   randomizeIdleStartTime: 1
   blendDuration: 1.4
   printAnimationLog: 1
-  photoPhone: {fileID: 0}
-  devicePhone: {fileID: 0}
-  photoShutter: {fileID: 0}
+  photoPhone: {fileID: 4055778747850110194}
+  devicePhone: {fileID: 8402261543014194484}
+  photoShutter: {fileID: 8300000, guid: 9fa4c104697dd37439b1594bd3645c1b, type: 3}
   photoShutterVolume: 0.1
-  photoShutterNormalizedTime: 0.3
+  photoShutterNormalizedTime: 0.3654321
   photoTurnSmoothTime: 0.55
   returnTurnSmoothTime: 0.75
   photoTurnMaxSpeed: 55

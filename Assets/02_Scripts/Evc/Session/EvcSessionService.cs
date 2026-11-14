@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Rehear.Evc.Contracts;
@@ -11,6 +12,7 @@ namespace Rehear.Evc.Session
     {
         private readonly IEvcApiClient apiClient;
         private readonly PresentationSessionContext context;
+        private int expectedAudienceCount = EvcContractRules.AudienceCount;
 
         public EvcSessionService(IEvcApiClient apiClient, PresentationSessionContext context)
         {
@@ -21,7 +23,9 @@ namespace Rehear.Evc.Session
         public async Task<SmartStartResponse> StartAsync(
             BinaryFileDto optionalSlideFile,
             int? seed,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            bool linkPresentationPin = true,
+            int audienceCount = EvcContractRules.AudienceCount)
         {
             var presentation = context.Presentation;
             if (presentation == null)
@@ -32,7 +36,8 @@ namespace Rehear.Evc.Session
                 presentation_title = presentation.presentation_title,
                 topic_interest = NormalizeProfileLevel(presentation.page_3?.audience_interest),
                 prior_knowledge = NormalizeProfileLevel(presentation.page_3?.audience_expertise),
-                pre_session_pin = presentation.pin,
+                audience_count = audienceCount,
+                pre_session_pin = linkPresentationPin ? presentation.pin : null,
                 seed = seed,
                 slide_file = optionalSlideFile
             };
@@ -44,8 +49,12 @@ namespace Rehear.Evc.Session
                 request.pre_session_pin = null;
 #endif
             var response = await apiClient.StartSessionAsync(request, cancellationToken);
-            ValidateResponse(response);
+            ValidateResponse(response, audienceCount);
+            if (audienceCount == EvcContractRules.StudyAudienceCount && seed.HasValue && response.seed != seed.Value)
+                throw new EvcApiException(EvcErrorKind.InvalidResponse, "invalid_study_audience_profiles", 200,
+                    "실험 청중 배정 시드가 일치하지 않습니다.");
             context.ApplySmartStart(response);
+            expectedAudienceCount = audienceCount;
             return response;
         }
 
@@ -58,7 +67,7 @@ namespace Rehear.Evc.Session
                 context.SessionId,
                 context.SessionToken,
                 cancellationToken);
-            var errors = EvcContractRules.ValidateAudienceSet(response?.audiences);
+            var errors = EvcContractRules.ValidateAudienceSet(response?.audiences, expectedAudienceCount);
             if (response == null ||
                 string.IsNullOrWhiteSpace(response.session_id) ||
                 response.step < 0 ||
@@ -70,7 +79,7 @@ namespace Rehear.Evc.Session
             return response;
         }
 
-        private static void ValidateResponse(SmartStartResponse response)
+        private static void ValidateResponse(SmartStartResponse response, int audienceCount)
         {
             if (response == null ||
                 string.IsNullOrWhiteSpace(response.session_id) ||
@@ -85,14 +94,25 @@ namespace Rehear.Evc.Session
                     "EVC smart-start 응답에 필수 세션 정보가 없습니다.");
             }
 
-            var errors = EvcContractRules.ValidateAudienceSet(response.audiences);
+            var errors = EvcContractRules.ValidateAudienceSet(response.audiences, audienceCount);
             if (errors.Count > 0)
             {
                 throw new EvcApiException(
                     EvcErrorKind.InvalidResponse,
-                    "invalid_audiences",
+                    audienceCount == EvcContractRules.StudyAudienceCount
+                        ? "invalid_study_audience_profiles" : "invalid_audiences",
                     200,
                     JoinErrors(errors));
+            }
+            if (audienceCount == EvcContractRules.StudyAudienceCount &&
+                (response.audiences.Any(a => a.profile == null ||
+                    !(a.profile.topic_interest > 0f && a.profile.topic_interest < 1f) ||
+                    !(a.profile.prior_knowledge > 0f && a.profile.prior_knowledge < 1f)) ||
+                 response.audiences.Select(a => a.profile.topic_interest).Distinct().Count() != audienceCount ||
+                 response.audiences.Select(a => a.profile.prior_knowledge).Distinct().Count() != audienceCount))
+            {
+                throw new EvcApiException(EvcErrorKind.InvalidResponse, "invalid_study_audience_profiles", 200,
+                    "실험 청중 10명의 개별 관심도와 배경지식이 필요합니다.");
             }
         }
 

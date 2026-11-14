@@ -34,6 +34,9 @@ public sealed partial class RehearAudienceMotionPreview : EditorWindow
     static float elapsed;
     static int cursor;
     static bool paused;
+    static bool checkingReview;
+    static AudioClip playingActionAudio;
+    static readonly Dictionary<(AudienceAnimationPlayer,string),AudioClip> previewActionAudio = new();
     static bool typingDemo;
     static bool conversationDemo, conversationStarted;
     static bool playerHeadDemo;
@@ -45,7 +48,6 @@ public sealed partial class RehearAudienceMotionPreview : EditorWindow
     static readonly Dictionary<AudienceAnimationPlayer,float> typingAt = new Dictionary<AudienceAnimationPlayer,float>();
     static double diagnosticAt;
     static AudienceGazeController[] gazes;
-    static float[] nextGaze;
     static RehearAudienceMotionPreview window;
 
     static RehearAudienceMotionPreview()
@@ -53,15 +55,18 @@ public sealed partial class RehearAudienceMotionPreview : EditorWindow
         EditorApplication.update += Tick;
         SceneView.duringSceneGui += DrawReviewOverlay;
         AssemblyReloadEvents.beforeAssemblyReload += StopPreview;
+        AudienceAnimationPlayer.PreviewActionAudio += OnActionAudio;
         EditorApplication.playModeStateChanged += s => { if(s == PlayModeStateChange.ExitingEditMode) StopPreview(); };
         EditorSceneManager.sceneClosing += (scene, removing) => StopPreview();
     }
 
     [MenuItem("Rehear/Audience/Preview Independent Reactions")]
-    static void Open()
+    static void Open() => OpenPreview(false);
+
+    static void OpenPreview(bool catalogReview)
     {
         if(EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Stop Play mode before previewing.");
-        if(!File.Exists(TracePath)) throw new FileNotFoundException("Generate the trace with Server/Integration/generate_audience_preview.py first.");
+        if(!catalogReview && !File.Exists(TracePath)) throw new FileNotFoundException("Generate the trace with Server/Integration/generate_audience_preview.py first.");
         StopPreview();
         var scene = EditorSceneManager.GetActiveScene();
         if(scene.path != "Assets/01_Scene/Scene_02_Presentation.unity")
@@ -77,16 +82,26 @@ public sealed partial class RehearAudienceMotionPreview : EditorWindow
             temporarilyHiddenSessionReady = sessionReady.gameObject;
             temporarilyHiddenSessionReady.SetActive(false);
         }
-        trace = JsonUtility.FromJson<Trace>(File.ReadAllText(TracePath));
+        trace = catalogReview ? new Trace { frames=Array.Empty<Frame>() } :
+            JsonUtility.FromJson<Trace>(File.ReadAllText(TracePath));
         typeof(RehearSessionReadySetup).GetMethod("ShowAudiencePreview", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null,null);
         root = scene.GetRootGameObjects().Single(g=>g.name=="Audience Preview (Editor Only)");
-        root.GetComponent<AudienceSeating>().ApplyServerProfiles(trace.audiences);
+        var sourceSeating=scene.GetRootGameObjects().Where(g=>g!=root)
+            .SelectMany(g=>g.GetComponentsInChildren<AudienceSeating>(true)).Single();
+        if(!catalogReview) root.GetComponent<AudienceSeating>().ApplyServerProfiles(trace.audiences);
+        if(!SceneVisibilityManager.instance.IsHidden(sourceSeating.gameObject))
+        {
+            hidden.Add(sourceSeating.gameObject);
+            SceneVisibilityManager.instance.Hide(sourceSeating.gameObject,true);
+        }
         actors = root.GetComponentsInChildren<AudienceAgent>();
         bodies = root.GetComponentsInChildren<AudienceAnimationPlayer>();
         foreach(var actor in actors) { actor.Configure(actor.AgentId,actor.ActionRegistry); actor.SetServerMode(true); }
         foreach(var body in bodies)
         {
             body.enabled=true;
+            var seat=body.GetComponent<AudienceSeatAssignment>();
+            if(seat) seat.enabled=true;
             // Manual edit-mode graphs change bone transforms without the usual
             // runtime skinning update. Keep the rendered mesh in sync with them.
             foreach(var renderer in body.GetComponentsInChildren<SkinnedMeshRenderer>())
@@ -98,10 +113,14 @@ public sealed partial class RehearAudienceMotionPreview : EditorWindow
         foreach(var canvas in scene.GetRootGameObjects().SelectMany(g=>g.GetComponentsInChildren<Canvas>(true)))
             if(!SceneVisibilityManager.instance.IsHidden(canvas.gameObject))
             { hidden.Add(canvas.gameObject); SceneVisibilityManager.instance.Hide(canvas.gameObject,true); }
-        gazes=bodies.Select(b=>b.GetComponent<AudienceGazeController>()).ToArray();
         var bindings=scene.GetRootGameObjects().SelectMany(g=>g.GetComponentsInChildren<PresentationAudienceBindings>(true)).FirstOrDefault();
+        gazes=bodies.Select(b=>{
+            var gaze=b.GetComponent<AudienceGazeController>();
+            return gaze || !bindings ? gaze : AudienceGazeController.AttachUnconfiguredActor(b.gameObject,
+                bindings.presenterTarget,bindings.slideTarget);
+        }).ToArray();
         foreach(var gaze in gazes) if(gaze && bindings)
-            gaze.ConfigureTargets(bindings.presenterTarget,bindings.slideTarget,bindings.aroundTargets);
+            gaze.ConfigureTargets(bindings.presenterTarget,bindings.slideTarget);
         Restart();
         if(!focusedReview) {
             window = GetWindow<RehearAudienceMotionPreview>(true,"청중 움직임 미리보기",false);
@@ -110,7 +129,9 @@ public sealed partial class RehearAudienceMotionPreview : EditorWindow
         }
         // Reopening after a script reload must preserve the user's Scene view
         // framing, focus and panel layout.
-        File.WriteAllText("Temp/RehearAudienceMotion.txt",$"RUNNING: {actors.Length} actors; {trace.frames.Length} evaluations; {trace.duration}s loop. Synthetic evidence, production scheduler and body mixer. No recording/network.\n");
+        File.WriteAllText("Temp/RehearAudienceMotion.txt", catalogReview
+            ? $"RUNNING: catalog review with {actors.Length} seated actors. No recording/network.\n"
+            : $"RUNNING: {actors.Length} actors; {trace.frames.Length} evaluations; {trace.duration}s loop. Synthetic evidence, production scheduler and body mixer. No recording/network.\n");
     }
 
     static void Restart()
@@ -118,8 +139,7 @@ public sealed partial class RehearAudienceMotionPreview : EditorWindow
         if(!root) return;
         reviewMode=false;typingDemo=false; conversationDemo=false;conversationStarted=false;playerHeadDemo=false; typingAt.Clear();
         elapsed=0; cursor=0; paused=false; latest.Clear(); lastTime=EditorApplication.timeSinceStartup;
-        nextGaze=new float[bodies.Length];
-        for(int i=0;i<gazes.Length;i++) if(gazes[i]) nextGaze[i]=gazes[i].ResetManualGaze();
+        foreach(var gaze in gazes) if(gaze) gaze.ResetManualGaze();
         foreach(var body in bodies)
         {
             if(!(bool)CreateGraph.Invoke(body,null)) throw new Exception("Animation graph unavailable: "+body.name);
@@ -131,7 +151,13 @@ public sealed partial class RehearAudienceMotionPreview : EditorWindow
 
     static void StartTypingPreview()
     {
-        if(!root) Open();
+        if(!root) StartReview();
+        if(reviewMode)
+        {
+            SelectReview(Array.FindIndex(reviewEntries,e=>e.variationId=="ACT_01.laptoptyping"));
+            reviewAuto=false;
+            return;
+        }
         Restart(); typingDemo=true; cursor=trace.frames.Length;
         int index=0;
         foreach(var body in bodies) {
@@ -142,7 +168,8 @@ public sealed partial class RehearAudienceMotionPreview : EditorWindow
 
     static void StartConversationPreview()
     {
-        if(!root)Open();
+        if(!root)StartReview();
+        if(reviewMode){SelectConversationReview();return;}
         Restart();conversationDemo=true;cursor=trace.frames.Length;
     }
 
@@ -176,9 +203,9 @@ public sealed partial class RehearAudienceMotionPreview : EditorWindow
         virtualPlayerHead.GetComponent<Renderer>().sharedMaterial=virtualPlayerHeadMaterial;
         foreach(var gaze in gazes) if(gaze)
         {
-            gaze.ConfigureTargets(virtualPlayerHead.transform,bindings.slideTarget,bindings.aroundTargets);
-            gaze.ApplyEvaluationState(1f,1f);
-            gaze.ApplyServerGaze("presenter",3600f,0f);
+            gaze.ConfigureTargets(virtualPlayerHead.transform,bindings.slideTarget);
+            gaze.ApplyAudienceState(1f,1f);
+            gaze.SetWaitingForPresentation(true);
         }
         SceneView.RepaintAll();
         File.WriteAllText("Temp/RehearAudienceMotion.txt","RUNNING: virtual player head gaze demo; 6 actors target the cyan head. Editor-only, not saved.\n");
@@ -187,6 +214,8 @@ public sealed partial class RehearAudienceMotionPreview : EditorWindow
     [MenuItem("Rehear/Audience/Stop Reaction Preview")]
     static void StopPreview()
     {
+        previewActionAudio.Clear();
+        UpdatePreviewActionAudio();
         if(root) {
             if(Selection.activeTransform && Selection.activeTransform.IsChildOf(root.transform)) Selection.activeObject=null;
             Object.DestroyImmediate(root);
@@ -206,6 +235,27 @@ public sealed partial class RehearAudienceMotionPreview : EditorWindow
         SceneView.RepaintAll();
     }
 
+    static void OnActionAudio(AudienceAnimationPlayer owner, string clipPath, AudioClip clip)
+    {
+        if (checkingReview || !root) return;
+        if (clip) previewActionAudio[(owner,clipPath)] = clip;
+        else previewActionAudio.Remove((owner,clipPath));
+    }
+
+    static void UpdatePreviewActionAudio()
+    {
+        var clip = root && !paused ? previewActionAudio.Values.FirstOrDefault() : null;
+        if (clip == playingActionAudio) return;
+        var audioUtil = typeof(AudioImporter).Assembly.GetType("UnityEditor.AudioUtil");
+        const BindingFlags flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+        if (playingActionAudio)
+            audioUtil?.GetMethod("StopAllPreviewClips",flags)?.Invoke(null,null);
+        if (clip)
+            audioUtil?.GetMethod("PlayPreviewClip",flags,null,new[]{typeof(AudioClip),typeof(int),typeof(bool)},null)
+                ?.Invoke(null,new object[]{clip,0,true});
+        playingActionAudio = clip;
+    }
+
     static void Tick()
     {
         if(EditorApplication.isCompiling || EditorApplication.isUpdating) return;
@@ -223,6 +273,12 @@ public sealed partial class RehearAudienceMotionPreview : EditorWindow
                 else if(command=="photo-turn-trace") TraceFocusedPhotoTurn();
                 else if(command=="photo-freeze") FreezeFocusedPhoto();
                 else if(command=="review-check") CheckReview();
+                else if(command=="drowsy" || command=="device") {
+                    StartReview();
+                    var id=command=="drowsy"?"ACT_04.drowsynod":"ACT_03.devicechecking";
+                    SelectReview(Array.FindIndex(reviewEntries,e=>e.variationId==id));
+                    reviewAuto=false;
+                }
                 else if(command=="review-seatadjust") {
                     StartReview();
                     SelectReview(System.Array.FindIndex(reviewEntries,e=>e.variationId=="ACT_05.seatadjust"));
@@ -251,6 +307,7 @@ public sealed partial class RehearAudienceMotionPreview : EditorWindow
         if(!root || EditorApplication.isPlayingOrWillChangePlaymode) return;
         double now=EditorApplication.timeSinceStartup;
         float dt=Mathf.Min(.25f,(float)(now-lastTime)); lastTime=now;
+        UpdatePreviewActionAudio();
         if(paused) return;
         try
         {
@@ -262,7 +319,7 @@ public sealed partial class RehearAudienceMotionPreview : EditorWindow
             if(!reviewMode && elapsed>=LoopDuration) {if(conversationDemo)StartConversationPreview();else if(typingDemo)StartTypingPreview();else Restart();}
             if(now-diagnosticAt>=1)
             {
-                File.WriteAllText("Temp/RehearAudienceMotion-live.txt",$"elapsed={elapsed:F2} dt={dt:F3} paused={paused} skinMatrices=refreshed gaze=active");
+                File.WriteAllText("Temp/RehearAudienceMotion-live.txt",$"elapsed={elapsed:F2} dt={dt:F3} paused={paused} skinMatrices=refreshed gaze=active audio={(playingActionAudio ? playingActionAudio.name : "silent")} sources={previewActionAudio.Count}");
                 diagnosticAt=now;
             }
             EditorApplication.QueuePlayerLoopUpdate();
@@ -293,8 +350,7 @@ public sealed partial class RehearAudienceMotionPreview : EditorWindow
             {
                 var frame=trace.frames[cursor++];
                 foreach(var update in frame.response.audiences ?? Array.Empty<AudienceUpdateDto>()) {
-                    var gaze=actors.Single(a=>a.AgentId==update.agent_id).GetComponent<AudienceGazeController>();
-                    if(gaze && update.state!=null) gaze.ApplyEvaluationState(update.state.E,update.state.C);
+                    if(update.state!=null) actors.Single(a=>a.AgentId==update.agent_id).ApplyAudienceState(update.state.E,update.state.C,update.state.V);
                 }
                 foreach(var command in frame.response.commands)
                 {
@@ -316,10 +372,7 @@ public sealed partial class RehearAudienceMotionPreview : EditorWindow
                 ((PlayableGraph)GraphField.GetValue(body)).Evaluate(dt);
                 body.ApplyPropPoses();
             }
-            for(int i=0;i<gazes.Length;i++) if(gazes[i]) {
-                if(elapsed>=nextGaze[i]) nextGaze[i]=elapsed+gazes[i].AdvanceManualGaze();
-                gazes[i].ApplyGaze(dt,elapsed);
-            }
+            foreach(var gaze in gazes) if(gaze) gaze.ApplyGaze(dt,elapsed);
     }
 
     void OnGUI()

@@ -60,7 +60,7 @@ namespace Rehear.Evc.Data
 
     public static class PresentationDataValidator
     {
-        public static PresentationValidationResult Validate(PresentationDataDto data)
+        public static PresentationValidationResult Validate(PresentationDataDto data, bool localStudy = false)
         {
             var errors = new List<string>();
             if (data == null)
@@ -69,7 +69,7 @@ namespace Rehear.Evc.Data
                 return new PresentationValidationResult(errors);
             }
 
-            if (!IsFourDigitPin(data.pin))
+            if (!localStudy && !IsFourDigitPin(data.pin))
                 errors.Add("PIN은 4자리여야 합니다.");
             if (string.IsNullOrWhiteSpace(data.presentation_title) || data.presentation_title.Length > 200)
                 errors.Add("발표 제목(presentation_title)이 필요합니다.");
@@ -87,7 +87,7 @@ namespace Rehear.Evc.Data
 
             if (data.page_2 == null)
                 errors.Add("page_2가 없습니다.");
-            else if (string.IsNullOrWhiteSpace(data.page_2.presentation_script_content))
+            else if (!localStudy && string.IsNullOrWhiteSpace(data.page_2.presentation_script_content))
                 errors.Add("presentation_script_content가 없습니다.");
             if (data.page_3 == null)
                 errors.Add("page_3이 없습니다.");

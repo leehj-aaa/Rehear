@@ -15,12 +15,30 @@ public enum AudienceGender
 public class AudienceAnimationCatalog :
     ScriptableObject
 {
+    public static bool IsClarityRecovery(string id) =>
+        id != null && id.StartsWith("CT_04.clarity_recovery_", StringComparison.Ordinal);
+
+    public static bool IsFaceReaction(string id) => id is
+        "EM_01.approving_smile" or "CT_05.trying_to_understand" or "EM_05.restrained_disagreement";
+
+    public static string BlendShapeKey(string name) => name.Substring(name.LastIndexOf('.') + 1);
+
+    [Serializable]
+    public class FaceCurve
+    {
+        public string shape;
+        public AnimationCurve weight;
+    }
+
     [Serializable]
     public class Entry
     {
         public string variationId;
         public AnimationClip maleClip;
         public AnimationClip femaleClip;
+        public bool oneShot;
+        public FaceCurve[] maleFace;
+        public FaceCurve[] femaleFace;
     }
 
     [SerializeField]
@@ -104,6 +122,19 @@ public class AudienceAnimationCatalog :
 
             entryMap[key] = entry;
         }
+    }
+
+    public bool IsOneShot(string variationId)
+    {
+        if (entryMap == null) BuildRuntimeMap();
+        return entryMap.TryGetValue(NormalizeKey(variationId), out var entry) && entry.oneShot;
+    }
+
+    public FaceCurve[] GetFaceCurves(string variationId, AudienceGender gender)
+    {
+        if (entryMap == null) BuildRuntimeMap();
+        if (!entryMap.TryGetValue(NormalizeKey(variationId), out var entry)) return null;
+        return gender == AudienceGender.Female ? entry.femaleFace : entry.maleFace;
     }
 
     private string NormalizeKey(

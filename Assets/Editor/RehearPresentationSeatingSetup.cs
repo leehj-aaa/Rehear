@@ -321,7 +321,7 @@ internal static class RehearPresentationSeatingSetup
                     pose.localHip=clone.transform.InverseTransformPoint(hip.position);
                     pose.facingCorrection=Quaternion.Inverse(Quaternion.LookRotation(forward));
                     var gaze=clone.GetComponent<AudienceGazeController>();
-                    if(gaze) gaze.ConfigureTargets(null,null,Array.Empty<Transform>());
+                    if(gaze) gaze.ConfigureTargets(null,null);
                     var random=clone.GetComponent<RandomAudienceAnimator>(); if(random) random.enabled=false;
                     body.enabled=true;
                     foreach(var renderer in clone.GetComponentsInChildren<Renderer>(true)) { GameObjectUtility.SetStaticEditorFlags(renderer.gameObject,0); renderer.lightmapIndex=-1; renderer.realtimeLightmapIndex=-1; }
@@ -783,8 +783,6 @@ internal static class RehearPresentationSeatingSetup
         var gaze=new SerializedObject(old[0].GetComponent<AudienceGazeController>());
         bindings.presenterTarget=(Transform)gaze.FindProperty("presenterTarget").objectReferenceValue;
         bindings.slideTarget=(Transform)gaze.FindProperty("slideTarget").objectReferenceValue;
-        var around=gaze.FindProperty("aroundTargets"); bindings.aroundTargets=new Transform[around.arraySize];
-        for(int i=0;i<around.arraySize;i++) bindings.aroundTargets[i]=(Transform)around.GetArrayElementAtIndex(i).objectReferenceValue;
         layout.members=Array.Empty<Rehear.Evc.Audience.AudienceAgent>();
         foreach(var actor in old) Undo.DestroyObjectImmediate(actor.gameObject);
         foreach(var rootObject in scene.GetRootGameObjects())

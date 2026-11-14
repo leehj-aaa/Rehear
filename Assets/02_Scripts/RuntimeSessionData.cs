@@ -73,6 +73,7 @@ public static class RuntimeSessionData
 
     public static void Clear()
     {
+        Rehear.Evc.Presentation.AudienceExperiment.Clear();
         Session = null;
         Pin = "";
 

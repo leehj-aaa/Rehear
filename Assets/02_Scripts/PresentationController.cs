@@ -1,5 +1,6 @@
 using System;
 using System.Threading;
+using System.Threading.Tasks;
 using Rehear.Evc.Presentation;
 using TMPro;
 using UnityEngine;
@@ -66,7 +67,7 @@ public class PresentationController : MonoBehaviour
 
     [SerializeField]
     [Range(0f, 1f)]
-    private float timeUpSoundVolume = 1f;
+    private float timeUpSoundVolume = .3f;
 
     [Header("EVC 자동 음성 전송")]
     [SerializeField]
@@ -74,6 +75,8 @@ public class PresentationController : MonoBehaviour
     private float evcSegmentIntervalSeconds = 8f;
 
     private float nextEvcSegmentTime;
+    private float EvcSegmentInterval => flowController != null && flowController.UsesSpeechPauseSegmentation
+        ? Mathf.Min(evcSegmentIntervalSeconds, flowController.LocalMaxSegmentSeconds) : evcSegmentIntervalSeconds;
 
     [SerializeField]
     private Color warningColor = new Color(0.72f, 0f, 0f, 1f);
@@ -91,8 +94,6 @@ public class PresentationController : MonoBehaviour
     private bool isTimerFinished;
     private bool isQAPhaseStarted;
     private bool isGeneratingQuestions;
-    private bool periodicFlushInProgress;
-    private float warningStopAt = -1f;
 
     private CancellationTokenSource lifetimeCancellation;
 
@@ -104,6 +105,14 @@ public class PresentationController : MonoBehaviour
     private string startError;
     private GameObject startErrorPanel;
     private bool warningAnnounced;
+    private int experimentRound;
+    private StudyRecorder study;
+    private bool IsFinalStudyRound => study != null && experimentRound == 2;
+    internal bool CanUseScript => !AudienceExperiment.IsStudyRound(gameObject.scene.name) && study == null;
+    private double nextHeadSample;
+    private bool missingHeadTracking;
+    private string StartPrompt => experimentRound == 1 ? "1회차 발표 시작하기" :
+        experimentRound == 2 ? "2회차 발표 시작하기" : "발표 시작하기";
     public bool IsConfirmingSession => (sessionReady && sessionReady.IsOpen) ||
         (actionConfirmation && actionConfirmation.activeSelf) ||
         (startErrorPanel && startErrorPanel.activeSelf);
@@ -112,6 +121,8 @@ public class PresentationController : MonoBehaviour
 
     private void Start()
     {
+        experimentRound = AudienceExperiment.RoundFor(gameObject.scene.name);
+        study = AudienceExperiment.IsStudyRound(gameObject.scene.name) ? AudienceExperiment.Study : null;
         lifetimeCancellation =
             new CancellationTokenSource();
 
@@ -139,7 +150,12 @@ public class PresentationController : MonoBehaviour
                 OnSlideChanged;
         }
 
-        if (RuntimeSessionData.IsLoaded &&
+        if (study != null)
+        {
+            timeRemaining = study.DurationSeconds;
+            if (sessionReady) sessionReady.gameObject.SetActive(false);
+        }
+        else if (RuntimeSessionData.IsLoaded &&
             RuntimeSessionData.DurationMinutes > 0)
         {
             timeRemaining =
@@ -168,6 +184,17 @@ public class PresentationController : MonoBehaviour
         }
 
         SetScriptPanelVisible(false);
+        if (!CanUseScript)
+        {
+            var toggle = FindFirstObjectByType<PodiumScriptToggle>(FindObjectsInactive.Include);
+            if (toggle && toggle.gameObject.scene == gameObject.scene) toggle.HideForStudy();
+        }
+
+        ConfigureButtonHover(startPresentationButton);
+        ConfigureButtonHover(endPresentationButton ? endPresentationButton : qaButton);
+        if (pausePanel)
+            foreach (var button in pausePanel.GetComponentsInChildren<Button>(true))
+                ConfigureButtonHover(button);
 
         if (pausePanel != null)
             pausePanel.SetActive(false);
@@ -186,12 +213,36 @@ public class PresentationController : MonoBehaviour
         if (qaButton != null)
             qaButton.gameObject.SetActive(false);
 
-        if (sessionReady && RuntimeSessionData.IsLoaded)
+        if (study == null && sessionReady && RuntimeSessionData.IsLoaded)
             sessionReady.gameObject.SetActive(true);
 
         // Keep the ray visible while the user confirms the session or starts the presentation.
+        RehearUIReticle.InstallPresentationRays(gameObject.scene);
         XRPointerVisibility.SetVisible(true);
         RefreshSessionButtons();
+    }
+
+    private static void ConfigureButtonHover(Button button, Color? restingFace = null)
+    {
+        if (!button || !button.targetGraphic) return;
+        button.targetGraphic.raycastTarget = true;
+        var padding = button.targetGraphic.raycastPadding;
+        button.targetGraphic.raycastPadding = new Vector4(
+            Mathf.Min(-5f, padding.x), Mathf.Min(-5f, padding.y),
+            Mathf.Min(-5f, padding.z), Mathf.Min(-5f, padding.w));
+        var colors = button.colors;
+        var resting = restingFace ?? button.targetGraphic.color * colors.normalColor * colors.colorMultiplier;
+        // Give the Button control of the full face color so a dark material
+        // can brighten on hover, rather than multiplying another dark tint.
+        button.targetGraphic.color = Color.white;
+        colors.normalColor = colors.selectedColor = resting;
+        colors.disabledColor = new Color(resting.r * .65f, resting.g * .65f, resting.b * .65f, resting.a * .65f);
+        colors.highlightedColor = new Color(.16f, .58f, 1f, 1f);
+        colors.pressedColor = new Color(.08f, .32f, .78f, 1f);
+        colors.colorMultiplier = 1f;
+        colors.fadeDuration = .08f;
+        button.transition = Selectable.Transition.ColorTint;
+        button.colors = colors;
     }
 
     private void RefreshSessionButtons()
@@ -206,20 +257,24 @@ public class PresentationController : MonoBehaviour
                 !IsConfirmingSession &&
                 !(usedPinErrorPanel && usedPinErrorPanel.activeSelf);
             var label = startPresentationButton.GetComponentInChildren<TMP_Text>(true);
-            if (label) label.text = isStarting ? "발표 준비 중…" : "발표 시작하기";
+            if (label) label.text = isStarting ? "발표 준비 중…" : StartPrompt;
             RefreshStartError(label);
         }
         RefreshPauseFinishAction();
         if (endPresentationButton)
         {
             ConfigurePodiumQaButton();
-            // Keep the primary finish action on the podium throughout the talk.
-            endPresentationButton.gameObject.SetActive(hasStarted && (!hasEnded || qaButton == endPresentationButton));
-            if (!hasEnded)
+            bool showStudyFinish = hasStarted && (!IsFinalStudyRound || isTimerFinished);
+            endPresentationButton.gameObject.SetActive(study != null
+                ? showStudyFinish
+                : hasStarted && (!hasEnded || qaButton == endPresentationButton));
+            if (!hasEnded || study != null)
             {
-                endPresentationButton.interactable = !isStarting && !isPaused && !IsConfirmingSession;
+                endPresentationButton.interactable = !hasEnded && !isStarting && !isPaused && !IsConfirmingSession;
                 var label = endPresentationButton.GetComponentInChildren<TMP_Text>(true);
-                if (label) label.text = "발표 마치기";
+                if (label) label.text = study != null
+                    ? (hasEnded ? "기록 저장 중…" : "발표 끝내기")
+                    : "발표 마치기";
             }
         }
     }
@@ -270,6 +325,7 @@ public class PresentationController : MonoBehaviour
             for (int i = 0; i < buttons.Length; i++)
             {
                 var button = buttons[i];
+                ConfigureButtonHover(button);
                 button.onClick = new Button.ButtonClickedEvent();
                 button.gameObject.SetActive(i == 0);
                 if (i != 0) continue;
@@ -311,6 +367,12 @@ public class PresentationController : MonoBehaviour
     {
         if (exception is EvcApiException api)
         {
+            if (api.ErrorCode == "local_recording_not_ready")
+                return "PC의 로컬 AI 서버를 켤 수 없습니다.";
+            if (api.ErrorCode == "invalid_study_audience_profiles")
+                return "실험용 10인 청중 서버 설정을 확인해 주세요.";
+            if (api.ErrorCode == "study_slide_count_mismatch")
+                return "평가 서버의 PDF 쪽수가 발표 자료와 다릅니다.";
             switch (api.Kind)
             {
                 case EvcErrorKind.Network: return "연결을 확인해주세요.";
@@ -357,7 +419,7 @@ public class PresentationController : MonoBehaviour
                 SetScriptPanelVisible(true);
                 nextEvcSegmentTime =
                     Time.unscaledTime +
-                    evcSegmentIntervalSeconds;
+                    EvcSegmentInterval;
 
                 Debug.Log(
                     "[EVC] 발표 서버 세션 시작 완료"
@@ -433,6 +495,18 @@ public class PresentationController : MonoBehaviour
     public async void EndPresentation()
     {
         if (!hasStarted || isStarting || isPaused || IsConfirmingSession) return;
+        if (study != null)
+        {
+            double elapsed = flowController.Clock.ElapsedSeconds;
+            if (isTimerFinished || elapsed >= study.DurationSeconds)
+            {
+                ReachStudyTimeLimit(elapsed);
+                FinishStudyRound("time_limit");
+            }
+            else if (!IsFinalStudyRound && ConfirmAction("발표를 마칠까요?", "계속 발표", "발표 끝내기", EndPresentation))
+                FinishStudyRound("ended_early");
+            return;
+        }
         bool hasQuestions = RuntimeSessionData.QaCount > 0;
         if (!hasEnded && !ConfirmAction(hasQuestions ? "Q&A로 넘어갈까요?" : "발표를 마칠까요?", "계속 발표", hasQuestions ? "Q&A 시작" : "발표 마치기", EndPresentation)) return;
         if (hasEnded)
@@ -480,6 +554,11 @@ public class PresentationController : MonoBehaviour
 
     public async void OnActionButtonClick()
     {
+        if (study != null)
+        {
+            EndPresentation();
+            return;
+        }
         if (!hasStarted || isPaused || isStarting) return;
         if (isGeneratingQuestions)
             return;
@@ -576,8 +655,14 @@ public class PresentationController : MonoBehaviour
 
     private void Update()
     {
-        if (warningStopAt >= 0f && Time.unscaledTime >= warningStopAt)
-            StopWarningSound();
+        if (study?.WriteError != null)
+        {
+            AudienceExperiment.AbortStudy("log_write_failed");
+            flowController?.StopFlow();
+            SceneManager.LoadScene(AudienceExperiment.LauncherScene);
+            enabled = false;
+            return;
+        }
 
                 #if UNITY_EDITOR
             var keyboard =
@@ -585,7 +670,7 @@ public class PresentationController : MonoBehaviour
 
             if (keyboard != null)
             {
-                if (keyboard.sKey.wasPressedThisFrame)
+                if (study == null && keyboard.sKey.wasPressedThisFrame)
                 {
                     SkipPresentation();
                 }
@@ -613,26 +698,36 @@ public class PresentationController : MonoBehaviour
             return;
         }
 
+        if (study != null && flowController?.State == PresentationFlowState.Running)
+        {
+            double elapsed = flowController.Clock.ElapsedSeconds;
+            SampleHeadDirection(elapsed);
+            if (elapsed >= study.DurationSeconds)
+                ReachStudyTimeLimit(elapsed);
+        }
+
         if (flowController != null &&
             flowController.State ==
-                PresentationFlowState.Running &&
-            Time.unscaledTime >=
-                nextEvcSegmentTime)
+            PresentationFlowState.Running &&
+            (Time.unscaledTime >= nextEvcSegmentTime || flowController.HasSpeechPause))
         {
-            nextEvcSegmentTime =
-                Time.unscaledTime +
-                evcSegmentIntervalSeconds;
-
+            nextEvcSegmentTime = Time.unscaledTime + EvcSegmentInterval;
             FlushPeriodicEvcSegment();
         }
 
-        if (!isTimerFinished)
+        if (study != null && isTimerFinished)
         {
-            timeRemaining -= Time.deltaTime;
+            timeRemaining = Mathf.Max(0f, (float)(flowController.Clock.ElapsedSeconds - study.DurationSeconds));
+            UpdateTimerDisplay();
+        }
+        else if (!isTimerFinished)
+        {
+            timeRemaining = study == null ? timeRemaining - Time.deltaTime
+                : Mathf.Max(0f, study.DurationSeconds - (float)(flowController?.Clock.ElapsedSeconds ?? 0));
             UpdateTimerDisplay();
             UpdateTimerAudio();
 
-            if (timeRemaining <= 0f)
+            if (study == null && timeRemaining <= 0f)
                 FinishTimer();
         }
         else
@@ -647,53 +742,130 @@ public class PresentationController : MonoBehaviour
         }
     }
 
+    private void SampleHeadDirection(double elapsed)
+    {
+        if (elapsed < nextHeadSample) return;
+        nextHeadSample = elapsed + .5;
+        var head = UnityEngine.XR.InputDevices.GetDeviceAtXRNode(UnityEngine.XR.XRNode.Head);
+        if (!head.TryGetFeatureValue(UnityEngine.XR.CommonUsages.deviceRotation, out var rotation))
+        {
+            if (!missingHeadTracking)
+                study.Record(new StudyEvent { event_type = "head_tracking_unavailable", time_sec = elapsed });
+            missingHeadTracking = true;
+            return;
+        }
+        missingHeadTracking = false;
+        Vector3 direction = rotation * Vector3.forward;
+        study.Record(new StudyEvent { event_type = "head_direction", time_sec = elapsed,
+            slide_index = presentationManager ? presentationManager.CurrentSlideIndex : 0,
+            head_yaw_deg = Mathf.Atan2(direction.x, direction.z) * Mathf.Rad2Deg,
+            head_pitch_deg = Mathf.Asin(Mathf.Clamp(direction.y, -1f, 1f)) * Mathf.Rad2Deg });
+    }
+
+    private void ReachStudyTimeLimit(double elapsed)
+    {
+        if (isTimerFinished) return;
+        isTimerFinished = true;
+        // The round and audience stay active until the presenter presses Finish.
+        timeRemaining = Mathf.Max(0f, (float)(elapsed - study.DurationSeconds));
+        study.Record(new StudyEvent { event_type = "round_time_limit_reached", time_sec = elapsed });
+        StopWarningSound();
+        PlayTimeUpSound();
+        UpdateTimerDisplay();
+        XRPointerVisibility.SetVisible(true);
+        RefreshSessionButtons();
+    }
+
+    private Task CaptureEndOfStudyRound() =>
+        flowController.FinishStudyRoundAsync(presentationManager ? presentationManager.CurrentSlideIndex : 0,
+            lifetimeCancellation.Token);
+
+    private async void FinishStudyRound(string reason)
+    {
+        if (hasEnded) return;
+        double elapsed = flowController.Clock.ElapsedSeconds;
+        study.Record(new StudyEvent { event_type = "finish_button_pressed", time_sec = elapsed, reason = reason });
+        hasEnded = isStarting = true;
+        isRunning = false;
+        StopTimerAudio();
+        RefreshSessionButtons();
+        try
+        {
+            var capture = CaptureEndOfStudyRound();
+            var announcement = PlayStudySurveyAnnouncement(IsFinalStudyRound
+                ? "Study/Audio/FinalRoundSurvey" : "Study/Audio/FirstRoundSurvey");
+            await Task.WhenAll(capture, announcement);
+            if (!this || AudienceExperiment.Aborted) return;
+            FindFirstObjectByType<PresentationAudienceBindings>()?.CloseStudyPlayback("round_ended");
+            AudienceExperiment.CompleteStudyRound(elapsed, reason);
+            if (IsFinalStudyRound && study.WriteError == null)
+            {
+                AudienceExperiment.FinishStudy(surveyHandoffConfirmed: false);
+                if (study.WriteError == null)
+                {
+                    if (StudyPdfImport.CanChooseFile)
+                    {
+                        try { await StudyLauncher.ExportStudyCsvAsync(study); }
+                        catch (Exception error) when (error is System.IO.IOException || error is UnauthorizedAccessException ||
+                            error is InvalidOperationException || error is System.ComponentModel.Win32Exception)
+                        {
+                            Debug.LogWarning("[Study CSV] 원본 로그 저장 완료. CSV 생성 실패: " + error.Message);
+                        }
+                    }
+                    if (!this) return;
+                    Debug.Log("[Study] Logs saved: " + study.Folder);
+#if UNITY_EDITOR
+                    UnityEditor.EditorApplication.isPlaying = false;
+#else
+                    Application.Quit();
+#endif
+                    return;
+                }
+            }
+            if (study.WriteError != null) AudienceExperiment.AbortStudy("log_write_failed");
+            if (!this) return;
+            SceneManager.LoadScene(AudienceExperiment.LauncherScene);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception exception)
+        {
+            if (!this) return;
+            study.Record(new StudyEvent { event_type = "technical_error", source = "round_finish",
+                technical_error_code = exception.GetType().Name, time_sec = elapsed });
+            AudienceExperiment.AbortStudy("round_finish_failed");
+            SceneManager.LoadScene(AudienceExperiment.LauncherScene);
+        }
+    }
+
+    private async Task PlayStudySurveyAnnouncement(string resourcePath)
+    {
+        var announcement = Resources.Load<AudioClip>(resourcePath);
+        if (!announcement || !timerAudioSource) return;
+
+        timerAudioSource.clip = announcement;
+        timerAudioSource.volume = .85f;
+        timerAudioSource.Play();
+        var cancellationToken = lifetimeCancellation.Token;
+        while (timerAudioSource && timerAudioSource.isPlaying)
+            await Awaitable.NextFrameAsync(cancellationToken);
+    }
 
     private async void FlushPeriodicEvcSegment()
-{
-    if (flowController == null ||
-        flowController.State !=
-            PresentationFlowState.Running ||
-        periodicFlushInProgress)
     {
-        return;
+        int slideIndex = presentationManager != null ? presentationManager.CurrentSlideIndex : 0;
+        try
+        {
+            // Capture on schedule. EvcUpdateService sends the queued segments in order.
+            await flowController.FlushSegmentAsync(null, slideIndex, lifetimeCancellation.Token);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception exception)
+        {
+            Debug.LogWarning("[EVC] 발표 음성 주기 전송 실패: " + exception.Message);
+        }
     }
-
-    periodicFlushInProgress = true;
-
-    int slideIndex =
-        presentationManager != null
-            ? presentationManager
-                .CurrentSlideIndex
-            : 0;
-
-    try
-    {
-        await flowController.FlushSegmentAsync(
-            null, // Periodic capture is not necessarily a sentence boundary.
-            slideIndex,
-            lifetimeCancellation.Token
-        );
-
-        Debug.Log(
-            "[EVC] 발표 음성 주기 전송" +
-            "\n슬라이드: " + slideIndex
-        );
-    }
-    catch (OperationCanceledException)
-    {
-    }
-    catch (Exception exception)
-    {
-        Debug.LogWarning(
-            "[EVC] 발표 음성 주기 전송 실패: " +
-            exception.Message
-        );
-    }
-    finally
-    {
-        periodicFlushInProgress = false;
-    }
-}
 
 
     private void UpdateTimerDisplay()
@@ -703,7 +875,7 @@ public class PresentationController : MonoBehaviour
             timerText.enableAutoSizing = true;
             timerText.fontSizeMax = !hasStarted ? startPromptFontSize : timerFontSize;
             timerText.text =
-                !hasStarted ? "발표 시작하기" :
+                !hasStarted ? StartPrompt :
                 qaManager != null && qaManager.IsQAPhaseActive ? "Q&A" :
                 isTimerFinished ? "+" + FormatTime(timeRemaining) : FormatTime(timeRemaining);
             UpdateTimerWarning();
@@ -759,7 +931,7 @@ public class PresentationController : MonoBehaviour
         // Ignore the grip pause shortcut until the presentation has actually
         // started. Opening the pause UI here would cover the start button and
         // its close path could hide the ray needed to begin.
-        if (!hasStarted || isStarting || isPaused || IsConfirmingSession) return;
+        if (!hasStarted || isStarting || isPaused || IsConfirmingSession || (study != null && isTimerFinished)) return;
         wasRunningBeforePause = isRunning;
         isPaused = true;
         qaManager?.SetPaused(true);
@@ -836,6 +1008,8 @@ public class PresentationController : MonoBehaviour
                 ShowResumeError();
                 return;
             }
+            if (flowController.UsesSpeechPauseSegmentation)
+                nextEvcSegmentTime = Time.unscaledTime + EvcSegmentInterval;
         }
 
         isRunning = wasRunningBeforePause && !hasEnded;
@@ -909,6 +1083,7 @@ public class PresentationController : MonoBehaviour
             if(label)label.color=foreground;
             foreach(var icon in button.GetComponentsInChildren<Image>(true))
                 if(icon!=button.targetGraphic)icon.gameObject.SetActive(false);
+            ConfigureButtonHover(button);
             button.onClick.AddListener(() => GlobalButtonSound.Instance?.PlayClickSound());
         }
         confirmedAction = action;
@@ -991,7 +1166,7 @@ public class PresentationController : MonoBehaviour
                 pauseFinishMaterial.SetFloat("_FillAlphaOffset",0);
             }
             pauseFinishButton.targetGraphic.material = pauseFinishMaterial;
-            pauseFinishButton.targetGraphic.color = new Color32(92,96,105,255);
+            ConfigureButtonHover(pauseFinishButton, new Color32(92, 96, 105, 255));
             if (pauseFinishButton.targetGraphic is Image face) { face.sprite=null;face.type=Image.Type.Simple; }
         }
         // Separate the occasional reset from finishing, using outline vs fill and a larger gap.
@@ -1000,6 +1175,11 @@ public class PresentationController : MonoBehaviour
         foreach (var restart in pausePanel.GetComponentsInChildren<Button>(true))
         {
             if (restart.name != "Restart" || !restart.targetGraphic) continue;
+            if (experimentRound > 0)
+            {
+                restart.gameObject.SetActive(false);
+                continue;
+            }
             if (!pauseRestartMaterial)
             {
                 pauseRestartMaterial = new Material(pauseFinishMaterial);
@@ -1034,11 +1214,11 @@ public class PresentationController : MonoBehaviour
     private void ConfigurePodiumQaButton()
     {
 
-        if (!presentationManager || !presentationManager.deskScreen) return;
-        var toggle = FindFirstObjectByType<PodiumScriptToggle>();
+        var toggle = FindFirstObjectByType<PodiumScriptToggle>(FindObjectsInactive.Include);
         if (!toggle || !toggle.label) return;
-        var toggleButton = toggle.label.GetComponentInParent<Button>();
+        var toggleButton = toggle.label.GetComponentInParent<Button>(true);
         if (!toggleButton) return;
+        if (!presentationManager || !presentationManager.deskScreen) return;
         var toggleRect = (RectTransform)toggleButton.transform;
         var rect = (RectTransform)endPresentationButton.transform;
         if (rect.parent != toggleRect.parent) rect.SetParent(toggleRect.parent, false);
@@ -1084,7 +1264,7 @@ public class PresentationController : MonoBehaviour
                 endImage.type = Image.Type.Simple;
                 endImage.pixelsPerUnitMultiplier = 1f;
             }
-            endPresentationButton.targetGraphic.color = new Color32(92,96,105,255);
+            ConfigureButtonHover(endPresentationButton, new Color32(92, 96, 105, 255));
             if (!podiumEndMaterial)
             {
                 podiumEndMaterial = new Material(toggle.background ? toggle.background.material : toggleButton.targetGraphic.material);
@@ -1150,6 +1330,7 @@ public class PresentationController : MonoBehaviour
 
     public void RestartSession()
     {
+        if (experimentRound > 0) return;
         if (!ConfirmAction("처음부터 다시 할까요?", "취소", "다시 시작", RestartSession)) return;
         flowController?.StopFlow();
 
@@ -1161,7 +1342,15 @@ public class PresentationController : MonoBehaviour
     public void StopSession()
     {
         if (!ConfirmAction("세션을 종료할까요?", "취소", "세션 종료", StopSession)) return;
+        if (study != null) FindFirstObjectByType<PresentationAudienceBindings>()?.CloseStudyPlayback("study_aborted");
         flowController?.StopFlow();
+        if (study != null)
+        {
+            AudienceExperiment.AbortStudy("operator_abort");
+            SceneManager.LoadScene(AudienceExperiment.LauncherScene);
+            return;
+        }
+        AudienceExperiment.Clear();
 
         PlayerPrefs.SetInt(
             ShowSessionReadyKey,
@@ -1202,6 +1391,7 @@ public class PresentationController : MonoBehaviour
     private void SetScriptPanelVisible(
         bool visible)
     {
+        visible &= CanUseScript;
         if (scriptPanel != null)
             scriptPanel.SetActive(visible);
 
@@ -1271,7 +1461,6 @@ public class PresentationController : MonoBehaviour
         timerAudioSource.volume = 1f;
         timerAudioSource.PlayOneShot(timeWarningClip, warningSoundVolume);
         warningAnnounced = true;
-        warningStopAt = Time.unscaledTime + .8f;
     }
 
     private void StopWarningSound()
@@ -1282,7 +1471,6 @@ public class PresentationController : MonoBehaviour
         timerAudioSource.Stop();
         timerAudioSource.loop = false;
         timerAudioSource.clip = null;
-        warningStopAt = -1f;
     }
 
     private void PlayTimeUpSound()
@@ -1309,7 +1497,6 @@ public class PresentationController : MonoBehaviour
             timerAudioSource.clip = null;
         }
 
-        warningStopAt = -1f;
     }
 
     public void SkipPresentation()
@@ -1320,12 +1507,15 @@ public class PresentationController : MonoBehaviour
     private void OnSlideChanged(
         int slideIndex)
     {
-        // 슬라이드 전환은 현재 슬라이드 상태만 바꾼다.
-        // 음성은 8초 주기 전송 한 경로에서만 분할한다.
+        study?.Record(new StudyEvent { event_type = "slide_changed", slide_index = slideIndex,
+            time_sec = flowController?.Clock.ElapsedSeconds ?? 0 });
+        flowController?.MarkSlideTransition(slideIndex);
     }
 
     private void OnDestroy()
     {
+        if (study != null && AudienceExperiment.IsStudyRound(gameObject.scene.name))
+            AudienceExperiment.AbortStudy("presentation_unloaded");
         foreach (var material in modalMaterials)
             if (material) { if (Application.isPlaying) Destroy(material); else DestroyImmediate(material); }
         StopTimerAudio();
