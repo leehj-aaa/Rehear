@@ -102,7 +102,7 @@ namespace Rehear.Evc.Presentation
 
 		private double liveHesitationSeen = double.NegativeInfinity;
 
-		private double lastStreamingSpeechSignal = double.NegativeInfinity;
+		private double activeHesitationEpisode = double.NegativeInfinity;
 
 		private double lastLiveHesitationReaction = double.NegativeInfinity;
 
@@ -261,11 +261,7 @@ namespace Rehear.Evc.Presentation
 			}
 			int num = ((liveHesitationSignal != null) ? Interlocked.Exchange(ref liveHesitationSignal[0], 0) : 0);
 			double elapsedSeconds = clock.ElapsedSeconds;
-			if (num != 0)
-			{
-				lastStreamingSpeechSignal = elapsedSeconds;
-			}
-			if (num == 2 && double.IsFinite(liveHesitationStarted) && elapsedSeconds - liveHesitationStarted >= 4.5)
+			if (num == 2 && double.IsFinite(liveHesitationStarted) && elapsedSeconds - liveHesitationStarted >= 3.0)
 			{
 				lastLiveHesitationEnded = elapsedSeconds;
 			}
@@ -275,6 +271,7 @@ namespace Rehear.Evc.Presentation
 			}
 			if (audienceSpeechTurnActive || State != PresentationFlowState.Running || clock.IsPaused || StudyAudienceFinished)
 			{
+				activeHesitationEpisode = double.NegativeInfinity;
 				audioCapture?.ResetFragmentedSpeech();
 				return false;
 			}
@@ -286,18 +283,42 @@ namespace Rehear.Evc.Presentation
 				}
 				liveHesitationSeen = elapsedSeconds;
 			}
-			episode = liveHesitationStarted;
-			double num2 = (audioCapture ? audioCapture.ObserveFragmentedSpeech(elapsedSeconds) : double.NegativeInfinity);
-			if (!double.IsFinite(episode) && num2 > lastStreamingSpeechSignal)
+			double microphoneEpisode = audioCapture ? audioCapture.ObserveFragmentedSpeech(elapsedSeconds) : double.NegativeInfinity;
+			if (audioCapture && audioCapture.HasResumedHesitationSpeech)
 			{
-				episode = num2;
+				liveHesitationStarted = activeHesitationEpisode = double.NegativeInfinity;
+				return false;
 			}
-			return double.IsFinite(episode) && elapsedSeconds - episode >= 4.5 && elapsedSeconds - lastFinalHesitationReaction >= 8.0;
+			bool streamingHesitation = double.IsFinite(liveHesitationStarted) && elapsedSeconds - liveHesitationStarted >= 3.0;
+			if (!double.IsFinite(microphoneEpisode) && !streamingHesitation)
+			{
+				activeHesitationEpisode = double.NegativeInfinity;
+				return false;
+			}
+			if (!double.IsFinite(activeHesitationEpisode))
+			{
+				activeHesitationEpisode = double.IsFinite(microphoneEpisode) ? microphoneEpisode : liveHesitationStarted;
+			}
+			episode = activeHesitationEpisode;
+			return elapsedSeconds - lastFinalHesitationReaction >= 5.0;
 		}
 
-		public void MarkLiveHesitationReaction()
+		public bool TrySubmitLiveHesitation(UnityCommandDto[] commands)
 		{
+			if (commands is not { Length: 2 } || useRandomAudienceReactions || !audienceCoordinator ||
+				State != PresentationFlowState.Running || StudyAudienceFinished ||
+				clock.ElapsedSeconds - lastLiveHesitationReaction < 5.0 ||
+				!audienceCoordinator.CanTakeLiveHesitation(commands[0]))
+			{
+				return false;
+			}
+			var response = RecordLocalReaction(commands, "sustained_hesitation_live");
+			if (!audienceCoordinator.TryPlayLocalHesitation(response.request_id, response.commands))
+			{
+				return false;
+			}
 			lastLiveHesitationReaction = clock.ElapsedSeconds;
+			return true;
 		}
 
 		public void SetAudienceSpeechTurn(bool active)
@@ -373,6 +394,12 @@ namespace Rehear.Evc.Presentation
 				pendingSlideTransition = slideIndex;
 				lastChangedSlide = slideIndex;
 				lastSlideChangeTime = clock.ElapsedSeconds;
+				if (liveHesitationSignal != null)
+				{
+					Interlocked.Exchange(ref liveHesitationSignal[0], 0);
+				}
+				liveHesitationStarted = liveHesitationSeen = activeHesitationEpisode = double.NegativeInfinity;
+				audioCapture?.ResetFragmentedSpeech();
 				if (!useRandomAudienceReactions)
 				{
 					SlideTransitioned?.Invoke();
@@ -1182,7 +1209,8 @@ namespace Rehear.Evc.Presentation
 			}
 			bool flag = (byte)num3 != 0;
 			bool expiredQuiet = flag && QuietTurnEnded;
-			bool repeatedHesitation = text == "sustained_hesitation" && clock.ElapsedSeconds - lastLiveHesitationReaction < 8.0;
+			bool repeatedHesitation = (text is "sustained_hesitation" or "sustained_quiet_check") &&
+				clock.ElapsedSeconds - lastLiveHesitationReaction < 8.0;
 			bool resumedAfterHesitation = text == "sustained_hesitation" && clock.ElapsedSeconds - lastLiveHesitationEnded < 3.0;
 			if (text == "sustained_hesitation" && !repeatedHesitation && !resumedAfterHesitation)
 			{
@@ -1242,7 +1270,7 @@ namespace Rehear.Evc.Presentation
 				{
 					Interlocked.Exchange(ref liveHesitationSignal[0], 0);
 				}
-				liveHesitationStarted = (liveHesitationSeen = (lastStreamingSpeechSignal = double.NegativeInfinity));
+				liveHesitationStarted = liveHesitationSeen = activeHesitationEpisode = double.NegativeInfinity;
 				audioCapture?.ResetFragmentedSpeech();
 			}
 			if (State != state && state != PresentationFlowState.Stopped)

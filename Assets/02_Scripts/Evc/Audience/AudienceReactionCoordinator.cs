@@ -183,6 +183,32 @@ namespace Rehear.Evc.Audience
 			return ExecuteImmediateLocalCommand(requestId, command);
 		}
 
+		internal bool CanTakeLiveHesitation(UnityCommandDto body)
+		{
+			if (!serverMode || clock == null || !clock.IsRunning || clock.IsPaused || audienceSpeechTurnActive)
+			{
+				return false;
+			}
+			double now = clock.ElapsedSeconds;
+			return speechPointUntil.GetValueOrDefault(body.agent_id) <= now &&
+				(!activeLayers.TryGetValue(body.agent_id + "|Body|core", out var active) ||
+					active.EndTime <= now || active.Priority <= body.priority);
+		}
+
+		internal bool TryPlayLocalHesitation(string requestId, IReadOnlyList<UnityCommandDto> commands)
+		{
+			var body = commands[0];
+			if (!ExecuteImmediateLocalCommand(requestId, body))
+			{
+				return false;
+			}
+			lastStudyMotionStart = clock.ElapsedSeconds;
+			lastStudyMotionActor = body.agent_id;
+			latestAgentVersion.TryGetValue(body.agent_id, out lastStudyMotionVersion);
+			ExecuteImmediateLocalCommand(requestId, commands[1]);
+			return true;
+		}
+
 		internal void HandleLocalMutualGaze(string requestId, IReadOnlyList<UnityCommandDto> commands)
 		{
 			if (!serverMode || clock == null || !clock.IsRunning || clock.IsPaused || audienceSpeechTurnActive || commands.Count == 0 || commands[0].layer != "GazeHead" || !ExecuteImmediateLocalCommand(requestId, commands[0]))

@@ -515,6 +515,8 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 
 	private double liveHesitationEpisode = double.NegativeInfinity;
 
+	private double nextHesitationAttempt;
+
 	private double liveHesitationGazeAt = double.PositiveInfinity;
 
 	private int liveHesitationGazeStep;
@@ -1455,6 +1457,11 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 		double elapsedSeconds = presentationFlow.Clock.ElapsedSeconds;
 		if (liveHesitationEpisode != episode)
 		{
+			if (elapsedSeconds < nextHesitationAttempt)
+			{
+				return;
+			}
+			nextHesitationAttempt = elapsedSeconds + 0.2;
 			for (int i = 0; i < cachedGazes.Length; i++)
 			{
 				int num = (nextHesitationSeat + i) % cachedGazes.Length;
@@ -1468,7 +1475,7 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 				if ((bool)component && component.PresentationSuppressionForCommand("AL_02.slight_head_tilt_check", sustainedQuiet: true) == null)
 				{
 					string sync_group = Guid.NewGuid().ToString("N");
-					presentationFlow.SubmitLocalReactions(new UnityCommandDto[2]
+					bool played = presentationFlow.TrySubmitLiveHesitation(new UnityCommandDto[2]
 					{
 						new UnityCommandDto
 						{
@@ -1477,7 +1484,8 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 							action_id = "body.slight_head_tilt_check",
 							selected_variation_id = "AL_02.slight_head_tilt_check",
 							duration = 1.4f,
-							intensity = 0.78f,
+							intensity = 0.86f,
+							priority = 45,
 							start_time = (float)elapsedSeconds,
 							sync_group = sync_group,
 							blend_mode = "override",
@@ -1496,8 +1504,11 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 							blend_mode = "override",
 							backchannel_vocal = BackchannelVocalCue.Silent
 						}
-					}, "sustained_hesitation_live", (Func<bool>)(() => presentationFlow.TryGetLiveHesitation(out var episode2) && episode2 == episode));
-					presentationFlow.MarkLiveHesitationReaction();
+					});
+					if (!played)
+					{
+						continue;
+					}
 					liveHesitationEpisode = episode;
 					liveHesitationListener = num;
 					liveHesitationGazeAt = elapsedSeconds + 1.8;

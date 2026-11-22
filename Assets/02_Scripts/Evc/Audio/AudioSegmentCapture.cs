@@ -16,15 +16,19 @@ namespace Rehear.Evc.Audio
 
 			private double lastVoice = double.NegativeInfinity;
 
+			private double lastPhraseEnd = double.NegativeInfinity;
+
 			private double lastBurstEnd = double.NegativeInfinity;
 
 			private double firstBurst = double.NegativeInfinity;
 
 			private int shortBursts;
 
+			internal bool HasResumedSpeaking => double.IsFinite(voiceStart) && lastVoice - voiceStart >= 0.9;
+
 			internal void Reset()
 			{
-				voiceStart = (lastVoice = (lastBurstEnd = (firstBurst = double.NegativeInfinity)));
+				voiceStart = (lastVoice = (lastPhraseEnd = (lastBurstEnd = (firstBurst = double.NegativeInfinity))));
 				shortBursts = 0;
 			}
 
@@ -37,7 +41,7 @@ namespace Rehear.Evc.Audio
 						voiceStart = now;
 					}
 					lastVoice = now;
-					if (now - voiceStart >= 1.4)
+					if (HasResumedSpeaking)
 					{
 						shortBursts = 0;
 					}
@@ -48,10 +52,14 @@ namespace Rehear.Evc.Audio
 					{
 						return;
 					}
-					double num = lastVoice - voiceStart;
-					if (num >= 0.2 && num < 1.4)
+					double duration = lastVoice - voiceStart;
+					if (duration >= 0.65)
 					{
-						if (shortBursts == 0 || voiceStart - lastBurstEnd > 4.5)
+						lastPhraseEnd = lastVoice;
+					}
+					if (duration >= 0.15 && duration < 0.9)
+					{
+						if (shortBursts == 0 || voiceStart - lastBurstEnd > 3.0)
 						{
 							shortBursts = 0;
 							firstBurst = voiceStart;
@@ -65,7 +73,16 @@ namespace Rehear.Evc.Audio
 
 			internal double EpisodeAt(double now)
 			{
-				return (shortBursts >= 2 && now - lastBurstEnd <= 4.5 && now - lastVoice >= 0.3) ? firstBurst : double.NegativeInfinity;
+				double quietSeconds = now - lastVoice;
+				if (quietSeconds < 0.3 || quietSeconds > 10.0)
+				{
+					return double.NegativeInfinity;
+				}
+				if (shortBursts >= 2 && now - firstBurst >= 2.4)
+				{
+					return firstBurst;
+				}
+				return lastPhraseEnd == lastVoice && quietSeconds >= 3.0 ? lastVoice : double.NegativeInfinity;
 			}
 		}
 
@@ -524,6 +541,8 @@ namespace Rehear.Evc.Audio
 			fragmentedSpeech.Reset();
 		}
 
+		internal bool HasResumedHesitationSpeech => fragmentedSpeech.HasResumedSpeaking;
+
 		internal double ObserveFragmentedSpeech(double now)
 		{
 			if (now < nextHesitationSample)
@@ -533,12 +552,14 @@ namespace Rehear.Evc.Audio
 			nextHesitationSample = now + 0.1;
 			if (!IsRecording)
 			{
+				fragmentedSpeech.Reset();
 				return double.NegativeInfinity;
 			}
 			int position = Microphone.GetPosition(DeviceName);
 			int num = recording.frequency / 10;
 			if (position < 0 || num <= 0 || num >= recording.samples)
 			{
+				fragmentedSpeech.Reset();
 				return double.NegativeInfinity;
 			}
 			int num2 = num * recording.channels;
@@ -547,10 +568,12 @@ namespace Rehear.Evc.Audio
 				hesitationSamples = new float[num2];
 			}
 			int offsetSamples = (position - num + recording.samples) % recording.samples;
-			if (recording.GetData(hesitationSamples, offsetSamples))
+			if (!recording.GetData(hesitationSamples, offsetSamples))
 			{
-				fragmentedSpeech.Observe(CalculateRms(hesitationSamples) >= policy.SilenceRmsThreshold, now);
+				fragmentedSpeech.Reset();
+				return double.NegativeInfinity;
 			}
+			fragmentedSpeech.Observe(CalculateRms(hesitationSamples) >= policy.SilenceRmsThreshold, now);
 			return fragmentedSpeech.EpisodeAt(now);
 		}
 
