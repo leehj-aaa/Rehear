@@ -1484,7 +1484,7 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 							action_id = "body.slight_head_tilt_check",
 							selected_variation_id = "AL_02.slight_head_tilt_check",
 							duration = 1.4f,
-							intensity = 0.86f,
+							intensity = 0.94f,
 							priority = 45,
 							start_time = (float)elapsedSeconds,
 							sync_group = sync_group,

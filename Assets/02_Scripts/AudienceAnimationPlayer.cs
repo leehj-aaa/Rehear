@@ -5330,7 +5330,12 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 			return false;
 		}
 		variationId = canonicalId;
-		if (PresentationSuppression(variationId, sustainedQuiet, logicalContradiction, clarificationAnswer, groundedCriticalAppraisal) != null)
+		bool deliveryDisengagement = vocalCue == BackchannelVocalCue.BoredSigh &&
+			variationId == "EM_07.disengaged_negative" && study?.Condition == "A";
+		string suppression = PresentationSuppression(variationId, sustainedQuiet, logicalContradiction,
+			clarificationAnswer, groundedCriticalAppraisal);
+		if (suppression != null && !(deliveryDisengagement &&
+			suppression is "negative_evaluation_not_sustained" or "core_pose_minimum_hold" or "core_pose_minimum_dwell"))
 		{
 			return false;
 		}
@@ -6111,7 +6116,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 				float num4 = (voice.shortNodDuration = clip.length * (flag6 ? 0.205f : 0.36f));
 				voice.authoredNod = true;
 				animationClipPlayable.SetTime(num3);
-				animationClipPlayable.SetSpeed((num4 - num3) / 1.45f);
+				animationClipPlayable.SetSpeed((num4 - num3) / (intensity >= 0.9f ? 1.2f : 1.45f));
 			}
 			if (quietCheck)
 			{
@@ -6171,7 +6176,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 				});
 			}
 			float? num8 = (AudienceAnimationCatalog.IsYawn(variationId) ? new float?((variationId == "ACT_12.yawn_01") ? 0.64f : 0.52f) : ((float?)null));
-			BeginTransition(voice, num6, transitionTime ?? num8 ?? (quietCheck ? new float?(0.5f) : (flag ? new float?(0.4f) : (shortNod ? new float?(0.6f) : (flag2 ? new float?(0.4f) : ((float?)null))))));
+			BeginTransition(voice, num6, transitionTime ?? num8 ?? (quietCheck ? new float?(intensity >= 0.9f ? 0.35f : 0.5f) : (flag ? new float?(intensity >= 0.9f ? 0.28f : 0.4f) : (shortNod ? new float?(0.6f) : (flag2 ? new float?(0.4f) : ((float?)null))))));
 		}
 		if (printAnimationLog)
 		{

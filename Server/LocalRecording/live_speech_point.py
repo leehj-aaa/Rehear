@@ -115,6 +115,10 @@ def add_understanding_check(scheduler, listener, evidence, now, result):
     choice = BehaviorChoice(behavior_id=variation.split('.')[0], variation_id=variation, probability=1.0)
     commands = build_unity_commands(agent=agent, core=choice, action=None, catalog=scheduler.catalog,
                                     context=context, accepted_time_s=now)
+    if variation == RECHECK_EXPLANATION:
+        for command in commands:
+            if command.layer == 'Body':
+                command.intensity = max(command.intensity, .94)
     if slide:
         for command in commands:
             if command.layer == 'GazeHead':
@@ -299,6 +303,10 @@ def add_speech_point(scheduler, listener, evidence, now, result):
                 direction = None if low_interest_follow else 'positive'
                 key_nod = important_understanding and variation == COMPREHENSION_NOD
                 first_key_nod = key_nod and nods == 0
+                if first_key_nod:
+                    for command in commands:
+                        if command.layer == 'Body':
+                            command.intensity = max(command.intensity, .94)
                 if variation == SLIDE_SPEAKER_TRACKING:
                     scheduler.speech_slide_reference = None
                 elif variation == COMPREHENSION_NOD and slide_understood:
