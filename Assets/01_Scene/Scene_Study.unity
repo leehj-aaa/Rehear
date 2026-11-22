@@ -58,12 +58,11 @@ MonoBehaviour:
   subtopic2: local_deck_2
   taskDurationSeconds: 180
   frameworkVersion: pilot
-  mappingRuleVersion: pilot-playback-v4
-  animationSetVersion: pilot-face-v1
+  mappingRuleVersion: pilot-playback-v5
+  animationSetVersion: pilot-authored-ct-v2
   studyLocation: lab
   headsetModel: Meta Quest 3
-  controlTraces: []
-  requireMatchedControl: 1
+  fixedControlTrace: {fileID: 4900000, guid: 8c3d950d7edf4ff59d5f3dd377e0c444, type: 3}
   evcEnvironment: {fileID: 11400000, guid: 9961a19862184f54bb5349bb8dcd7364, type: 2}
   clickSound: {fileID: 8300000, guid: eb1bc1bc2fb8f5141b5570ac6d42b934, type: 3}
 --- !u!1 &2000
