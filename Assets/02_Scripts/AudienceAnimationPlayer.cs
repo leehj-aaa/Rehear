@@ -2921,8 +2921,10 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 			num2 = ((variation == "RX_06.small_head_shake") ? 0.55f : 0.25f);
 			break;
 		case BackchannelVocalCue.QuietCheck:
-		case BackchannelVocalCue.BoredSigh:
 			num2 = target.quietDiscomfortCue;
+			break;
+		case BackchannelVocalCue.BoredSigh:
+			num2 = Mathf.Max(0.35f, target.quietDiscomfortCue);
 			break;
 		case BackchannelVocalCue.Approval:
 			num2 = 0.25f;

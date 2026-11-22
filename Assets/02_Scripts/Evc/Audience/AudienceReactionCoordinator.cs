@@ -592,6 +592,10 @@ namespace Rehear.Evc.Audience
 			{
 				return BackchannelVocalCue.QuietCheck;
 			}
+			if (trigger == "sustained_slow_speech" && command.layer == "Body" && selected_variation_id == "EM_07.disengaged_negative")
+			{
+				return BackchannelVocalCue.BoredSigh;
+			}
 			if (flag && evcStateDto.C <= -0.1f && (selected_variation_id == "CT_05.confused_glance" || selected_variation_id == "CT_05.head_tilt_recheck"))
 			{
 				return BackchannelVocalCue.Confusion;

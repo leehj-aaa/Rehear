@@ -20,7 +20,7 @@ import types
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
-LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v116'
+LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v117'
 APPROVAL_MOTIONS = ('RX_11.approving_nod', 'RX_12.slide_to_speaker_nod', 'EM_01.soft_approval_nod', 'AL_01.agreement_nod')
 RECORDING_APPROVAL_MOTIONS = {'ACT_09': 'RX_13.note_nod', 'ACT_01': 'RX_14.typing_nod'}
 AUTHORED_APPROVAL_SECONDS = {'RX_11.approving_nod': 4.6, 'RX_12.slide_to_speaker_nod': 5.4,
@@ -688,9 +688,7 @@ def create_app(backend, *, live_evaluator=None):
                 decision, commands, trace = add_note_taking(self, listener, evidence, now, result,
                                                             UnityCommand, BehaviorChoice, cue=recording_cue)
             tentative_gap = validation_gap and not concrete_issue and stance != 'critical'
-            skeptical = (tentative_gap or (scored_doubt and not concrete_issue and stance != 'critical') or
-                         (concrete_issue and self.last_critical_look != self.SKEPTICAL_LOOK) or
-                         (weak_reasoning and self.last_critical_look == self.CRITICAL_LOOK))
+            skeptical = tentative_gap or (weak_reasoning and self.last_critical_look != self.SKEPTICAL_LOOK)
             variation = self.SKEPTICAL_LOOK if skeptical else self.CRITICAL_LOOK
             choice = BehaviorChoice(behavior_id='EM_05', variation_id=variation, probability=1.0)
             if commands:
@@ -711,7 +709,8 @@ def create_app(backend, *, live_evaluator=None):
                     commands[0] = look
                 if deliberate_review:
                     commands[0] = look.model_copy(update={'start_time': now + .26})
-                    commands.append(self._verdict_expression(look, 'face.questioning_brow', 2.35))
+                    expression = 'face.mild_doubt' if scored_doubt and not concrete_issue and not skeptical else 'face.questioning_brow'
+                    commands.append(self._verdict_expression(look, expression, 2.35))
                 commands.append(look.model_copy(update={
                     'layer': 'GazeHead', 'action_id': APPRAISAL_EYE_CONTACT,
                     'duration': min(3.2 if deliberate_review else 1.6, look.duration),

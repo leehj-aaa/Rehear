@@ -370,11 +370,14 @@ class SpeechPace:
         if disengaging and (self.delivery_wps > self.SLOW_MAX or scheduler._closed_posture_full(listener) or
                              listener.agent.agent_id == self.delivery_first_listener):
             return result
+        slow_disengaging = slow and listener.agent.state.E <= -.16
         head_check = not disengaging and (low_voice or shift == 'drop' or hesitating or delivery == 1 or fast)
         encouraging = (hesitating and not low_voice and listener.agent.profile.critical_bias <= .34 and
                        listener.agent.state.E >= .12 and listener.agent.state.C >= -.20)
         if disengaging:
             behavior, variation, action, duration = 'EM_07', scheduler.CLOSED_POSTURE, 'body.closed_posture_negative', 3.5
+        elif slow_disengaging:
+            behavior, variation, action, duration = 'EM_07', 'EM_07.disengaged_negative', 'body.disengaged_negative', 3.5
         elif encouraging:
             behavior, variation, action, duration = 'RX_10', 'RX_10.encouraging_wait', 'body.encouraging_wait', 6.6
         elif (hesitating and not low_voice) or fast:
@@ -404,7 +407,7 @@ class SpeechPace:
                 'layer': 'GazeHead', 'action_id': ('gaze_head.attentive_slide_check' if evidence.slide_text.strip()
                                                    else 'gaze_head.presenter_eye_contact'), 'duration': 2.2,
             }))
-        elif slow:
+        elif slow and not slow_disengaging:
             commands.append(command.model_copy(update={'layer': 'GazeHead',
                 'action_id': 'gaze_head.presenter_brief_aversion', 'duration': 1.9}))
         choice = choice_type(behavior_id=behavior, variation_id=variation, probability=1.0)
@@ -413,7 +416,7 @@ class SpeechPace:
         elif encouraging:
             decision.core_behavior = choice
             listener.action, listener.action_until = behavior, now + command.duration
-        elif head_check or disengaging:
+        elif head_check or disengaging or slow_disengaging:
             decision.core_behavior = choice
         else:
             decision.action_overlay = choice
@@ -466,7 +469,7 @@ class SpeechPace:
         else:
             study_decision.input_feature_code = 'speech_pace'
             study_decision.intended_trigger = 'sustained_fast_speech' if fast else 'sustained_slow_speech'
-            study_decision.selected_valence = 'neutral'
+            study_decision.selected_valence = 'mild_negative' if slow_disengaging else 'neutral'
             rate = self.fast_rate if fast else self.slow_rate
             study_decision.trigger_threshold.update(speech_pace_wps=round(rate, 2),
                 speech_pace_slow_max=self.SLOW_MAX, speech_pace_fast_min=self.FAST_MIN,

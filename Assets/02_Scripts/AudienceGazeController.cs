@@ -292,7 +292,7 @@ public class AudienceGazeController : MonoBehaviour, IAudienceStateReceiver, IAu
 
 	internal bool CanTakeContextGaze => CanTrackContextTarget && !disengaged && targetEngagement > -0.2f;
 
-	internal bool CanMeetPresenterGaze => ((bool)presenterEyeTarget || (bool)presenterTarget) && CanTrackContextTarget && targetEngagement > -0.32f && !liveReplyWaiting && (!animationPlayer || (!animationPlayer.IsYawning && !animationPlayer.HasAuthoredReviewGaze));
+	internal bool CanMeetPresenterGaze => ((bool)presenterEyeTarget || (bool)presenterTarget) && CanTrackContextTarget && targetEngagement > -0.32f && !liveReplyWaiting && (!animationPlayer || (!animationPlayer.IsYawning && !animationPlayer.HoldsDisengagedPose && !animationPlayer.HasAuthoredReviewGaze));
 
 	private bool CanTakeAppraisalGaze => CanTrackContextTarget && !liveReplyWaiting && targetEngagement > -0.34f && (!animationPlayer || (!animationPlayer.IsYawning && !animationPlayer.HasAuthoredReviewGaze));
 
@@ -677,7 +677,7 @@ public class AudienceGazeController : MonoBehaviour, IAudienceStateReceiver, IAu
 		bool flag8 = liveReplyWaiting && (bool)presenterTarget && !flag5 && !flag6 && (!audienceAnimationPlayer || (!audienceAnimationPlayer.IsCheckingSlide && !audienceAnimationPlayer.IsYawning && audienceAnimationPlayer.ConversationWeight <= 0.1f));
 		float num = (((bool)audienceAnimationPlayer && (bool)slideTarget && !flag7 && !flag6) ? audienceAnimationPlayer.RecordingSlideWeight : 0f);
 		bool flag9 = num > 0f;
-		bool flag10 = (bool)audienceAnimationPlayer && (audienceAnimationPlayer.ConversationWeight > 0.1f || audienceAnimationPlayer.IsYawning || audienceAnimationPlayer.IsPlayingOffTask || audienceAnimationPlayer.HasAuthoredReviewGaze);
+		bool flag10 = (bool)audienceAnimationPlayer && (audienceAnimationPlayer.ConversationWeight > 0.1f || audienceAnimationPlayer.IsYawning || audienceAnimationPlayer.IsPlayingOffTask || audienceAnimationPlayer.HoldsDisengagedPose || audienceAnimationPlayer.HasAuthoredReviewGaze);
 		Transform transform4;
 		if (flag7 || flag6 || flag10)
 		{

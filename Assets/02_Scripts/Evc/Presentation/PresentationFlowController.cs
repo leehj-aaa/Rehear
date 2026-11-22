@@ -292,7 +292,7 @@ namespace Rehear.Evc.Presentation
 			{
 				episode = num2;
 			}
-			return double.IsFinite(episode) && elapsedSeconds - episode >= 5.5 && elapsedSeconds - lastFinalHesitationReaction >= 8.0;
+			return double.IsFinite(episode) && elapsedSeconds - episode >= 4.5 && elapsedSeconds - lastFinalHesitationReaction >= 8.0;
 		}
 
 		public void MarkLiveHesitationReaction()
@@ -1288,7 +1288,7 @@ namespace Rehear.Evc.Presentation
 				return false;
 			}
 			int result;
-			return int.TryParse(s, NumberStyles.None, null, out result) && (result == 6 || result == 7 || result == 8 || result == 11 || result == 18 || (result >= 57 && result <= 100));
+			return int.TryParse(s, NumberStyles.None, null, out result) && (result == 6 || result == 7 || result == 8 || result == 11 || result == 18 || result >= 57);
 		}
 
 		private async void OnApplicationPause(bool paused)
