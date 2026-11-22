@@ -180,6 +180,12 @@ def create_app(backend, *, live_evaluator=None):
                     listener.agent.agent_id != self.quiet_check_listener and
                     listener.action_until <= now and now - self.last_transient >= self.TRANSIENT_ROOM_GAP):
                 reaction = (2, 'EM_07', self.CLOSED_POSTURE)
+            if (reaction is None and self.speech_pace is not None and evidence.is_quiet and
+                    self.latest_evidence_is_quiet and self.quiet_stage >= 2 and listener.quiet_seconds >= 21.0 and
+                    listener.agent.state.E <= -.18 and listener.agent.agent_id != self.quiet_check_listener and
+                    listener.action_until <= now and now - self.last_transient >= self.TRANSIENT_ROOM_GAP):
+                # After the first response to the pause, only sustained disengagement can add a closed posture.
+                reaction = (2, 'EM_07', self.CLOSED_POSTURE)
             if reaction and reaction[2] == self.CLOSED_POSTURE and self._quiet_closed_posture_unavailable(listener):
                 return None
             return reaction
@@ -203,6 +209,7 @@ def create_app(backend, *, live_evaluator=None):
             self.last_critical_look = None
             self.last_scored_approval = (0, float('-inf'))
             self.pending_critical_appraisals = {}
+            self.last_appraisal_followup_step = -1
             self.speech_since_quiet = 0.0
             self.yawn_speech_seconds = 0.0
             self.yawned_during_quiet = False
@@ -756,7 +763,7 @@ def create_app(backend, *, live_evaluator=None):
             max_age = self.RESERVED_FOLLOWUP_MAX_AGE if from_review else self.CRITICAL_FOLLOWUP_MAX_AGE
             return (bool(anchor) and anchor in (getattr(evidence.metrics, 'support_followup_anchor', ''),
                                                 getattr(evidence.metrics, 'challenge_followup_anchor', '')) and
-                    step < evidence.step and self.APPRAISAL_MIN_VISIBLE_TIME <= now - at <= max_age and
+                    step < evidence.step != self.last_appraisal_followup_step and self.APPRAISAL_MIN_VISIBLE_TIME <= now - at <= max_age and
                     (listener.action_until <= now or listener.action == RESERVED_EVALUATION) and
                     now >= listener.last_recovery + self.RECOVERY_DURATION and
                     listener.agent.state.E >= -.10 and listener.agent.state.C >= -.15)
@@ -790,7 +797,7 @@ def create_app(backend, *, live_evaluator=None):
                 intensity=1, blend_mode='override')
             face = 'face.questioning_brow' if doubt else 'face.impressed' if recognized else 'face.review_release'
             expression = self._verdict_expression(release.model_copy(update={'start_time': now}), face, 1.55)
-            if from_review and (recognized or doubt):
+            if from_review and (recognized or doubt and context.utterance_position == 'during_speech'):
                 variation = 'FX_11.corner_doubt' if doubt else 'FX_06.faint_smile'
                 expression = expression.model_copy(update={'selected_variation_id': variation,
                     'selected_behavior_id': variation.split('.')[0], 'action_id': 'face.' + variation.split('.')[1],
@@ -803,6 +810,7 @@ def create_app(backend, *, live_evaluator=None):
                         'duration': 2.15, 'intensity': .85}))
                 listener.action, listener.action_until = choice.behavior_id, release.start_time + release.duration
             self.pending_critical_appraisals.pop(agent.agent_id)
+            self.last_appraisal_followup_step = evidence.step
             direction = 'negative' if doubt else 'positive' if recognized else None
             axis = 'V' if direction else 'C'
             if not face_only:

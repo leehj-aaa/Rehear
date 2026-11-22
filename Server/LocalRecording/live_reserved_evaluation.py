@@ -185,13 +185,13 @@ def _review_current_slide(expression, evidence, trace):
     ]
 
 
-def _remember_open_appraisal(scheduler, evidence, agent, now):
+def _remember_open_appraisal(scheduler, evidence, agent, now, *, from_review=True):
     pending = getattr(scheduler, 'pending_critical_appraisals', None)
     anchor = getattr(evidence.metrics, 'critical_speech_anchor', '')
     if pending is not None and anchor and not getattr(evidence.metrics, 'supported_point', False):
         previous = pending.get(agent.agent_id)
         if previous is None or previous[2] != anchor:
-            pending[agent.agent_id] = (evidence.step, now, anchor, True)
+            pending[agent.agent_id] = (evidence.step, now, anchor, from_review)
 
 
 def add_reserved_evaluation(scheduler, listener, evidence, now, result):
@@ -421,6 +421,8 @@ def add_reserved_evaluation(scheduler, listener, evidence, now, result):
         trace.mapping_rule_id = [variation, *(item.action_id for item in commands[1:])]
     if behavior == BEHAVIOR and not head_shake:
         _remember_open_appraisal(scheduler, evidence, agent, now)
+    elif crosscheck and not joining:
+        _remember_open_appraisal(scheduler, evidence, agent, now, from_review=False)
     # Numbers only (the log schema): levels as their bounds, the posture direction as -1 / 0 / +1.
     trace.trigger_threshold.update(
         reserved_engagement_min=LEVEL_LOW_MAX, reserved_valence_low=LEVEL_LOW_MAX, reserved_valence_high=LEVEL_HIGH_MIN,
