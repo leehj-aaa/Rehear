@@ -1,4 +1,4 @@
-"""Does the new content-valence rule (study_appraisal.py, policy v120) move a listener's V far enough?
+"""Does the new content-valence rule (study_appraisal.py, policy v120, rerun on v121) move a listener's V far enough?
 Runs the real patched functions on a 3-minute talk with a few verdict moments and neutral speech in between.
 Run from Server/LocalRecording with the server's Python."""
 import os, sys, io
@@ -51,10 +51,10 @@ def run(label, critical_bias, script, seconds=2.5):
     print(f'{label:34} critical_bias {critical_bias:.2f} | V peak {peak:+.2f}, lowest {low:+.2f}, end {agent.state.V:+.2f} | ' + '  '.join(out))
 
 
-def talk(events):
-    script = []; t = 0
+def talk(events, step=3.0):
+    script = []; t = 0.0
     while t < 180:
-        script.append((t, events.get(t, 'neutral'))); t += 3
+        script.append((int(t), events.get(t, 'neutral'))); t += step
     return script
 
 
@@ -67,3 +67,15 @@ for cb in (.20, .34, .55):
     run('weak talk: doubt every 15 s', cb, talk({t: 'doubt' for t in range(15, 180, 15)}))
 run('three approvals in a row', .34, talk({60: 'approval', 63: 'approval', 66: 'approval'}))
 run('contradiction once', .34, talk({60: 'contradiction'}))
+
+# 2026-11-22, v121: the sessions' real segments carry about 1.2 s of speech each (P033/P034 median), one every 1.5 s.
+print()
+print("--- with the real segment length of the sessions (1.2 s of speech per segment, one every 1.5 s)")
+for cb in (.20, .34, .55):
+    run('typical: 3 approvals, 2 doubts', cb, talk({30: 'approval', 66: 'doubt', 96: 'approval', 129: 'doubt', 159: 'approval'}, 1.5), 1.2)
+for cb in (.20, .34, .55):
+    run('supported point every 30 s', cb, talk({t: 'supported' for t in range(30, 180, 30)}, 1.5), 1.2)
+for cb in (.20, .34, .55):
+    run('weak talk: doubt every 15 s', cb, talk({t: 'doubt' for t in range(15, 180, 15)}, 1.5), 1.2)
+run('one doubt', .34, talk({60: 'doubt'}, 1.5), 1.2)
+run('contradiction once', .34, talk({60: 'contradiction'}, 1.5), 1.2)
