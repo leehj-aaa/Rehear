@@ -9,6 +9,18 @@ public sealed partial class RehearAudienceMotionPreview
 {
     static void CheckDeskPropVariants()
     {
+        const string notebookMaterialFolder = "Assets/G-Star/UltimateNotes/Materials";
+        var notebookMaterials = AssetDatabase.FindAssets("t:Material", new[] { notebookMaterialFolder })
+            .Select(guid => AssetDatabase.LoadAssetAtPath<Material>(AssetDatabase.GUIDToAssetPath(guid))).ToArray();
+        if (notebookMaterials.Length != AudienceDeskPropsConfig.NotebookModelCount)
+            throw new InvalidOperationException("The notebook material bank is incomplete.");
+        foreach (var material in notebookMaterials)
+        {
+            if (!material || !material.shader || !material.shader.isSupported || ShaderUtil.ShaderHasError(material.shader) ||
+                !material.GetTexture("Material_Texture2D_0") || !material.GetTexture("Material_Texture2D_1"))
+                throw new InvalidOperationException("Notebook shader or texture failed to load: " + material?.name);
+        }
+
         PrepareWritingInstruments();
         var scene = UnityEditor.SceneManagement.EditorSceneManager.NewPreviewScene();
         var report = new System.Collections.Generic.List<string>();
@@ -86,6 +98,7 @@ public sealed partial class RehearAudienceMotionPreview
                     throw new InvalidOperationException("Desk audio did not use an independent 3D origin.");
             }
             report.Insert(0, "PASS separate notebook and instrument models; matching hand/desk props; 4 laptops and 3 handwriting seats.");
+            report.Add($"PASS {notebookMaterials.Length} notebook shaders are supported, compile without errors, and retain both textures.");
             report.Add($"PASS {sourcePositions.Count} independent desk sound origins at the laptop or pen tip.");
         }
         finally { UnityEditor.SceneManagement.EditorSceneManager.ClosePreviewScene(scene); }
