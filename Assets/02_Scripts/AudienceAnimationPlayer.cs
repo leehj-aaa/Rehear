@@ -772,6 +772,8 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 
 	private AnimationClip pendingPhotoClip;
 
+	private float pendingPhotoTurnSeconds;
+
 	private string pendingPhotoVariation;
 
 	private float pendingPhotoDuration;
@@ -4778,13 +4780,18 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		{
 			target.playable.SetSpeed(1.0);
 		}
-		if ((Application.isPlaying && (!TryGetPhotoAim(out var aim) || Vector3.Angle(-photoPhone.transform.forward, aim - photoPhone.transform.position) > 12f)) || !photoShutter)
+		if (Application.isPlaying && (!TryGetPhotoAim(out var aim) ||
+			Vector3.Angle(-photoPhone.transform.forward, aim - photoPhone.transform.position) > PhotoShutterAimTolerance))
 		{
 			return;
 		}
 		target.shutterPlayed = true;
 		SlidePhotoCount++;
-		float num = photoShutterVolume * 0.14f;
+		if (!photoShutter)
+		{
+			return;
+		}
+		float num = photoShutterVolume * PhotoShutterGain;
 		if (!Application.isPlaying)
 		{
 			PreviewPhotoShutter?.Invoke(this, photoShutter, num);
@@ -5386,6 +5393,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 				if (!pendingPhotoClip)
 				{
 					BeginTransition(core, (core != null) ? coreWeight : 0f);
+					pendingPhotoTurnSeconds = 0f;
 				}
 				pendingPhotoClip = clip;
 				pendingPhotoVariation = variationId;
@@ -6731,11 +6739,15 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 			PlayClip(pendingTypingVariation, clip, pendingTypingDuration, pendingTypingIntensity, pendingTypingRequestId);
 		}
 		float num5 = Mathf.Abs(Mathf.DeltaAngle(photoTorsoYaw, photoTorsoYawTarget));
-		if ((bool)pendingPhotoClip && Mathf.Max(num4, num5) < 3f)
+		if (pendingPhotoClip)
 		{
-			AnimationClip clip2 = pendingPhotoClip;
-			pendingPhotoClip = null;
-			PlayClip(pendingPhotoVariation, clip2, pendingPhotoDuration, pendingPhotoIntensity, pendingPhotoRequestId);
+			pendingPhotoTurnSeconds += deltaTime;
+			if (Mathf.Max(num4, num5) < 3f || pendingPhotoTurnSeconds >= 0.9f)
+			{
+				AnimationClip clip2 = pendingPhotoClip;
+				pendingPhotoClip = null;
+				PlayClip(pendingPhotoVariation, clip2, pendingPhotoDuration, pendingPhotoIntensity, pendingPhotoRequestId);
+			}
 		}
 		if (!flag && !flag2 && num4 < 0.1f && num5 < 0.1f)
 		{

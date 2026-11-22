@@ -1292,6 +1292,14 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 		{
 			photographedSlides.Add(requestedPhotoSlide);
 			nextRoomPhoto = presentationFlow.Clock.ElapsedSeconds + 22.0;
+			presentationFlow.Study?.Record(new StudyEvent
+			{
+				event_type = "slide_photo_captured",
+				time_sec = presentationFlow.Clock.ElapsedSeconds,
+				slide_index = requestedPhotoSlide,
+				agent_id = requestedPhotoPlayer.GetComponent<AudienceAgent>()?.AgentId,
+				action_code = "ACT_02.photoslide"
+			});
 			requestedPhotoPlayer = null;
 		}
 	}
@@ -1334,14 +1342,19 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 		{
 			int num3 = (num2 + i) % members.Length;
 			AudienceAgent audienceAgent = members[num3];
-			if ((bool)audienceAgent && !(currentReply?.Agent == audienceAgent) && (bool)cachedGazes[num3] && (bool)cachedGazes[num3].SlideTarget && audienceAgent.TryGetComponent<AudienceAnimationPlayer>(out var player) && player.CanPhotographSlide)
+			if ((bool)audienceAgent && currentReply?.Agent != audienceAgent && cachedGazes[num3] &&
+				audienceAgent.TryGetComponent<AudienceAnimationPlayer>(out var player) && player.CanPhotographSlide)
 			{
-				cachedGazes[num3].SetPhotoSlideSurface(slideSurface);
+				var gaze = cachedGazes[num3];
+				gaze.SetPhotoSlideSurface(wallSlideImage.rectTransform);
+				if (!gaze.TryGetPhotoSlidePoint(out _))
+				{
+					continue;
+				}
 				requestedPhotoPlayer = player;
 				requestedPhotoSlide = slide;
 				requestedPhotoCount = player.SlidePhotoCount;
 				nextSlidePhotoAttempt = elapsedSeconds + 0.5;
-				double expires = Math.Min(val, nextSlidePhotoAttempt);
 				presentationFlow.SubmitLocalReaction(new UnityCommandDto
 				{
 					agent_id = audienceAgent.AgentId,
@@ -1353,7 +1366,10 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 					duration = 4f,
 					intensity = 1f,
 					blend_mode = "override"
-				}, imageLed ? "image_led_slide_photo" : "important_visual_slide_photo", (Func<bool>)(() => (bool)player && player.CanPhotographSlide && presentationFlow.CurrentSlideIndex == slide && (imageLed || slidePhotoUntil >= expires) && presentationFlow.Clock.ElapsedSeconds < expires));
+				}, imageLed ? "image_led_slide_photo" : "important_visual_slide_photo", () =>
+					player && player.CanPhotographSlide && presentationFlow.CanStartSlidePhoto &&
+					presentationFlow.CurrentSlideIndex == slide && wallSlideImage && wallSlideImage.isActiveAndEnabled &&
+					wallSlideImage.texture && presentationFlow.Clock.ElapsedSeconds < val);
 				nextPhotoListener = (num3 + 1) % members.Length;
 				break;
 			}

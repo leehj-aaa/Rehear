@@ -396,7 +396,9 @@ namespace Rehear.Evc.Presentation
 				}
 				else
 				{
-					audienceCoordinator.HandleLocalCommands(audienceReactionResponse.request_id, audienceReactionResponse.commands, isCurrent, trigger == "deliberate_humor" || trigger == "sustained_hesitation_live");
+					bool immediate = trigger is "deliberate_humor" or "sustained_hesitation_live" or
+						"image_led_slide_photo" or "important_visual_slide_photo";
+					audienceCoordinator.HandleLocalCommands(audienceReactionResponse.request_id, audienceReactionResponse.commands, isCurrent, immediate);
 				}
 			}
 		}

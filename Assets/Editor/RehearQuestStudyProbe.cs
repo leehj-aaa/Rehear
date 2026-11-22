@@ -4,7 +4,10 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
 using Rehear.Evc.Audio;
+using Rehear.Evc.Config;
 using Rehear.Evc.Contracts;
 using Rehear.Evc.Presentation;
 using UnityEditor;
@@ -20,6 +23,7 @@ internal static class RehearQuestStudyProbe
     private const string Request = Root + "run-audio.request";
     private const string Report = Root + "unity.txt";
     private const string Active = "Rehear.QuestStudyProbe";
+    private const string PhotoModeKey = "Rehear.QuestStudyProbe.Photo";
     private const string Launcher = "Assets/01_Scene/Scene_Study.unity";
     private const BindingFlags InstancePrivate = BindingFlags.Instance | BindingFlags.NonPublic;
     private const BindingFlags StaticPrivate = BindingFlags.Static | BindingFlags.NonPublic;
@@ -33,6 +37,7 @@ internal static class RehearQuestStudyProbe
     private static PresentationFlowController flow;
     private static AsyncOperation preload;
     private static StudyRecorder study;
+    private static Task serverReady;
     private static double phaseSince;
     private static double activationRequested;
     private static double firstButton;
@@ -49,6 +54,8 @@ internal static class RehearQuestStudyProbe
     private static float maxRoot;
     private static int outliers;
     private static int poses;
+    private static double? photoCapturedAt;
+    private static bool PhotoMode => SessionState.GetBool(PhotoModeKey, false);
 
     static RehearQuestStudyProbe() => EditorApplication.update += Tick;
 
@@ -59,8 +66,10 @@ internal static class RehearQuestStudyProbe
         {
             if (File.Exists(Request) && (!SessionState.GetBool(Active, false) || !EditorApplication.isPlayingOrWillChangePlaymode))
             {
+                bool photoMode = File.ReadAllText(Request).Trim() == "photo";
                 File.Delete(Request);
-                File.WriteAllText(Report, "");
+                SessionState.SetBool(PhotoModeKey, photoMode);
+                File.WriteAllText(photoMode ? Root + "photo-unity.txt" : Report, "");
                 var live = AudienceExperiment.Study;
                 if (live != null && !AudienceExperiment.Aborted && !AudienceExperiment.IsComplete)
                     throw new InvalidOperationException("There is an active study. Nothing was interrupted.");
@@ -70,6 +79,8 @@ internal static class RehearQuestStudyProbe
                     throw new InvalidOperationException("Open the study launcher before starting the test.");
                 SessionState.SetBool(Active, true);
                 MoveTo(0);
+                photoCapturedAt = null;
+                serverReady = null;
                 lastFrame = -1;
                 approvalSent = confusionSent = risingSent = motionStressSent = preloadReported = false;
                 maxPlanar = maxVertical = maxRoot = 0;
@@ -77,7 +88,8 @@ internal static class RehearQuestStudyProbe
                 FrameTimes.Clear();
                 GpuTimes.Clear();
                 CompositorTimes.Clear();
-                Log("START test ID 000; no participant recordings; requires tracked Link.");
+                Log(photoMode ? "START photo test ID 000; no microphone capture." :
+                    "START test ID 000; no participant recordings; requires tracked Link.");
                 if (!EditorApplication.isPlayingOrWillChangePlaymode)
                 {
                     if (SceneManager.GetActiveScene().path != Launcher) EditorSceneManager.OpenScene(Launcher);
@@ -135,9 +147,18 @@ internal static class RehearQuestStudyProbe
 
     private static void StartStudy()
     {
-        var slides = Resources.LoadAll<Texture2D>("Study/Rehearsal").OrderBy(slide => slide.name).ToArray();
+        if (PhotoMode && EvcEnvironmentConfig.UseLocalRecordingServer &&
+            EvcEnvironmentConfig.EnsureLocalRecordingReadyAsync != null)
+        {
+            serverReady ??= EvcEnvironmentConfig.EnsureLocalRecordingReadyAsync(CancellationToken.None);
+            if (!serverReady.IsCompleted) return;
+            serverReady.GetAwaiter().GetResult();
+        }
+        var slides = PhotoMode ? LoadPhotoDeck() :
+            Resources.LoadAll<Texture2D>("Study/Rehearsal").OrderBy(slide => slide.name).ToArray();
         if (slides.Length == 0) throw new InvalidOperationException("The bundled test slides are missing.");
-        var path = Path.Combine(Application.streamingAssetsPath, "Study", "ReHear-Test-Slides.pdf");
+        var path = PhotoMode ? Root + "photo-deck/deck.pdf" :
+            Path.Combine(Application.streamingAssetsPath, "Study", "ReHear-Test-Slides.pdf");
         var pdf = new BinaryFileDto { bytes = File.ReadAllBytes(path), file_name = Path.GetFileName(path), mime_type = "application/pdf" };
         var scene = AudienceExperiment.BeginStudy("000", new StudyEvent
         {
@@ -146,11 +167,23 @@ internal static class RehearQuestStudyProbe
             framework_version = "quest-link-diagnostic",
             mapping_rule_version = "pilot-playback-v7",
             animation_set_version = "pilot-authored-ct-v3"
-        }, null, slides, slides, "추천 알고리즘 연습", "추천 알고리즘 연습", pdf, pdf, skipTutorial: false);
+        }, null, slides, slides, "추천 알고리즘 연습", "추천 알고리즘 연습", pdf, pdf, skipTutorial: PhotoMode);
         study = AudienceExperiment.Study;
         Log($"STUDY_LOG {study.Folder}");
-        MoveTo(1);
+        if (PhotoMode) activationRequested = Now;
+        MoveTo(PhotoMode ? 3 : 1);
         AudienceExperiment.LoadStudySceneAsync(scene);
+    }
+
+    private static Texture2D[] LoadPhotoDeck()
+    {
+        return Directory.GetFiles(Root + "photo-deck", "page-*.png").OrderBy(path => path).Select(path =>
+        {
+            var texture = new Texture2D(2, 2);
+            if (!texture.LoadImage(File.ReadAllBytes(path)))
+                throw new InvalidDataException($"Could not load slide image {path}.");
+            return texture;
+        }).ToArray();
     }
 
     private static void StartTutorialPractice()
@@ -191,7 +224,7 @@ internal static class RehearQuestStudyProbe
     {
         controller = UnityEngine.Object.FindFirstObjectByType<PresentationController>();
         flow = UnityEngine.Object.FindFirstObjectByType<PresentationFlowController>();
-        if (!controller || !flow || controller.IsConfirmingSession || !TryGetTrackedDisplay(out _)) return;
+        if (!controller || !flow || controller.IsConfirmingSession || (!PhotoMode && !TryGetTrackedDisplay(out _))) return;
         var room = UnityEngine.Object.FindFirstObjectByType<AudienceSeating>();
         if (!room || room.members.Count(member => member && member.gameObject.activeInHierarchy) != 10)
             throw new InvalidOperationException("The presentation does not have ten active listeners.");
@@ -221,6 +254,19 @@ internal static class RehearQuestStudyProbe
             firstButton = 0;
             UnityEngine.Object.FindFirstObjectByType<AudioSegmentCapture>()?.StopCapture();
             typeof(StudyRecorder).GetField("HasPresenterResumed", InstancePrivate).SetValue(study, new Func<int, bool>(_ => false));
+            if (PhotoMode)
+            {
+                var manager = UnityEngine.Object.FindFirstObjectByType<PresentationManager>();
+                for (int i = 0; i < 3; i++)
+                    if (!manager.TryNextSlide()) throw new InvalidOperationException("Could not advance to the workflow slide.");
+                Log($"PHOTO workflow index={flow.CurrentSlideIndex}, image_led={flow.CanStartImageLedPhoto}");
+                if (!flow.CanStartImageLedPhoto) throw new InvalidOperationException("The server did not flag the workflow slide.");
+            }
+        }
+        if (PhotoMode)
+        {
+            SamplePhotoRound(elapsed);
+            return;
         }
         if (TryGetTrackedDisplay(out var display))
         {
@@ -275,6 +321,29 @@ internal static class RehearQuestStudyProbe
         }
     }
 
+    private static void SamplePhotoRound(double elapsed)
+    {
+        var count = typeof(AudienceAnimationPlayer).GetProperty("SlidePhotoCount", InstancePrivate);
+        var captured = actors.FirstOrDefault(actor => (int)count.GetValue(actor) > 0);
+        if (captured && !photoCapturedAt.HasValue)
+        {
+            photoCapturedAt = elapsed;
+            Log($"PHOTO_CAPTURED slide={flow.CurrentSlideIndex + 1} actor={captured.name} elapsed={elapsed:F3} visible={flow.SlideVisibleSeconds:F3}");
+        }
+        if (photoCapturedAt is double capturedAt && elapsed - capturedAt >= 2)
+        {
+            int captureCount = actors.Sum(actor => (int)count.GetValue(actor));
+            if (captureCount != 1)
+                throw new InvalidOperationException($"Expected one workflow-slide capture, recorded {captureCount}.");
+            AudienceExperiment.AbortStudy("photo_diagnostic_complete");
+            Finish();
+        }
+        else if (elapsed > 18)
+        {
+            throw new TimeoutException("No wall-slide capture occurred within the workflow presentation.");
+        }
+    }
+
     private static void PlayCue(string actorPrefix, string motion, BackchannelVocalCue cue, string name, int step, double elapsed)
     {
         var request = "quest-probe-" + name;
@@ -315,6 +384,7 @@ internal static class RehearQuestStudyProbe
         Log("COMPLETE returned to study registration; review the per-cue audio output records.");
         AudienceExperiment.Clear();
         SessionState.SetBool(Active, false);
+        SessionState.SetBool(PhotoModeKey, false);
         EditorApplication.ExitPlaymode();
     }
 
@@ -322,5 +392,5 @@ internal static class RehearQuestStudyProbe
     private static MethodInfo Method<T>(string name) => typeof(T).GetMethod(name, InstancePrivate);
     private static double Now => EditorApplication.timeSinceStartup;
     private static void MoveTo(int value) { phase = value; phaseSince = Now; }
-    private static void Log(string line) => File.AppendAllText(Report, $"{DateTime.UtcNow:O} {line}\n");
+    private static void Log(string line) => File.AppendAllText(PhotoMode ? Root + "photo-unity.txt" : Report, $"{DateTime.UtcNow:O} {line}\n");
 }
