@@ -1,285 +1,527 @@
-using UnityEngine;
+using System.Collections.Generic;
+using System;
+using UnityEngine.Rendering;
 using UnityEngine.XR;
+using UnityEngine;
 
-/// <summary>Life-size tracked right-hand demonstration. Does not move XR inputs or rays.</summary>
 public sealed class Quest3TutorialControllerVisual : MonoBehaviour
 {
-    public enum Cue { Hidden, Idle, Trigger, StickHorizontal, StickVertical, Grip }
-    static readonly int TriggerParameter = Animator.StringToHash("Trigger");
-    static readonly int GripParameter = Animator.StringToHash("Grip");
-    static readonly int JoyXParameter = Animator.StringToHash("Joy X");
-    static readonly int JoyYParameter = Animator.StringToHash("Joy Y");
-    [SerializeField] GameObject controllerModelPrefab;
-    [SerializeField] RuntimeAnimatorController controllerAnimator;
-    [Header("Tracked right hand grip pose, not camera or ray aim")]
-    [SerializeField] Transform rightHandTarget;
-    [SerializeField] Renderer[] originalControllerRenderers;
-    [SerializeField] Vector3 gripPoseOffset;
-    [SerializeField] Vector3 gripPoseEuler;
-    [Header("Button highlights")]
-    [SerializeField] Mesh triggerHighlight;
-    [SerializeField] Mesh stickHighlight;
-    [SerializeField] Mesh gripHighlight;
-    [SerializeField] Material highlightMaterial;
-    [SerializeField, Min(.2f)] float cycleDuration = 1.35f;
-    Transform visualRoot;
-    Animator animator;
-    SkinnedMeshRenderer bodySurface;
-    Mesh runtimeSurfaceMesh;
-    Material originalSurfaceMaterial;
-    Material runtimeHighlight;
-    bool[] previousForceOff;
-    bool suppressingOriginal;
-    Cue currentCue = Cue.Hidden;
-    float cueStartedAt;
-    bool pulsePaused;
-#if UNITY_EDITOR
-    bool untrackedEditorPreview;
-#endif
+	public enum Cue
+	{
+		Hidden,
+		Idle,
+		Trigger,
+		StickHorizontal,
+		StickVertical,
+		Grip,
+		LaserButtonB
+	}
 
-    void Awake() { BuildVisual(); ApplyVisibility(); }
-    void OnEnable() { ApplyVisibility(); }
-    void OnDisable()
-    {
-        if (visualRoot) visualRoot.gameObject.SetActive(false);
-        RestoreOriginal();
-    }
-    void OnDestroy()
-    {
-        RestoreOriginal();
-        if (visualRoot) Destroy(visualRoot.gameObject);
-        if (runtimeHighlight) Destroy(runtimeHighlight);
-        if (runtimeSurfaceMesh) Destroy(runtimeSurfaceMesh);
-    }
-    void LateUpdate()
-    {
-        ApplyVisibility();
-        if (!visualRoot || !visualRoot.gameObject.activeSelf) return;
-        AnimateCue(Mathf.Repeat((Time.unscaledTime - cueStartedAt) / Mathf.Max(.2f, cycleDuration), 1f));
-    }
-    public void Show(Cue cue)
-    {
-        // Other UI components can request a cue before this component's Awake.
-        if (!visualRoot) BuildVisual();
-        currentCue = cue;
-        pulsePaused = false;
-        cueStartedAt = Time.unscaledTime;
-        if (bodySurface)
-        {
-            int selected = cue == Cue.Trigger ? 1 : cue == Cue.Grip ? 3 :
-                cue == Cue.StickHorizontal || cue == Cue.StickVertical ? 2 : -1;
-            var materials = new Material[4];
-            for (int i = 0; i < materials.Length; i++) materials[i] = i == selected ? runtimeHighlight : originalSurfaceMaterial;
-            bodySurface.sharedMaterials = materials;
-        }
-        ApplyVisibility();
-        if (animator && animator.isActiveAndEnabled && animator.runtimeAnimatorController)
-        {
-            if (!animator.isInitialized) { animator.Rebind(); animator.Update(0f); }
-            ResetAnimatorParameters();
-        }
-#if UNITY_EDITOR
-        RefreshUntrackedEditorPreview();
-#endif
-    }
-    public void SetPulsePaused(bool paused)
-    {
-        if (pulsePaused == paused) return;
-        pulsePaused = paused;
-        if (!paused) cueStartedAt = Time.unscaledTime;
-        if (paused) ResetAnimatorParameters();
-        if (visualRoot && visualRoot.gameObject.activeSelf) AnimateCue(0f);
-    }
-    void BuildVisual()
-    {
-        if (visualRoot) return;
-        if (!controllerModelPrefab || !rightHandTarget) return;
-        visualRoot = new GameObject("Right Hand Tutorial Overlay").transform;
-        // Parenting propagates before-render tracking without smoothing or bobbing.
-        visualRoot.SetParent(rightHandTarget, false);
-        visualRoot.SetLocalPositionAndRotation(gripPoseOffset, Quaternion.Euler(gripPoseEuler));
-        var model = Instantiate(controllerModelPrefab, visualRoot);
-        model.name = "Meta Quest Touch Plus Right Demonstration";
-        model.transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
-        model.transform.localScale = controllerModelPrefab.transform.localScale;
-        animator = model.GetComponentInChildren<Animator>(true);
-        if (animator)
-        {
-            animator.runtimeAnimatorController = controllerAnimator;
-            animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
-            animator.updateMode = AnimatorUpdateMode.UnscaledTime;
-            if (animator.isActiveAndEnabled && animator.runtimeAnimatorController)
-            {
-                animator.Rebind();
-                animator.Update(0f);
-            }
-        }
-        foreach (var r in model.GetComponentsInChildren<Renderer>(true))
-        {
-            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            r.receiveShadows = false;
-            if (r.name.Contains("batteryIndicator")) r.gameObject.SetActive(false);
-        }
-        var body = model.transform.Find("oculus_controller_r_MeshX")?.GetComponent<SkinnedMeshRenderer>();
-        if (body && triggerHighlight && stickHighlight && gripHighlight)
-        {
-            // Assign a lit emissive material to the ORIGINAL button triangles.
-            // No extra shell, duplicate face, silhouette expansion or unlit sticker.
-            bodySurface = body;
-            originalSurfaceMaterial = body.sharedMaterial;
-            var selectedTriangles = new System.Collections.Generic.HashSet<(int, int, int)>();
-            var parts = new[] { triggerHighlight.triangles, stickHighlight.triangles, gripHighlight.triangles };
-            foreach (var part in parts)
-                for (int i = 0; i < part.Length; i += 3) selectedTriangles.Add((part[i], part[i + 1], part[i + 2]));
-            var remaining = new System.Collections.Generic.List<int>();
-            var source = body.sharedMesh;
-            var triangles = source.triangles;
-            for (int i = 0; i < triangles.Length; i += 3)
-                if (!selectedTriangles.Contains((triangles[i], triangles[i + 1], triangles[i + 2])))
-                { remaining.Add(triangles[i]); remaining.Add(triangles[i + 1]); remaining.Add(triangles[i + 2]); }
-            runtimeSurfaceMesh = Instantiate(source);
-            runtimeSurfaceMesh.name = "Controller Native Button Surfaces";
-            runtimeSurfaceMesh.subMeshCount = 4;
-            runtimeSurfaceMesh.SetTriangles(remaining, 0);
-            for (int i = 0; i < parts.Length; i++) runtimeSurfaceMesh.SetTriangles(parts[i], i + 1);
-            body.sharedMesh = runtimeSurfaceMesh;
-            body.updateWhenOffscreen = true;
-            runtimeHighlight = new Material(highlightMaterial) { name = "Controller Blue Emissive Button" };
-            if (originalSurfaceMaterial.HasProperty("_BaseMap"))
-            {
-                runtimeHighlight.SetTexture("_BaseMap", originalSurfaceMaterial.GetTexture("_BaseMap"));
-                runtimeHighlight.SetTextureScale("_BaseMap", originalSurfaceMaterial.GetTextureScale("_BaseMap"));
-                runtimeHighlight.SetTextureOffset("_BaseMap", originalSurfaceMaterial.GetTextureOffset("_BaseMap"));
-            }
-            runtimeHighlight.SetFloat("_Smoothness", .32f);
-            runtimeHighlight.SetColor("_BaseColor", new Color(.025f, .10f, .32f));
-            runtimeHighlight.SetColor("_EmissionColor", new Color(.005f, .20f, 1f) * 1.2f);
-            body.sharedMaterials = new[] { originalSurfaceMaterial, originalSurfaceMaterial, originalSurfaceMaterial, originalSurfaceMaterial };
-        }
-    }
-    void AnimateCue(float phase)
-    {
-        float action = pulsePaused ? .65f : TutorialPulse(phase);
-        float motion = pulsePaused ? 0f : action;
-        if (animator && animator.isActiveAndEnabled && animator.isInitialized) switch (currentCue)
-        {
-            case Cue.Trigger: animator.SetFloat(TriggerParameter, motion); break;
-            case Cue.Grip: animator.SetFloat(GripParameter, motion); break;
-            case Cue.StickHorizontal: animator.SetFloat(JoyXParameter, pulsePaused ? 0f : Mathf.Sin(phase * Mathf.PI * 2f)); break;
-            case Cue.StickVertical: animator.SetFloat(JoyYParameter, pulsePaused ? 0f : Mathf.Sin(phase * Mathf.PI * 2f)); break;
-        }
-        if (runtimeHighlight)
-        {
-            runtimeHighlight.SetColor("_BaseColor", Color.Lerp(new Color(.025f, .10f, .32f), new Color(.04f, .18f, .48f), action));
-            runtimeHighlight.SetColor("_EmissionColor", new Color(.005f, .20f, 1f) * Mathf.Lerp(1.2f, 3.2f, action));
-        }
-    }
-    static float TutorialPulse(float phase)
-    {
-        if (phase < .15f || phase > .85f) return 0;
-        return Mathf.SmoothStep(0, 1, phase <= .5f ? Mathf.InverseLerp(.15f, .5f, phase) : Mathf.InverseLerp(.85f, .5f, phase));
-    }
-    void ResetAnimatorParameters()
-    {
-        if (!animator || !animator.isActiveAndEnabled || !animator.isInitialized) return;
-        animator.SetFloat(TriggerParameter, 0);
-        animator.SetFloat(GripParameter, 0);
-        animator.SetFloat(JoyXParameter, 0);
-        animator.SetFloat(JoyYParameter, 0);
-    }
-    void ApplyVisibility()
-    {
-        bool tracked = true;
-        if (XRSettings.enabled)
-        {
-            var device = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
-            tracked = device.isValid && device.TryGetFeatureValue(CommonUsages.isTracked, out bool value) && value;
-        }
-        bool show = isActiveAndEnabled && currentCue != Cue.Hidden && rightHandTarget && rightHandTarget.gameObject.activeInHierarchy && tracked;
-#if UNITY_EDITOR
-        // The desktop XR modality manager disables an untracked hand. A visual-only
-        // preview may still render; never reactivate its input/ray/interaction objects.
-        if (untrackedEditorPreview) show = currentCue != Cue.Hidden && rightHandTarget;
-#endif
-        if (visualRoot) visualRoot.gameObject.SetActive(show);
-        if (show && visualRoot && !suppressingOriginal)
-        {
-            previousForceOff = new bool[originalControllerRenderers?.Length ?? 0];
-            for (int i = 0; i < previousForceOff.Length; i++)
-            {
-                var r = originalControllerRenderers[i];
-                if (!r) continue;
-                previousForceOff[i] = r.forceRenderingOff;
-                r.forceRenderingOff = true;
-            }
-            suppressingOriginal = true;
-        }
-        else if (!show) RestoreOriginal();
-    }
-    void RestoreOriginal()
-    {
-        if (!suppressingOriginal) return;
-        for (int i = 0; i < previousForceOff.Length; i++)
-            if (originalControllerRenderers[i]) originalControllerRenderers[i].forceRenderingOff = previousForceOff[i];
-        suppressingOriginal = false;
-    }
+	private static readonly int TriggerParameter = Animator.StringToHash("Trigger");
 
-#if UNITY_EDITOR
-    public void RefreshUntrackedEditorPreview()
-    {
-        if (!Application.isPlaying || !rightHandTarget) return;
-        bool preview = currentCue != Cue.Hidden && !XRSettings.enabled && !XRSettings.isDeviceActive &&
-            !rightHandTarget.gameObject.activeInHierarchy;
-        if (!visualRoot) BuildVisual();
-        if (!visualRoot) return;
-        untrackedEditorPreview = preview;
-        if (preview)
-        {
-            // Detach only the visual, retaining the authored hand pose. Production
-            // builds contain no fallback and still require actual tracked input.
-            if (visualRoot.parent) visualRoot.SetParent(null, false);
-            visualRoot.SetPositionAndRotation(rightHandTarget.TransformPoint(gripPoseOffset),
-                rightHandTarget.rotation * Quaternion.Euler(gripPoseEuler));
-            visualRoot.localScale = rightHandTarget.lossyScale;
-        }
-        else if (visualRoot.parent != rightHandTarget)
-        {
-            visualRoot.SetParent(rightHandTarget, false);
-            visualRoot.SetLocalPositionAndRotation(gripPoseOffset, Quaternion.Euler(gripPoseEuler));
-            visualRoot.localScale = Vector3.one;
-        }
-        ApplyVisibility();
-        if (preview && visualRoot.gameObject.activeSelf)
-            AnimateCue(Mathf.Repeat((Time.unscaledTime - cueStartedAt) / Mathf.Max(.2f, cycleDuration), 1f));
-    }
-    public void PreviewInScene(Cue cue)
-    {
-        if (Application.isPlaying) return;
-        BuildVisual();
-        if (!visualRoot) return;
-        foreach (var t in visualRoot.GetComponentsInChildren<Transform>(true)) t.gameObject.hideFlags = HideFlags.HideAndDontSave;
-        Show(cue);
-    }
-    public void UpdateScenePreview(float phase, float delta)
-    {
-        if (Application.isPlaying || !visualRoot) return;
-        ApplyVisibility();
-        AnimateCue(phase);
-        if (animator && animator.isActiveAndEnabled) animator.Update(delta);
-    }
-    public void EndScenePreview()
-    {
-        if (Application.isPlaying) return;
-        RestoreOriginal();
-        if (visualRoot) DestroyImmediate(visualRoot.gameObject);
-        if (runtimeHighlight) DestroyImmediate(runtimeHighlight);
-        if (runtimeSurfaceMesh) DestroyImmediate(runtimeSurfaceMesh);
-        visualRoot = null;
-        runtimeHighlight = null;
-        runtimeSurfaceMesh = null;
-        bodySurface = null;
-        animator = null;
-        currentCue = Cue.Hidden;
-    }
-#endif
+	private static readonly int GripParameter = Animator.StringToHash("Grip");
+
+	private static readonly int JoyXParameter = Animator.StringToHash("Joy X");
+
+	private static readonly int JoyYParameter = Animator.StringToHash("Joy Y");
+
+	[SerializeField]
+	private GameObject controllerModelPrefab;
+
+	[SerializeField]
+	private RuntimeAnimatorController controllerAnimator;
+
+	[Header("Tracked right hand grip pose, not camera or ray aim")]
+	[SerializeField]
+	private Transform rightHandTarget;
+
+	[SerializeField]
+	private Renderer[] originalControllerRenderers;
+
+	[SerializeField]
+	private Vector3 gripPoseOffset;
+
+	[SerializeField]
+	private Vector3 gripPoseEuler;
+
+	[Header("Button highlights")]
+	[SerializeField]
+	private Mesh triggerHighlight;
+
+	[SerializeField]
+	private Mesh stickHighlight;
+
+	[SerializeField]
+	private Mesh gripHighlight;
+
+	[SerializeField]
+	private Material highlightMaterial;
+
+	[SerializeField]
+	[Min(0.2f)]
+	private float cycleDuration = 1.35f;
+
+	private Transform visualRoot;
+
+	private Animator animator;
+
+	private SkinnedMeshRenderer bodySurface;
+
+	private Mesh runtimeSurfaceMesh;
+
+	private Material originalSurfaceMaterial;
+
+	private Material runtimeHighlight;
+
+	private bool[] previousForceOff;
+
+	private bool suppressingOriginal;
+
+	private Cue currentCue = Cue.Hidden;
+
+	private float cueStartedAt;
+
+	private bool pulsePaused;
+
+	private bool untrackedEditorPreview;
+
+	private void Awake()
+	{
+		BuildVisual();
+		ApplyVisibility();
+	}
+
+	private void OnEnable()
+	{
+		ApplyVisibility();
+	}
+
+	private void OnDisable()
+	{
+		if ((bool)visualRoot)
+		{
+			visualRoot.gameObject.SetActive(value: false);
+		}
+		RestoreOriginal();
+	}
+
+	private void OnDestroy()
+	{
+		RestoreOriginal();
+		if ((bool)visualRoot)
+		{
+			UnityEngine.Object.Destroy(visualRoot.gameObject);
+		}
+		if ((bool)runtimeHighlight)
+		{
+			UnityEngine.Object.Destroy(runtimeHighlight);
+		}
+		if ((bool)runtimeSurfaceMesh)
+		{
+			UnityEngine.Object.Destroy(runtimeSurfaceMesh);
+		}
+	}
+
+	private void LateUpdate()
+	{
+		ApplyVisibility();
+		if ((bool)visualRoot && visualRoot.gameObject.activeSelf)
+		{
+			AnimateCue(Mathf.Repeat((Time.unscaledTime - cueStartedAt) / Mathf.Max(0.2f, cycleDuration), 1f));
+		}
+	}
+
+	public void Show(Cue cue)
+	{
+		if (!visualRoot)
+		{
+			BuildVisual();
+		}
+		currentCue = cue;
+		pulsePaused = false;
+		cueStartedAt = Time.unscaledTime;
+		if ((bool)bodySurface)
+		{
+			int num;
+			switch (cue)
+			{
+			default:
+				num = -1;
+				break;
+			case Cue.LaserButtonB:
+				num = 4;
+				break;
+			case Cue.StickHorizontal:
+			case Cue.StickVertical:
+				num = 2;
+				break;
+			case Cue.Grip:
+				num = 3;
+				break;
+			case Cue.Trigger:
+				num = 1;
+				break;
+			}
+			int num2 = num;
+			Material[] array = new Material[runtimeSurfaceMesh.subMeshCount];
+			for (int i = 0; i < array.Length; i++)
+			{
+				array[i] = ((i == num2) ? runtimeHighlight : originalSurfaceMaterial);
+			}
+			bodySurface.sharedMaterials = array;
+		}
+		ApplyVisibility();
+		if ((bool)animator && animator.isActiveAndEnabled && (bool)animator.runtimeAnimatorController)
+		{
+			if (!animator.isInitialized)
+			{
+				animator.Rebind();
+				animator.Update(0f);
+			}
+			ResetAnimatorParameters();
+		}
+		RefreshUntrackedEditorPreview();
+	}
+
+	public void SetPulsePaused(bool paused)
+	{
+		if (pulsePaused != paused)
+		{
+			pulsePaused = paused;
+			if (!paused)
+			{
+				cueStartedAt = Time.unscaledTime;
+			}
+			if (paused)
+			{
+				ResetAnimatorParameters();
+			}
+			if ((bool)visualRoot && visualRoot.gameObject.activeSelf)
+			{
+				AnimateCue(0f);
+			}
+		}
+	}
+
+	private void BuildVisual()
+	{
+		if ((bool)visualRoot || !controllerModelPrefab || !rightHandTarget)
+		{
+			return;
+		}
+		visualRoot = new GameObject("Right Hand Tutorial Overlay").transform;
+		visualRoot.SetParent(rightHandTarget, worldPositionStays: false);
+		visualRoot.SetLocalPositionAndRotation(gripPoseOffset, Quaternion.Euler(gripPoseEuler));
+		GameObject gameObject = UnityEngine.Object.Instantiate(controllerModelPrefab, visualRoot);
+		gameObject.name = "Meta Quest Touch Plus Right Demonstration";
+		gameObject.transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+		gameObject.transform.localScale = controllerModelPrefab.transform.localScale;
+		animator = gameObject.GetComponentInChildren<Animator>(includeInactive: true);
+		if ((bool)animator)
+		{
+			animator.runtimeAnimatorController = controllerAnimator;
+			animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+			animator.updateMode = AnimatorUpdateMode.UnscaledTime;
+			if (animator.isActiveAndEnabled && (bool)animator.runtimeAnimatorController)
+			{
+				animator.Rebind();
+				animator.Update(0f);
+			}
+		}
+		Renderer[] componentsInChildren = gameObject.GetComponentsInChildren<Renderer>(includeInactive: true);
+		foreach (Renderer renderer in componentsInChildren)
+		{
+			renderer.shadowCastingMode = ShadowCastingMode.Off;
+			renderer.receiveShadows = false;
+			if (renderer.name.Contains("batteryIndicator"))
+			{
+				renderer.gameObject.SetActive(value: false);
+			}
+		}
+		SkinnedMeshRenderer skinnedMeshRenderer = gameObject.transform.Find("oculus_controller_r_MeshX")?.GetComponent<SkinnedMeshRenderer>();
+		if (!skinnedMeshRenderer || !triggerHighlight || !stickHighlight || !gripHighlight)
+		{
+			return;
+		}
+		bodySurface = skinnedMeshRenderer;
+		originalSurfaceMaterial = skinnedMeshRenderer.sharedMaterial;
+		HashSet<(int, int, int)> hashSet = new HashSet<(int, int, int)>();
+		int[][] array = new int[4][]
+		{
+			triggerHighlight.triangles,
+			stickHighlight.triangles,
+			gripHighlight.triangles,
+			GetButtonTriangles(skinnedMeshRenderer, "b_button_b")
+		};
+		int[][] array2 = array;
+		foreach (int[] array3 in array2)
+		{
+			for (int k = 0; k < array3.Length; k += 3)
+			{
+				hashSet.Add((array3[k], array3[k + 1], array3[k + 2]));
+			}
+		}
+		List<int> list = new List<int>();
+		Mesh sharedMesh = skinnedMeshRenderer.sharedMesh;
+		int[] triangles = sharedMesh.triangles;
+		for (int l = 0; l < triangles.Length; l += 3)
+		{
+			if (!hashSet.Contains((triangles[l], triangles[l + 1], triangles[l + 2])))
+			{
+				list.Add(triangles[l]);
+				list.Add(triangles[l + 1]);
+				list.Add(triangles[l + 2]);
+			}
+		}
+		runtimeSurfaceMesh = UnityEngine.Object.Instantiate(sharedMesh);
+		runtimeSurfaceMesh.name = "Controller Native Button Surfaces";
+		runtimeSurfaceMesh.subMeshCount = array.Length + 1;
+		runtimeSurfaceMesh.SetTriangles(list, 0);
+		for (int m = 0; m < array.Length; m++)
+		{
+			runtimeSurfaceMesh.SetTriangles(array[m], m + 1);
+		}
+		skinnedMeshRenderer.sharedMesh = runtimeSurfaceMesh;
+		skinnedMeshRenderer.updateWhenOffscreen = true;
+		runtimeHighlight = new Material(highlightMaterial)
+		{
+			name = "Controller Blue Emissive Button"
+		};
+		if (originalSurfaceMaterial.HasProperty("_BaseMap"))
+		{
+			runtimeHighlight.SetTexture("_BaseMap", originalSurfaceMaterial.GetTexture("_BaseMap"));
+			runtimeHighlight.SetTextureScale("_BaseMap", originalSurfaceMaterial.GetTextureScale("_BaseMap"));
+			runtimeHighlight.SetTextureOffset("_BaseMap", originalSurfaceMaterial.GetTextureOffset("_BaseMap"));
+		}
+		runtimeHighlight.SetFloat("_Smoothness", 0.32f);
+		runtimeHighlight.SetColor("_BaseColor", new Color(0.025f, 0.1f, 0.32f));
+		runtimeHighlight.SetColor("_EmissionColor", new Color(0.005f, 0.2f, 1f) * 1.2f);
+		skinnedMeshRenderer.sharedMaterials = Array.ConvertAll(new int[array.Length + 1], (int _) => originalSurfaceMaterial);
+	}
+
+	private static int[] GetButtonTriangles(SkinnedMeshRenderer body, string boneName)
+	{
+		int bone = Array.FindIndex(body.bones, (Transform transform) => (bool)transform && transform.name == boneName);
+		if (bone < 0)
+		{
+			return Array.Empty<int>();
+		}
+		Mesh sharedMesh = body.sharedMesh;
+		BoneWeight[] weights = sharedMesh.boneWeights;
+		int[] triangles = sharedMesh.triangles;
+		List<int> list = new List<int>();
+		for (int num = 0; num < triangles.Length; num += 3)
+		{
+			if (Belongs(triangles[num]) && Belongs(triangles[num + 1]) && Belongs(triangles[num + 2]))
+			{
+				list.Add(triangles[num]);
+				list.Add(triangles[num + 1]);
+				list.Add(triangles[num + 2]);
+			}
+		}
+		return list.ToArray();
+		bool Belongs(int vertex)
+		{
+			BoneWeight boneWeight = weights[vertex];
+			return ((boneWeight.boneIndex0 == bone) ? boneWeight.weight0 : 0f) + ((boneWeight.boneIndex1 == bone) ? boneWeight.weight1 : 0f) + ((boneWeight.boneIndex2 == bone) ? boneWeight.weight2 : 0f) + ((boneWeight.boneIndex3 == bone) ? boneWeight.weight3 : 0f) > 0.5f;
+		}
+	}
+
+	private void AnimateCue(float phase)
+	{
+		float num = (pulsePaused ? 0.65f : TutorialPulse(phase));
+		float value = (pulsePaused ? 0f : num);
+		if ((bool)animator && animator.isActiveAndEnabled && animator.isInitialized)
+		{
+			switch (currentCue)
+			{
+			case Cue.Trigger:
+				animator.SetFloat(TriggerParameter, value);
+				break;
+			case Cue.Grip:
+				animator.SetFloat(GripParameter, value);
+				break;
+			case Cue.StickHorizontal:
+				animator.SetFloat(JoyXParameter, pulsePaused ? 0f : Mathf.Sin(phase * MathF.PI * 2f));
+				break;
+			case Cue.StickVertical:
+				animator.SetFloat(JoyYParameter, pulsePaused ? 0f : Mathf.Sin(phase * MathF.PI * 2f));
+				break;
+			}
+		}
+		if ((bool)runtimeHighlight)
+		{
+			runtimeHighlight.SetColor("_BaseColor", Color.Lerp(new Color(0.025f, 0.1f, 0.32f), new Color(0.04f, 0.18f, 0.48f), num));
+			runtimeHighlight.SetColor("_EmissionColor", new Color(0.005f, 0.2f, 1f) * Mathf.Lerp(1.2f, 3.2f, num));
+		}
+	}
+
+	private static float TutorialPulse(float phase)
+	{
+		if (phase < 0.15f || phase > 0.85f)
+		{
+			return 0f;
+		}
+		return Mathf.SmoothStep(0f, 1f, (phase <= 0.5f) ? Mathf.InverseLerp(0.15f, 0.5f, phase) : Mathf.InverseLerp(0.85f, 0.5f, phase));
+	}
+
+	private void ResetAnimatorParameters()
+	{
+		if ((bool)animator && animator.isActiveAndEnabled && animator.isInitialized)
+		{
+			animator.SetFloat(TriggerParameter, 0f);
+			animator.SetFloat(GripParameter, 0f);
+			animator.SetFloat(JoyXParameter, 0f);
+			animator.SetFloat(JoyYParameter, 0f);
+		}
+	}
+
+	private void ApplyVisibility()
+	{
+		bool flag = true;
+		if (XRSettings.enabled)
+		{
+			InputDevice deviceAtXRNode = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
+			bool value = default;
+			flag = (deviceAtXRNode.isValid && deviceAtXRNode.TryGetFeatureValue(CommonUsages.isTracked, out value)) & value;
+		}
+		bool flag2 = (isActiveAndEnabled && currentCue != Cue.Hidden && (bool)rightHandTarget && rightHandTarget.gameObject.activeInHierarchy) & flag;
+		if (untrackedEditorPreview)
+		{
+			flag2 = currentCue != Cue.Hidden && (bool)rightHandTarget;
+		}
+		if ((bool)visualRoot)
+		{
+			visualRoot.gameObject.SetActive(flag2);
+		}
+		if (flag2 && (bool)visualRoot && !suppressingOriginal)
+		{
+			previousForceOff = new bool[originalControllerRenderers?.Length ?? 0];
+			for (int i = 0; i < previousForceOff.Length; i++)
+			{
+				Renderer renderer = originalControllerRenderers[i];
+				if ((bool)renderer)
+				{
+					previousForceOff[i] = renderer.forceRenderingOff;
+					renderer.forceRenderingOff = true;
+				}
+			}
+			suppressingOriginal = true;
+		}
+		else if (!flag2)
+		{
+			RestoreOriginal();
+		}
+	}
+
+	private void RestoreOriginal()
+	{
+		if (!suppressingOriginal)
+		{
+			return;
+		}
+		for (int i = 0; i < previousForceOff.Length; i++)
+		{
+			if ((bool)originalControllerRenderers[i])
+			{
+				originalControllerRenderers[i].forceRenderingOff = previousForceOff[i];
+			}
+		}
+		suppressingOriginal = false;
+	}
+
+	public void RefreshUntrackedEditorPreview()
+	{
+		if (!Application.isPlaying || !rightHandTarget)
+		{
+			return;
+		}
+		bool flag = currentCue != Cue.Hidden && !XRSettings.enabled && !XRSettings.isDeviceActive && !rightHandTarget.gameObject.activeInHierarchy;
+		if (!visualRoot)
+		{
+			BuildVisual();
+		}
+		if (!visualRoot)
+		{
+			return;
+		}
+		untrackedEditorPreview = flag;
+		if (flag)
+		{
+			if ((bool)visualRoot.parent)
+			{
+				visualRoot.SetParent(null, worldPositionStays: false);
+			}
+			visualRoot.SetPositionAndRotation(rightHandTarget.TransformPoint(gripPoseOffset), rightHandTarget.rotation * Quaternion.Euler(gripPoseEuler));
+			visualRoot.localScale = rightHandTarget.lossyScale;
+		}
+		else if (visualRoot.parent != rightHandTarget)
+		{
+			visualRoot.SetParent(rightHandTarget, worldPositionStays: false);
+			visualRoot.SetLocalPositionAndRotation(gripPoseOffset, Quaternion.Euler(gripPoseEuler));
+			visualRoot.localScale = Vector3.one;
+		}
+		ApplyVisibility();
+		if (flag && visualRoot.gameObject.activeSelf)
+		{
+			AnimateCue(Mathf.Repeat((Time.unscaledTime - cueStartedAt) / Mathf.Max(0.2f, cycleDuration), 1f));
+		}
+	}
+
+	public void PreviewInScene(Cue cue)
+	{
+		if (Application.isPlaying)
+		{
+			return;
+		}
+		BuildVisual();
+		if ((bool)visualRoot)
+		{
+			Transform[] componentsInChildren = visualRoot.GetComponentsInChildren<Transform>(includeInactive: true);
+			foreach (Transform transform in componentsInChildren)
+			{
+				transform.gameObject.hideFlags = HideFlags.HideAndDontSave;
+			}
+			Show(cue);
+		}
+	}
+
+	public void UpdateScenePreview(float phase, float delta)
+	{
+		if (!Application.isPlaying && (bool)visualRoot)
+		{
+			ApplyVisibility();
+			AnimateCue(phase);
+			if ((bool)animator && animator.isActiveAndEnabled)
+			{
+				animator.Update(delta);
+			}
+		}
+	}
+
+	public void EndScenePreview()
+	{
+		if (!Application.isPlaying)
+		{
+			RestoreOriginal();
+			if ((bool)visualRoot)
+			{
+				UnityEngine.Object.DestroyImmediate(visualRoot.gameObject);
+			}
+			if ((bool)runtimeHighlight)
+			{
+				UnityEngine.Object.DestroyImmediate(runtimeHighlight);
+			}
+			if ((bool)runtimeSurfaceMesh)
+			{
+				UnityEngine.Object.DestroyImmediate(runtimeSurfaceMesh);
+			}
+			visualRoot = null;
+			runtimeHighlight = null;
+			runtimeSurfaceMesh = null;
+			bodySurface = null;
+			animator = null;
+			currentCue = Cue.Hidden;
+		}
+	}
 }

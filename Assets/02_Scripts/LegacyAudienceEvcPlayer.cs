@@ -2,133 +2,215 @@ using Rehear.Evc.Audience;
 using Rehear.Evc.Contracts;
 using UnityEngine;
 
-public class LegacyAudienceEvcPlayer :
-    MonoBehaviour,
-    IIntegratedCommandPlayer
+public class LegacyAudienceEvcPlayer : MonoBehaviour, IIntegratedCommandPlayer, IRawCommandPlayer, IAudienceBackgroundGesturePlayer
 {
-    [SerializeField]
-    private AudienceAnimationPlayer
-        animationPlayer;
+	[SerializeField]
+	private AudienceAnimationPlayer animationPlayer;
 
-    public string Layer => "Body";
-    private string lastGroup;
-    private string lastVariation;
-    public void Configure(AudienceAnimationPlayer player) => animationPlayer = player;
+	private string lastGroup;
 
-    private void Reset()
-    {
-        animationPlayer =
-            GetComponent<
-                AudienceAnimationPlayer>();
-    }
+	private string lastVariation;
 
-    public bool TryPlayCommand(
-        UnityCommandDto command,
-        out string reason)
-    {
-        reason = string.Empty;
+	public string Layer => "Body";
 
-        if (command == null)
-        {
-            reason = "null_command";
-            return false;
-        }
+	public void Configure(AudienceAnimationPlayer player)
+	{
+		animationPlayer = player;
+	}
 
-        if (command.layer != Layer)
-        {
-            reason = "layer_mismatch";
-            return false;
-        }
+	private void Reset()
+	{
+		animationPlayer = GetComponent<AudienceAnimationPlayer>();
+	}
 
-        return TryPlayIntegratedCommand(command, out reason);
-    }
+	public bool TryPlayCommand(UnityCommandDto command, out string reason)
+	{
+		reason = string.Empty;
+		if (command == null)
+		{
+			reason = "null_command";
+			return false;
+		}
+		if (command.layer != Layer)
+		{
+			reason = "layer_mismatch";
+			return false;
+		}
+		return TryPlayIntegratedCommand(command, out reason);
+	}
 
-    public bool TryPlayIntegratedCommand(UnityCommandDto command, out string reason)
-    {
-        reason = string.Empty;
-        command.study_uses_baked_clip = false;
-        if (animationPlayer == null)
-        {
-            reason =
-                "legacy_animation_player_missing";
+	public bool TryPlayIntegratedCommand(UnityCommandDto command, out string reason)
+	{
+		reason = string.Empty;
+		command.study_uses_baked_clip = false;
+		if (animationPlayer == null)
+		{
+			reason = "legacy_animation_player_missing";
+			return false;
+		}
+		if (command.layer == "Face" && AudienceAnimationPlayer.IsContextualMicroExpression(command.selected_variation_id))
+		{
+			if (animationPlayer.PlayContextualMicroExpression(command.selected_variation_id, command.duration, command.intensity, command.study_request_id))
+			{
+				command.study_uses_baked_clip = true;
+				return true;
+			}
+			reason = "contextual_expression_unavailable";
+			return false;
+		}
+		if (command.layer == "Face" && AudienceAnimationPlayer.IsProposalReviewFace(command.action_id))
+		{
+			if (animationPlayer.PlayProposalReviewFace(command.action_id, command.duration, command.intensity, command.study_request_id, command.backchannel_vocal))
+			{
+				return true;
+			}
+			reason = "proposal_scrutiny_face_unavailable";
+			return false;
+		}
+		if (command.layer == "Body" && AudienceAnimationPlayer.IsRecordingReview(command.selected_variation_id))
+		{
+			if (animationPlayer.TryPlayRecordingReview(command.selected_variation_id, command.study_request_id, command.backchannel_vocal))
+			{
+				command.study_uses_baked_clip = true;
+				return true;
+			}
+			reason = "recording_review_not_ready";
+			return false;
+		}
+		string action_id;
+		if (command.layer == "GazeHead")
+		{
+			AudienceGazeController componentInChildren = animationPlayer.GetComponentInChildren<AudienceGazeController>();
+			if (command.action_id == "gaze_head.recording_slide_compare")
+			{
+				if ((bool)componentInChildren && componentInChildren.TryCompareRecordingWithSlide(command.duration))
+				{
+					return true;
+				}
+				reason = "recording_slide_compare_unavailable";
+				return false;
+			}
+			if (command.action_id == "gaze_head.typing_slide_check")
+			{
+				if ((bool)componentInChildren && componentInChildren.TryLookUpFromTyping(command.duration))
+				{
+					return true;
+				}
+				reason = "typing_slide_look_unavailable";
+				return false;
+			}
+			if (command.action_id == "gaze_head.slide_comprehension_prepare")
+			{
+				if ((bool)componentInChildren && componentInChildren.PrepareSlideComprehension(command.duration, Time.unscaledTime))
+				{
+					return true;
+				}
+				reason = "slide_comprehension_gaze_unavailable";
+				return false;
+			}
+			if (command.action_id == "slide_laser_glance")
+			{
+				if ((bool)componentInChildren && command.has_slide_focus && componentInChildren.ApplySlideLaserGaze(command.duration, command.slide_focus_x, command.slide_focus_y))
+				{
+					return true;
+				}
+				reason = "slide_laser_gaze_unavailable";
+				return false;
+			}
+			if (command.has_slide_focus && command.action_id == "slide_transition_glance")
+			{
+				if ((bool)componentInChildren && componentInChildren.ApplyPointedSlideGaze(command.duration, command.slide_focus_x, command.slide_focus_y))
+				{
+					return true;
+				}
+				reason = "pointed_slide_gaze_unavailable";
+				return false;
+			}
+			if ((bool)componentInChildren && componentInChildren.ApplyServerGaze(command.action_id, command.duration))
+			{
+				return true;
+			}
+			action_id = command.action_id;
+			if (action_id == "gaze_head.presenter_mutual_gaze" || action_id == "gaze_head.presenter_mutual_gaze_then_away")
+			{
+				reason = "mutual_gaze_unavailable";
+				return false;
+			}
+			action_id = command.action_id;
+			switch (action_id)
+			{
+			default:
+				if (!(action_id == "gaze_head.presenter_brief_aversion"))
+				{
+					break;
+				}
+				goto case "slide_transition_glance";
+			case "slide_transition_glance":
+			case "gaze_head.slide_transition_refresh":
+			case "gaze_head.attentive_slide_check":
+			case "gaze_head.appraisal_slide_to_presenter":
+			case "gaze_head.appraisal_presenter_eye_contact":
+			case "gaze_head.delayed_gaze_return":
+			case "gaze_head.presenter_eye_contact":
+				reason = "slide_gaze_unavailable";
+				return false;
+			}
+		}
+		string text = command.selected_variation_id;
+		if (command.layer == "Body" && (text == "RX_09.neighbor_glance_l" || text == "RX_09.neighbor_glance_r") && animationPlayer.TryGetComponent<AudienceSeatAssignment>(out var component) && component.TryGetConversationVariation(out var variation))
+		{
+			string text2 = variation;
+			text = "RX_09.neighbor_glance_" + text2[text2.Length - 1];
+		}
+		if (string.IsNullOrWhiteSpace(text))
+		{
+			reason = "missing_selected_variation";
+			return false;
+		}
+		bool flag = command.layer == "Face" && text == "EM_01.approving_smile";
+		if (!string.IsNullOrEmpty(command.sync_group) && command.sync_group == lastGroup && text == lastVariation)
+		{
+			command.study_uses_baked_clip = true;
+			return true;
+		}
+		AudienceAnimationPlayer audienceAnimationPlayer = animationPlayer;
+		string variationId = text;
+		float duration = command.duration;
+		float intensity = command.intensity;
+		string study_request_id = command.study_request_id;
+		action_id = command.action_id;
+		if (!audienceAnimationPlayer.PlayServerVariation(variationId, duration, intensity, study_request_id, action_id == "face.humor_smile" || action_id == "body.laugh", command.layer == "Face" && (text != "EM_01.approving_smile" || command.action_id == "face.eye_contact_smile"), command.sustainedQuiet, command.sustainedSilence, command.logicalContradiction, command.backchannel_vocal, clarificationAnswer: false, command.groundedCriticalAppraisal))
+		{
+			reason = animationPlayer.PresentationSuppressionForCommand(text, command.sustainedQuiet, command.logicalContradiction, command.groundedCriticalAppraisal) ?? ("unknown_variation:" + text);
+			return false;
+		}
+		if (!flag)
+		{
+			lastGroup = command.sync_group;
+			lastVariation = text;
+		}
+		if (command.layer == "Body" && text == "CT_01.comprehension_nod")
+		{
+			animationPlayer.GetComponentInChildren<AudienceGazeController>()?.ReturnToPresenterForComprehension(command.action_id == "body.slide_comprehension_return", Time.unscaledTime);
+		}
+		command.study_uses_baked_clip = true;
+		return true;
+	}
 
-            return false;
-        }
+	public void StopCommand()
+	{
+		lastGroup = (lastVariation = null);
+		if ((bool)animationPlayer)
+		{
+			animationPlayer.StopAction();
+		}
+	}
 
-        if (command.layer == "GazeHead")
-        {
-            var gaze = animationPlayer.GetComponentInChildren<AudienceGazeController>();
-            if (command.has_slide_focus && command.action_id == AudienceGazeController.SlideTransitionAction)
-            {
-                if (gaze && gaze.ApplyPointedSlideGaze(command.duration, command.slide_focus_x, command.slide_focus_y))
-                    return true;
-                reason = "pointed_slide_gaze_unavailable";
-                return false;
-            }
-            if (gaze && gaze.ApplyServerGaze(command.action_id, command.duration)) return true;
-            if (command.action_id is AudienceGazeController.SlideTransitionAction or AudienceGazeController.EyeContactAction)
-            {
-                reason = "slide_gaze_unavailable";
-                return false;
-            }
-        }
-
-        string variationId =
-            command.selected_variation_id;
-
-        if (string.IsNullOrWhiteSpace(
-                variationId))
-        {
-            reason =
-                "missing_selected_variation";
-
-            return false;
-        }
-
-        // Several wire channels can refer to a single baked rig action.
-        if (!string.IsNullOrEmpty(command.sync_group) && command.sync_group == lastGroup &&
-            variationId == lastVariation)
-        {
-            command.study_uses_baked_clip = true;
-            return true;
-        }
-        bool played =
-            animationPlayer
-                .PlayServerVariation(
-                    variationId,
-                    command.duration,
-                    command.intensity,
-                    command.study_request_id,
-                    humor: command.action_id == "face.humor_smile"
-                );
-
-        if (!played)
-        {
-            reason =
-                animationPlayer.PresentationSuppressionForCommand(variationId) ?? "unknown_variation:" + variationId;
-
-            return false;
-        }
-
-        lastGroup = command.sync_group;
-        lastVariation = variationId;
-        command.study_uses_baked_clip = true;
-        Debug.Log(
-            "[EVC 청중 애니메이션 재생]" +
-            "\nAgent ID: " +
-            command.agent_id +
-            "\nAction ID: " +
-            command.action_id +
-            "\nVariation ID: " +
-            variationId
-        );
-
-        return true;
-    }
-
-    public void StopCommand()
-    {
-        lastGroup = lastVariation = null;
-        if (animationPlayer) animationPlayer.StopAction();
-    }
+	public void YieldBackgroundGesture()
+	{
+		if ((bool)animationPlayer)
+		{
+			animationPlayer.YieldBackgroundGesture();
+		}
+	}
 }

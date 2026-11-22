@@ -1,112 +1,149 @@
-using System.Collections;
 using System.Collections.Generic;
-using UnityEngine;
+using System.Collections;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
+using UnityEngine.XR.Interaction.Toolkit;
+using UnityEngine;
 
 public class GlobalButtonSound : MonoBehaviour
 {
-    public static GlobalButtonSound Instance { get; private set; }
+	[SerializeField]
+	private AudioClip clickSound;
 
-    [SerializeField] private AudioClip clickSound;
-    [SerializeField, Range(0f, 1f)] private float volume = 0.7f;
+	[SerializeField]
+	[Range(0f, 1f)]
+	private float volume = 0.7f;
 
-    private AudioSource audioSource;
-    private readonly HashSet<int> registeredObjects = new();
+	private AudioSource audioSource;
 
-    // Button과 XR Simple Interactable이 동시에 실행될 때 중복음을 방지
-    private float lastPlayTime = -1f;
-    private const float DuplicateBlockTime = 0.05f;
+	private readonly HashSet<int> registeredObjects = new HashSet<int>();
 
-    internal static void EnsureInitialized(AudioClip clip)
-    {
-        if (!Instance && clip)
-            new GameObject("Global Button Sound").AddComponent<GlobalButtonSound>().clickSound = clip;
-    }
+	private float lastPlayTime = -1f;
 
-    private void Awake()
-    {
-        if (Instance != null && Instance != this)
-        {
-            Destroy(gameObject);
-            return;
-        }
+	private const float DuplicateBlockTime = 0.05f;
 
-        Instance = this;
-        DontDestroyOnLoad(gameObject);
+	public static GlobalButtonSound Instance { get; private set; }
 
-        audioSource = gameObject.AddComponent<AudioSource>();
-        audioSource.playOnAwake = false;
-        audioSource.loop = false;
-        audioSource.spatialBlend = 0f;
+	internal static void EnsureInitialized(AudioClip clip)
+	{
+		if (!Instance && (bool)clip)
+		{
+			new GameObject("Global Button Sound").AddComponent<GlobalButtonSound>().clickSound = clip;
+		}
+	}
 
-        SceneManager.sceneLoaded += OnSceneLoaded;
-    }
+	private void Awake()
+	{
+		if (Instance != null && Instance != this)
+		{
+			Object.Destroy(gameObject);
+			return;
+		}
+		Instance = this;
+		Object.DontDestroyOnLoad(gameObject);
+		audioSource = gameObject.AddComponent<AudioSource>();
+		audioSource.playOnAwake = false;
+		audioSource.loop = false;
+		audioSource.spatialBlend = 1f;
+		audioSource.dopplerLevel = 0f;
+		audioSource.rolloffMode = AudioRolloffMode.Linear;
+		audioSource.minDistance = 1.5f;
+		audioSource.maxDistance = 8f;
+		SceneManager.sceneLoaded += OnSceneLoaded;
+	}
 
-    private void Start()
-    {
-        RegisterAllButtons();
-    }
+	private void Start()
+	{
+		RegisterAllButtons();
+	}
 
-    private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
-    {
-        registeredObjects.Clear();
-        StartCoroutine(RegisterAfterSceneLoaded());
-    }
+	private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+	{
+		registeredObjects.Clear();
+		StartCoroutine(RegisterAfterSceneLoaded());
+	}
 
-    private IEnumerator RegisterAfterSceneLoaded()
-    {
-        // 씬의 UI가 모두 초기화될 때까지 한 프레임 기다림
-        yield return null;
-        RegisterAllButtons();
-    }
+	private IEnumerator RegisterAfterSceneLoaded()
+	{
+		yield return null;
+		RegisterAllButtons();
+	}
 
-    private void RegisterAllButtons()
-    {
-        Button[] buttons = FindObjectsByType<Button>(
-            FindObjectsInactive.Include,
-            FindObjectsSortMode.None
-        );
+	private void RegisterAllButtons()
+	{
+		Button[] array = Object.FindObjectsByType<Button>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+		Button[] array2 = array;
+		foreach (Button button in array2)
+		{
+			int instanceID = button.GetInstanceID();
+			if (registeredObjects.Add(instanceID))
+			{
+				button.onClick.AddListener(() =>
+				{
+					PlayClickSound(button.transform);
+				});
+			}
+		}
+		XRSimpleInteractable[] array3 = Object.FindObjectsByType<XRSimpleInteractable>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+		XRSimpleInteractable[] array4 = array3;
+		foreach (XRSimpleInteractable xrButton in array4)
+		{
+			int instanceID2 = xrButton.GetInstanceID();
+			if (registeredObjects.Add(instanceID2))
+			{
+				xrButton.selectEntered.AddListener((SelectEnterEventArgs _) =>
+				{
+					PlayClickSound(xrButton.transform);
+				});
+			}
+		}
+	}
 
-        foreach (Button button in buttons)
-        {
-            int id = button.GetInstanceID();
+	public void PlayClickSound()
+	{
+		PlayClickSound(null);
+	}
 
-            if (registeredObjects.Add(id))
-                button.onClick.AddListener(PlayClickSound);
-        }
+	public void PlayClickSound(Transform origin)
+	{
+		if ((bool)origin)
+		{
+			if (origin is RectTransform rectTransform)
+			{
+				Canvas componentInParent = rectTransform.GetComponentInParent<Canvas>();
+				if ((object)componentInParent != null && componentInParent.renderMode != RenderMode.WorldSpace)
+				{
+					goto IL_0033;
+				}
+			}
+			PlayClickAt((origin is RectTransform rectTransform2) ? rectTransform2.TransformPoint(rectTransform2.rect.center) : origin.position);
+			return;
+		}
+		goto IL_0033;
+		IL_0033:
+		AudioListener audioListener = Object.FindFirstObjectByType<AudioListener>();
+		if ((bool)audioListener)
+		{
+			PlayClickAt(audioListener.transform.position + audioListener.transform.forward);
+		}
+	}
 
-        XRSimpleInteractable[] xrButtons =
-            FindObjectsByType<XRSimpleInteractable>(
-                FindObjectsInactive.Include,
-                FindObjectsSortMode.None
-            );
+	private void PlayClickAt(Vector3 position)
+	{
+		if (!(clickSound == null) && !(audioSource == null) && !(Time.unscaledTime - lastPlayTime < 0.05f))
+		{
+			lastPlayTime = Time.unscaledTime;
+			audioSource.transform.position = position;
+			audioSource.PlayOneShot(clickSound, volume);
+		}
+	}
 
-        foreach (XRSimpleInteractable xrButton in xrButtons)
-        {
-            int id = xrButton.GetInstanceID();
-
-            if (registeredObjects.Add(id))
-                xrButton.selectEntered.AddListener(_ => PlayClickSound());
-        }
-    }
-
-    public void PlayClickSound()
-    {
-        if (clickSound == null || audioSource == null)
-            return;
-
-        if (Time.unscaledTime - lastPlayTime < DuplicateBlockTime)
-            return;
-
-        lastPlayTime = Time.unscaledTime;
-        audioSource.PlayOneShot(clickSound, volume);
-    }
-
-    private void OnDestroy()
-    {
-        if (Instance == this)
-            SceneManager.sceneLoaded -= OnSceneLoaded;
-    }
+	private void OnDestroy()
+	{
+		if (Instance == this)
+		{
+			SceneManager.sceneLoaded -= OnSceneLoaded;
+		}
+	}
 }

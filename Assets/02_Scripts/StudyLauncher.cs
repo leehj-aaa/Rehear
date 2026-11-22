@@ -1,20 +1,20 @@
-using System;
-using System.Collections;
+using Rehear.Evc.Config;
+using Rehear.Evc.Contracts;
+using Rehear.Evc.Presentation;
 using System.Collections.Generic;
+using System.Collections;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
-using Rehear.Evc.Config;
-using Rehear.Evc.Contracts;
-using Rehear.Evc.Presentation;
-using UnityEngine;
+using System;
 using UnityEngine.UIElements;
+using UnityEngine;
 
 public sealed class StudyLauncher : MonoBehaviour
 {
-	private const string LinkedReactionPolicyVersion = "jev-content-backchannel-v111";
+	private const string LinkedReactionPolicyVersion = "jev-content-backchannel-v113";
 
 	private const string TestDeckDisplayName = "ReHear-Test-Slides.pdf";
 
@@ -130,21 +130,21 @@ public sealed class StudyLauncher : MonoBehaviour
 	{
 		if (!UnityEngine.Object.FindFirstObjectByType<AudioListener>())
 		{
-			gameObject.AddComponent<AudioListener>();
+			base.gameObject.AddComponent<AudioListener>();
 		}
 		GlobalButtonSound.EnsureInitialized(clickSound);
 		panelSettings = ScriptableObject.CreateInstance<PanelSettings>();
 		panelSettings.themeStyleSheet = Resources.Load<ThemeStyleSheet>("Study/StudyTheme");
-		GameObject uiObject = new GameObject("Study Controls");
-		uiObject.SetActive(value: false);
-		uiObject.transform.SetParent(transform, worldPositionStays: false);
-		UIDocument document = uiObject.AddComponent<UIDocument>();
-		document.panelSettings = panelSettings;
-		uiObject.SetActive(value: true);
-		VisualElement root = document.rootVisualElement;
-		root.styleSheets.Add(Resources.Load<StyleSheet>("Study/StudyLauncher"));
-		root.AddToClassList("study-ui");
-		root.RegisterCallback((GeometryChangedEvent evt) =>
+		GameObject gameObject = new GameObject("Study Controls");
+		gameObject.SetActive(value: false);
+		gameObject.transform.SetParent(transform, worldPositionStays: false);
+		UIDocument uIDocument = gameObject.AddComponent<UIDocument>();
+		uIDocument.panelSettings = panelSettings;
+		gameObject.SetActive(value: true);
+		VisualElement rootVisualElement = uIDocument.rootVisualElement;
+		rootVisualElement.styleSheets.Add(Resources.Load<StyleSheet>("Study/StudyLauncher"));
+		rootVisualElement.AddToClassList("study-ui");
+		rootVisualElement.RegisterCallback((GeometryChangedEvent evt) =>
 		{
 			float num = evt.newRect.height * panelSettings.scale;
 			float num2 = Mathf.Clamp(num / 640f, 0.65f, 1f);
@@ -153,12 +153,12 @@ public sealed class StudyLauncher : MonoBehaviour
 				panelSettings.scale = num2;
 			}
 		});
-		ScrollView scroll = new ScrollView();
-		scroll.AddToClassList("study-scroll");
-		root.Add(scroll);
+		ScrollView scrollView = new ScrollView();
+		scrollView.AddToClassList("study-scroll");
+		rootVisualElement.Add(scrollView);
 		card = new VisualElement();
 		card.AddToClassList("study-card");
-		scroll.Add(card);
+		scrollView.Add(card);
 		if (AudienceExperiment.Study == null)
 		{
 			SuggestParticipantId();
@@ -169,12 +169,12 @@ public sealed class StudyLauncher : MonoBehaviour
 	private void BuildView()
 	{
 		card.Clear();
-		VisualElement glow = new VisualElement
+		VisualElement visualElement = new VisualElement
 		{
 			pickingMode = PickingMode.Ignore
 		};
-		glow.AddToClassList("study-glow");
-		card.Add(glow);
+		visualElement.AddToClassList("study-glow");
+		card.Add(visualElement);
 		AddLabel(card, "연구 진행자 윤보라", "study-byline");
 		StudyRecorder study = AudienceExperiment.Study;
 		if (study == null || AudienceExperiment.IsComplete || AudienceExperiment.Aborted || study.WriteError != null)
@@ -226,13 +226,13 @@ public sealed class StudyLauncher : MonoBehaviour
 		}
 		AddLabel(card, (AudienceExperiment.Aborted || study.WriteError != null) ? "실험 중단" : "실험 완료", "study-title");
 		AddLabel(card, "기록 위치", "study-section");
-		TextField folder = new TextField
+		TextField textField = new TextField
 		{
 			value = study.Folder,
 			isReadOnly = true
 		};
-		folder.AddToClassList("study-field");
-		card.Add(folder);
+		textField.AddToClassList("study-field");
+		card.Add(textField);
 		if (study.WriteError != null)
 		{
 			AddLabel(card, "로그 저장 오류 · " + study.WriteError, "study-status");
@@ -332,26 +332,26 @@ public sealed class StudyLauncher : MonoBehaviour
 		AddLabel(card, "VR 발표 실험", "study-title");
 		AddLabel(card, "연구 ID는 자동 발급됩니다. 테스트하려면 연구 ID에 000을 입력해 주세요.", "study-description");
 		AddLabel(card, "발표 자료", "study-section");
-		VisualElement decks = new VisualElement();
-		decks.AddToClassList("study-decks");
-		card.Add(decks);
-		AddDeck(decks, 0);
-		AddDeck(decks, 1);
+		VisualElement visualElement = new VisualElement();
+		visualElement.AddToClassList("study-decks");
+		card.Add(visualElement);
+		AddDeck(visualElement, 0);
+		AddDeck(visualElement, 1);
 		AddLabel(card, "참가자 연구 ID", "study-section");
-		TextField field = new TextField
+		TextField textField = new TextField
 		{
 			value = participant,
 			maxLength = 32
 		};
-		field.textEdition.placeholder = "연구 ID 또는 테스트 코드 000";
-		field.AddToClassList("study-field");
-		field.RegisterValueChangedCallback((ChangeEvent<string> evt) =>
+		textField.textEdition.placeholder = "연구 ID 또는 테스트 코드 000";
+		textField.AddToClassList("study-field");
+		textField.RegisterValueChangedCallback((ChangeEvent<string> evt) =>
 		{
 			participant = evt.newValue;
 			error = null;
 			RefreshRegistration();
 		});
-		card.Add(field);
+		card.Add(textField);
 		Toggle toggle = new Toggle
 		{
 			text = "발표 음성 처리에 대한 참가자 동의를 확인했습니다.",
@@ -420,37 +420,37 @@ public sealed class StudyLauncher : MonoBehaviour
 
 	private void AddDeck(VisualElement parent, int slot)
 	{
-		VisualElement column = new VisualElement();
-		column.AddToClassList("study-deck-column");
-		parent.Add(column);
-		Button deck = CreateButton(() =>
+		VisualElement visualElement = new VisualElement();
+		visualElement.AddToClassList("study-deck-column");
+		parent.Add(visualElement);
+		Button button = CreateButton(() =>
 		{
 			ImportDeck(slot);
 		});
-		deck.tooltip = $"발표 자료 {slot + 1} PDF 선택";
-		deck.AddToClassList("study-deck");
-		VisualElement icon = new VisualElement
+		button.tooltip = $"발표 자료 {slot + 1} PDF 선택";
+		button.AddToClassList("study-deck");
+		VisualElement visualElement2 = new VisualElement
 		{
 			pickingMode = PickingMode.Ignore
 		};
-		icon.AddToClassList("study-upload-icon");
-		deck.Add(icon);
-		pdfTitles[slot] = AddLabel(deck, $"PDF {slot + 1} 선택", "study-deck-title");
-		pdfStatuses[slot] = AddLabel(deck, "", "study-deck-status");
-		pdfButtons[slot] = deck;
-		column.Add(deck);
-		DropdownField speechLanguage = new DropdownField("발표 언어", new List<string> { "선택해 주세요", "한국어", "English (US)", "중국어 (표준어)" }, 0)
+		visualElement2.AddToClassList("study-upload-icon");
+		button.Add(visualElement2);
+		pdfTitles[slot] = AddLabel(button, $"PDF {slot + 1} 선택", "study-deck-title");
+		pdfStatuses[slot] = AddLabel(button, "", "study-deck-status");
+		pdfButtons[slot] = button;
+		visualElement.Add(button);
+		DropdownField dropdownField = new DropdownField("발표 언어", new List<string> { "선택해 주세요", "한국어", "English (US)", "중국어 (표준어)" }, 0)
 		{
 			name = $"deck-{slot + 1}-speech-language"
 		};
-		speechLanguage.AddToClassList("study-deck-language");
-		speechLanguage.RegisterValueChangedCallback((ChangeEvent<string> _) =>
+		dropdownField.AddToClassList("study-deck-language");
+		dropdownField.RegisterValueChangedCallback((ChangeEvent<string> _) =>
 		{
 			error = null;
 			RefreshRegistration();
 		});
-		speechLanguages[slot] = speechLanguage;
-		column.Add(speechLanguage);
+		speechLanguages[slot] = dropdownField;
+		visualElement.Add(dropdownField);
 	}
 
 	private string SpeechLanguageForDeck(int slot)
@@ -496,33 +496,33 @@ public sealed class StudyLauncher : MonoBehaviour
 		{
 			num = 0;
 		}
-		bool hasDecks = (byte)num != 0;
-		bool hasLanguages = SpeechLanguageForDeck(0) != null && SpeechLanguageForDeck(1) != null;
+		bool flag = (byte)num != 0;
+		bool flag2 = SpeechLanguageForDeck(0) != null && SpeechLanguageForDeck(1) != null;
 		startButton.Q<Label>(null, "study-primary-title").text = (isTest ? "테스트 시작" : "실험 시작");
-		startButton.SetEnabled(((!importing && !checkingServer) & hasDecks & hasLanguages) && !string.IsNullOrWhiteSpace(participant) && consent);
-		string status = error;
+		startButton.SetEnabled(((!importing && !checkingServer) & flag & flag2) && !string.IsNullOrWhiteSpace(participant) && consent);
+		string text = error;
 		if (checkingServer)
 		{
-			status = "실험 서버를 확인하는 중…";
+			text = "실험 서버를 확인하는 중…";
 		}
 		if (importing)
 		{
-			status = "PDF 페이지를 불러오는 중…";
+			text = "PDF 페이지를 불러오는 중…";
 		}
-		if (((status == null) & hasDecks) && !hasLanguages)
+		if (((text == null) & flag) && !flag2)
 		{
-			status = "자료 1과 자료 2의 발표 언어를 각각 선택해 주세요.";
+			text = "자료 1과 자료 2의 발표 언어를 각각 선택해 주세요.";
 		}
-		if ((status == null) & isTest)
+		if ((text == null) & isTest)
 		{
-			status = (hasDecks ? "연동형 발표를 바로 시작합니다." : "테스트 발표에 사용할 PDF를 선택하세요.");
+			text = (flag ? "연동형 발표를 바로 시작합니다." : "테스트 발표에 사용할 PDF를 선택하세요.");
 		}
-		if (status == null && !StudyPdfImport.CanChooseFile && !hasDecks)
+		if (text == null && !StudyPdfImport.CanChooseFile && !flag)
 		{
-			status = "발표 자료는 Unity에서 미리 등록할 수 있습니다.";
+			text = "발표 자료는 Unity에서 미리 등록할 수 있습니다.";
 		}
-		registrationStatus.text = status ?? "";
-		registrationStatus.style.display = ((status == null) ? DisplayStyle.None : DisplayStyle.Flex);
+		registrationStatus.text = text ?? "";
+		registrationStatus.style.display = ((text == null) ? DisplayStyle.None : DisplayStyle.Flex);
 	}
 
 	private void RefreshDeck(int slot, Texture2D[] slides)
@@ -545,9 +545,9 @@ public sealed class StudyLauncher : MonoBehaviour
 				}
 			}
 		}
-		string filename = (string)obj;
+		string text = (string)obj;
 		pdfTitles[slot].text = (isTest ? $"테스트 PDF {slot + 1}" : $"PDF {slot + 1} 선택");
-		pdfStatuses[slot].text = ((slides != null && slides.Length != 0) ? string.Format("{0} ({1}쪽)", filename ?? "미리 등록된 자료", slides.Length) : "선택된 파일 없음");
+		pdfStatuses[slot].text = ((slides != null && slides.Length != 0) ? string.Format("{0} ({1}쪽)", text ?? "미리 등록된 자료", slides.Length) : "선택된 파일 없음");
 		pdfButtons[slot].EnableInClassList("study-deck--test", isTest);
 		pdfButtons[slot].SetEnabled(!importing && !checkingServer && StudyPdfImport.CanChooseFile);
 		speechLanguages[slot].SetEnabled(!importing && !checkingServer);
@@ -569,12 +569,12 @@ public sealed class StudyLauncher : MonoBehaviour
 		Button button = CreateButton(action);
 		button.AddToClassList("study-primary");
 		AddLabel(button, title, "study-primary-title");
-		VisualElement arrow = new VisualElement
+		VisualElement visualElement = new VisualElement
 		{
 			pickingMode = PickingMode.Ignore
 		};
-		arrow.AddToClassList("study-arrow");
-		button.Add(arrow);
+		visualElement.AddToClassList("study-arrow");
+		button.Add(visualElement);
 		card.Add(button);
 		return button;
 	}
@@ -697,11 +697,11 @@ public sealed class StudyLauncher : MonoBehaviour
 		{
 			return;
 		}
-		foreach (Texture2D slide in slides)
+		foreach (Texture2D texture2D in slides)
 		{
-			if ((bool)slide)
+			if ((bool)texture2D)
 			{
-				UnityEngine.Object.Destroy(slide);
+				UnityEngine.Object.Destroy(texture2D);
 			}
 		}
 	}
@@ -848,32 +848,32 @@ public sealed class StudyLauncher : MonoBehaviour
 
 	private List<StudyTrace> LoadControlTracePool()
 	{
-		List<StudyTrace> pool = new List<StudyTrace>();
-		string folder = Path.Combine(StudyRecorder.Root, "_control-traces");
-		if (!Directory.Exists(folder))
+		List<StudyTrace> list = new List<StudyTrace>();
+		string path = Path.Combine(StudyRecorder.Root, "_control-traces");
+		if (!Directory.Exists(path))
 		{
-			return pool;
+			return list;
 		}
-		foreach (string file in Directory.GetFiles(folder, "*.json").OrderBy((string path) => path, StringComparer.Ordinal))
+		foreach (string item in Directory.GetFiles(path, "*.json").OrderBy((string result) => result, StringComparer.Ordinal))
 		{
 			StudyTrace trace = null;
 			try
 			{
-				trace = JsonUtility.FromJson<StudyTrace>(File.ReadAllText(file));
+				trace = JsonUtility.FromJson<StudyTrace>(File.ReadAllText(item));
 			}
 			catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
 			{
 			}
-			if (IsValidControlTrace(trace) && trace.mapping_rule_version == mappingRuleVersion && trace.animation_set_version == animationSetVersion && trace.reaction_policy_version == "jev-content-backchannel-v111" && pool.All((StudyTrace item) => item.source_session_id != trace.source_session_id))
+			if (IsValidControlTrace(trace) && trace.mapping_rule_version == mappingRuleVersion && trace.animation_set_version == animationSetVersion && trace.reaction_policy_version == "jev-content-backchannel-v113" && list.All((StudyTrace item) => item.source_session_id != trace.source_session_id))
 			{
-				pool.Add(trace);
+				list.Add(trace);
 			}
 			else
 			{
-				Debug.LogWarning("[Study] Comparison recording not used: " + Path.GetFileName(file));
+				Debug.LogWarning("[Study] Comparison recording not used: " + Path.GetFileName(item));
 			}
 		}
-		return pool;
+		return list;
 	}
 
 	private bool IsValidControlTrace(StudyTrace trace)
