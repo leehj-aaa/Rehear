@@ -26,7 +26,7 @@ namespace Rehear.Evc.Audience
 
 		private const double StudyListeningGap = 9.0;
 
-		internal const string StudyPacingVersion = "study-motion-pacing-v3";
+		internal const string StudyPacingVersion = "study-motion-pacing-v4";
 
 		private const double KeyPointMotionMaxDelay = 2.4;
 
@@ -68,6 +68,8 @@ namespace Rehear.Evc.Audience
 		private double nextIndependentStart;
 
 		private double evaluationMotionUntil;
+		private double roomBackgroundMotionUntil;
+		private readonly Dictionary<string, double> listenerBackgroundMotionUntil = new(StringComparer.Ordinal);
 
 		private bool audienceSpeechTurnActive;
 
@@ -289,7 +291,7 @@ namespace Rehear.Evc.Audience
 			}
 		}
 
-		public void HandleIndependentReaction(AudienceReactionResponse response)
+		public void HandleIndependentReaction(AudienceReactionResponse response, Func<bool> isCurrent = null)
 		{
 			if (response == null)
 			{
@@ -383,7 +385,7 @@ namespace Rehear.Evc.Audience
 			{
 				speechPoint = 1;
 			}
-			HandleCommands(request_id, commands, independent: true, (byte)sustainedQuiet != 0, (byte)speechPoint != 0 || deliveryCue, text == "sustained_quiet_check" || text == "sustained_quiet_disengagement" || text == "sustained_quiet_rear_conversation", flag, flag2, flag4, flag8 || text == "sustained_quiet_check" || text == "sustained_quiet_rear_conversation", null, immediateLocalResponse: false, flag3);
+			HandleCommands(request_id, commands, independent: true, (byte)sustainedQuiet != 0, (byte)speechPoint != 0 || deliveryCue, text == "sustained_quiet_check" || text == "sustained_quiet_disengagement" || text == "sustained_quiet_rear_conversation", flag, flag2, flag4, flag8 || text == "sustained_quiet_check" || text == "sustained_quiet_rear_conversation", isCurrent, immediateLocalResponse: false, flag3);
 		}
 
 		internal static bool IsRecordingPoint(string trigger)
@@ -651,7 +653,8 @@ namespace Rehear.Evc.Audience
 				return;
 			}
 			double elapsedSeconds = clock.ElapsedSeconds;
-			evaluationMotionUntil = Math.Max(evaluationMotionUntil, elapsedSeconds + duration);
+			roomBackgroundMotionUntil = Math.Max(roomBackgroundMotionUntil, elapsedSeconds + duration);
+			evaluationMotionUntil = Math.Max(evaluationMotionUntil, roomBackgroundMotionUntil);
 			if (interruptRecording)
 			{
 				recordingPointUntil.Clear();
@@ -659,11 +662,22 @@ namespace Rehear.Evc.Audience
 			AudienceAgent[] array = agents;
 			foreach (AudienceAgent audienceAgent in array)
 			{
-				if ((bool)audienceAgent && (string.IsNullOrEmpty(audienceAgent.AgentId) || !recordingPointUntil.TryGetValue(audienceAgent.AgentId, out var value) || elapsedSeconds >= value))
-				{
-					audienceAgent.YieldBackgroundGesture();
-				}
+				YieldUnprotectedBackgroundGesture(audienceAgent, elapsedSeconds);
 			}
+		}
+
+		private void ProtectListenerBackgroundGesture(string actor, double until)
+		{
+			double current = listenerBackgroundMotionUntil.GetValueOrDefault(actor);
+			listenerBackgroundMotionUntil[actor] = Math.Max(current, until);
+			evaluationMotionUntil = Math.Max(evaluationMotionUntil, until);
+			YieldUnprotectedBackgroundGesture(agentLookup[actor], clock.ElapsedSeconds);
+		}
+
+		private void YieldUnprotectedBackgroundGesture(AudienceAgent agent, double now)
+		{
+			if (agent && (string.IsNullOrEmpty(agent.AgentId) || now >= recordingPointUntil.GetValueOrDefault(agent.AgentId)))
+				agent.YieldBackgroundGesture();
 		}
 
 		private void HandleCommands(string requestId, IReadOnlyList<UnityCommandDto> commands, bool independent, bool sustainedQuiet = false, bool speechPoint = false, bool sustainedSilence = false, bool recordingPoint = false, bool logicalContradiction = false, bool keyPoint = false, bool immediateSpeechPoint = false, Func<bool> isCurrent = null, bool immediateLocalResponse = false, bool groundedCriticalAppraisal = false)
@@ -785,7 +799,7 @@ namespace Rehear.Evc.Audience
 						num6 = Math.Max(num6, value3);
 					}
 					speechPointUntil[item2] = num6;
-					ProtectBackgroundGestures(num6 - clock.ElapsedSeconds + 1.0);
+					ProtectListenerBackgroundGesture(item2, num6 + 1.0);
 				}
 			}
 			else
@@ -820,6 +834,8 @@ namespace Rehear.Evc.Audience
 			latestAgentVersion.Clear();
 			nextIndependentStart = 0.0;
 			evaluationMotionUntil = 0.0;
+			roomBackgroundMotionUntil = 0.0;
+			listenerBackgroundMotionUntil.Clear();
 			speechPointUntil.Clear();
 			recordingPointUntil.Clear();
 			UpdateAudienceSpeechTurn(active: false);
@@ -983,8 +999,11 @@ namespace Rehear.Evc.Audience
 				}
 				yield break;
 			}
-			bool backgroundGesture = IsBackgroundGesture(commands[0]);
-			if (audienceSpeechTurnActive || (backgroundGesture && !recordingPoint && clock.ElapsedSeconds < evaluationMotionUntil))
+			double dispatchTime = clock.ElapsedSeconds;
+			bool protectedBackground = IsBackgroundGesture(commands[0]) && !recordingPoint &&
+				(dispatchTime < roomBackgroundMotionUntil ||
+				(!immediateSpeechPoint && dispatchTime < listenerBackgroundMotionUntil.GetValueOrDefault(actor)));
+			if (audienceSpeechTurnActive || protectedBackground)
 			{
 				foreach (UnityCommandDto command6 in commands)
 				{
@@ -1063,7 +1082,7 @@ namespace Rehear.Evc.Audience
 				}
 				if (IsEvaluationMotion(command7))
 				{
-					ProtectBackgroundGestures((double)command7.duration + 1.0);
+					ProtectListenerBackgroundGesture(command7.agent_id, now + command7.duration + 1.0);
 				}
 				activeLayers[layerKey] = new LayerReservation
 				{
@@ -1188,6 +1207,8 @@ namespace Rehear.Evc.Audience
 			switch (command.selected_behavior_id)
 			{
 			case "ACT_01":
+			case "ACT_03":
+			case "ACT_04":
 			case "ACT_05":
 			case "ACT_06":
 			case "ACT_07":

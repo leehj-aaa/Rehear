@@ -1039,7 +1039,7 @@ namespace Rehear.Evc.Presentation
 					event_type = "round_started",
 					start_attempt = attempt,
 					startup_elapsed_sec = startup.Elapsed.TotalSeconds,
-					audience_pacing_version = "study-motion-pacing-v3"
+					audience_pacing_version = AudienceReactionCoordinator.StudyPacingVersion
 				});
 				if (!useRandomAudienceReactions && startResponse.independent_reactions && audienceCoordinator != null)
 				{
@@ -1060,11 +1060,8 @@ namespace Rehear.Evc.Presentation
 						{
 							study?.RecordOpportunity(response, clock.ElapsedSeconds, replay: false);
 						}
-						if (study != null)
-						{
-							FilterStudyReactionCommands(response);
-						}
-						audienceCoordinator.HandleIndependentReaction(response);
+						var isCurrent = study != null ? FilterStudyReactionCommands(response) : null;
+						audienceCoordinator.HandleIndependentReaction(response, isCurrent);
 					}, (string message) =>
 					{
 						study?.Record(new StudyEvent
@@ -1123,11 +1120,11 @@ namespace Rehear.Evc.Presentation
 			}
 		}
 
-		private void FilterStudyReactionCommands(AudienceReactionResponse response)
+		private Func<bool> FilterStudyReactionCommands(AudienceReactionResponse response)
 		{
 			if (response.commands == null || response.commands.Length == 0)
 			{
-				return;
+				return null;
 			}
 			string text = response.study_decision?.intended_trigger;
 			int num;
@@ -1208,6 +1205,10 @@ namespace Rehear.Evc.Presentation
 				}
 				return !flag2 && !expiredSlide && !expiredQuiet && !repeatedHesitation && !resumedAfterHesitation;
 			}).ToArray();
+			if (!flag || response.commands.Length == 0)
+				return null;
+			int quietCaptureEnd = quietEvidenceCaptureEnd;
+			return () => !audienceSpeechTurnActive && !PresenterResumed(quietCaptureEnd);
 		}
 
 		private static string ToUserMessage(Exception exception)

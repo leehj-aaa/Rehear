@@ -20,7 +20,7 @@ import types
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
-LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v115'
+LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v116'
 APPROVAL_MOTIONS = ('RX_11.approving_nod', 'RX_12.slide_to_speaker_nod', 'EM_01.soft_approval_nod', 'AL_01.agreement_nod')
 RECORDING_APPROVAL_MOTIONS = {'ACT_09': 'RX_13.note_nod', 'ACT_01': 'RX_14.typing_nod'}
 AUTHORED_APPROVAL_SECONDS = {'RX_11.approving_nod': 4.6, 'RX_12.slide_to_speaker_nod': 5.4,
@@ -143,6 +143,9 @@ def create_app(backend, *, live_evaluator=None):
         # closed posture within 28 s. A few disengaging reads as a stalled talk, all ten as hostility.
         CLOSED_POSTURE = 'EM_07.closed_posture_negative'
         CLOSED_POSTURE_ROOM_LIMIT = 3
+        MID_TALK_QUIET_SECONDS = 7.0
+        MID_TALK_QUIET_MAX_ENGAGEMENT = -.14
+        MID_TALK_MIN_SPEECH_SECONDS = 8.0
         CRITICAL_LOOK = 'EM_05.cold_monitoring'
         SKEPTICAL_LOOK = 'EM_05.skeptical_monitoring'
         CRITICAL_FOLLOWUP_MAX_AGE = 15.0
@@ -167,6 +170,14 @@ def create_app(backend, *, live_evaluator=None):
                     listener.quiet_seconds >= self.QUIET_CHECK_SECONDS and listener.agent.state.E >= -.22 and
                     listener.action_until <= now and now - self.last_transient >= self.TRANSIENT_ROOM_GAP):
                 return 1, 'AL_02', 'AL_02.slight_head_tilt_check'
+            if (reaction is None and self.speech_pace is not None and evidence.is_quiet and
+                    self.latest_evidence_is_quiet and self.quiet_stage == 1 and
+                    self.yawn_speech_seconds >= self.MID_TALK_MIN_SPEECH_SECONDS and
+                    listener.quiet_seconds >= self.MID_TALK_QUIET_SECONDS and
+                    listener.agent.state.E <= self.MID_TALK_QUIET_MAX_ENGAGEMENT and
+                    listener.agent.agent_id != self.quiet_check_listener and
+                    listener.action_until <= now and now - self.last_transient >= self.TRANSIENT_ROOM_GAP):
+                reaction = (2, 'EM_07', self.CLOSED_POSTURE)
             if reaction and reaction[2] == self.CLOSED_POSTURE and self._quiet_closed_posture_unavailable(listener):
                 return None
             return reaction
@@ -410,6 +421,10 @@ def create_app(backend, *, live_evaluator=None):
             if result[2].intended_trigger == 'sustained_quiet_check':
                 # The single body command starts the tilt, facial expression and vocal cue together.
                 result[1][:] = [command for command in result[1] if command.layer == 'Body']
+            if result[2].intended_trigger == 'sustained_quiet_disengagement':
+                result[2].trigger_threshold['quiet_evidence_seconds'] = round(listener.quiet_seconds, 2)
+                if listener.quiet_seconds < self.QUIET_DISENGAGEMENT_SECONDS:
+                    result[2].trigger_threshold['quiet_disengagement_min'] = self.MID_TALK_QUIET_SECONDS
             if self.speech_pace is not None:
                 if delivery_turn:
                     delivery = self.speech_pace.add_reaction(self, listener, evidence, now, result,
@@ -483,7 +498,7 @@ def create_app(backend, *, live_evaluator=None):
             if evidence.step != self.last_publish_step or not 0 <= now - evidence.context.client_time_s <= 3.5:
                 return False
             if evidence.is_quiet:
-                return self.room_quiet_seconds >= self.QUIET_DISENGAGEMENT_SECONDS
+                return self.room_quiet_seconds >= self.quiet_disengagement_threshold
             metrics = evidence.metrics
             if self._flat_delivery(evidence):
                 return True
@@ -495,6 +510,11 @@ def create_app(backend, *, live_evaluator=None):
             pace = self.speech_pace
             return ((pace.rate is not None and pace.rate <= pace.SLOW_MAX) or
                     (pace.delivery_strained and pace.delivery_wps <= pace.SLOW_MAX))
+
+        @property
+        def quiet_disengagement_threshold(self):
+            return (self.MID_TALK_QUIET_SECONDS if self.yawn_speech_seconds >= self.MID_TALK_MIN_SPEECH_SECONDS
+                    else self.QUIET_DISENGAGEMENT_SECONDS)
 
         def _flat_delivery(self, evidence):
             return (self.speech_pace is not None and self.speech_pace.flat_pitch_seconds >= 8.0 and
