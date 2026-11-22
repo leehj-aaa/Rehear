@@ -221,6 +221,10 @@ public sealed class ConferenceSeatLayout : MonoBehaviour
 		int[] array4 = SideOrder(ChairCapacity, left: false);
 		int[] source = array4.Where((int index) => index < count).Take(3).ToArray();
 		Renderer component = table.GetComponent<Renderer>();
+		var tableExtents = table.GetComponent<MeshFilter>().sharedMesh.bounds.extents;
+		float tableHalfWidth = Mathf.Abs(Vector3.Dot(table.TransformVector(Vector3.right * tableExtents.x), vector6))
+			+ Mathf.Abs(Vector3.Dot(table.TransformVector(Vector3.up * tableExtents.y), vector6))
+			+ Mathf.Abs(Vector3.Dot(table.TransformVector(Vector3.forward * tableExtents.z), vector6));
 		for (int num3 = 0; num3 < 10; num3++)
 		{
 			seatPool[num3].LaptopBlockedByLayout = source.Contains(num3);
@@ -284,6 +288,24 @@ public sealed class ConferenceSeatLayout : MonoBehaviour
 			if (count == 6 && (bool)seatPool[num3].laptopAnchor)
 			{
 				seatPool[num3].laptopAnchor.position = seatPool[num3].transform.TransformPoint(laptopOffsets[num3]);
+			}
+			if (num3 != 2 && num3 != 3)
+			{
+				float side = Array.IndexOf(array3, num3) >= 0
+					? Mathf.Sign(Vector3.Dot(originalChairs[0] - fixedTableCenter, vector6))
+					: Mathf.Sign(Vector3.Dot(originalChairs[5] - fixedTableCenter, vector6));
+				Vector3 outward = vector6 * side;
+				float seatDistance = Vector3.Dot(seatPool[num3].transform.position - vector4, outward);
+				const float pelvisClearance = 0.18f;
+				if (seatDistance < tableHalfWidth + pelvisClearance)
+				{
+					var correction = outward * (tableHalfWidth + pelvisClearance - seatDistance);
+					chairs[num3].position += correction;
+					var anchor = seatPool[num3].laptopAnchor;
+					var laptopPosition = anchor ? anchor.position : Vector3.zero;
+					seatPool[num3].transform.position += correction;
+					if (anchor) anchor.position = laptopPosition;
+				}
 			}
 		}
 		for (int num11 = 0; num11 < array.Length; num11++)

@@ -848,6 +848,8 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 
 	private AudienceSeatAssignment seatAssignment;
 
+	private AudienceSeatedPose seatedPose;
+
 	private bool chairBackCorrectionApplied;
 
 	private Vector3 chairBackSpinePosition;
@@ -1666,6 +1668,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 	private void OnEnable()
 	{
 		EnsureSeatFacingTiming();
+		seatedPose = GetComponent<AudienceSeatedPose>();
 		seatFacingYawVelocity = 0f;
 		legHold?.Reset();
 		if (Application.isPlaying)
@@ -1734,12 +1737,38 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 			if (!questionPaused)
 			{
 				ApplyEngagementLean(Time.deltaTime);
+				KeepSeatedMotionAtChair();
 				ApplyPropPoses();
 				if (followComprehensionMouth && (bool)vocalAudio && vocalAudio.isPlaying && !AudioListener.pause)
 				{
 					ApplyComprehensionMouth(vocalAudio.timeSamples, vocalAudio.clip.frequency);
 				}
 			}
+		}
+	}
+
+	private void KeepSeatedMotionAtChair()
+	{
+		var seat = seatAssignment ? seatAssignment.Seat : null;
+		if (!seat || !seatedPose) return;
+
+		var expectedRoot = seat.transform.position - transform.TransformVector(seatedPose.localHip);
+		if ((transform.position - expectedRoot).sqrMagnitude > 0.12f * 0.12f)
+		{
+			transform.position = expectedRoot;
+		}
+
+		CacheSeatedBones();
+		if (!seatAdjustPelvis) return;
+
+		Vector3 offset = seat.transform.InverseTransformPoint(seatAdjustPelvis.position);
+		const float maxPlanarTravel = 0.26f;
+		const float maxVerticalTravel = 0.19f;
+		var planar = Vector2.ClampMagnitude(new Vector2(offset.x, offset.z), maxPlanarTravel);
+		var bounded = new Vector3(planar.x, Mathf.Clamp(offset.y, -maxVerticalTravel, maxVerticalTravel), planar.y);
+		if ((bounded - offset).sqrMagnitude > 0.0001f)
+		{
+			seatAdjustPelvis.position = seat.transform.TransformPoint(bounded);
 		}
 	}
 
