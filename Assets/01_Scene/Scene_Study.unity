@@ -58,8 +58,8 @@ MonoBehaviour:
   subtopic2: local_deck_2
   taskDurationSeconds: 180
   frameworkVersion: pilot
-  mappingRuleVersion: pilot-playback-v5
-  animationSetVersion: pilot-authored-ct-v2
+  mappingRuleVersion: pilot-playback-v7
+  animationSetVersion: pilot-authored-ct-v3
   studyLocation: lab
   headsetModel: Meta Quest 3
   fixedControlTrace: {fileID: 4900000, guid: 8c3d950d7edf4ff59d5f3dd377e0c444, type: 3}
