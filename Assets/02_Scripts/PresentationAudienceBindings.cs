@@ -453,7 +453,7 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 
 	private const float ClosingApplauseVolume = 0.09f;
 
-	private const float ClosingApplauseDuration = 2.4f;
+	private const float ClosingApplauseDuration = 2.8f;
 
 	private const string ClosingApplauseCue = "closing_applause";
 
@@ -903,7 +903,7 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 				center = ((audience.Length != 0) ? (center / audience.Length) : transform.position);
 				source = CreateClosingApplauseSource(center + Vector3.up * 1.1f);
 				source.Play();
-				RecordClosingApplause(study, roundTime, "audio_onset", 0.09f);
+				RecordClosingApplause(study, roundTime, "audio_onset", source.volume);
 			}
 			else
 			{
@@ -915,7 +915,7 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 			}
 			float[] output = ((study != null && (bool)source) ? new float[256] : null);
 			double start = Time.unscaledTimeAsDouble;
-			float duration = (source ? Mathf.Min(2.4f, closingApplause.length) : 2.4f);
+			float duration = source ? Mathf.Min(ClosingApplauseDuration, closingApplause.length) : ClosingApplauseDuration;
 			while ((bool)this && isActiveAndEnabled)
 			{
 				float elapsed = (float)(Time.unscaledTimeAsDouble - start);
@@ -926,8 +926,8 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 				if ((bool)source)
 				{
 					float envelope = Mathf.Min(elapsed / 0.2f, (duration - elapsed) / 0.5f);
-					source.volume = 0.09f * Mathf.SmoothStep(0f, 1f, envelope);
-					if (output != null && source.isPlaying && !AudioListener.pause && AudioListener.volume > 0.001f)
+					source.volume = ClosingApplauseVolume * Mathf.SmoothStep(0f, 1f, envelope);
+					if (output != null && source.isPlaying && AudioListener.volume > 0.001f)
 					{
 						source.GetOutputData(output, 0);
 						float peak = 0f;
@@ -947,7 +947,9 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 			}
 			if (output != null)
 			{
-				RecordClosingApplause(study, roundTime + (double)duration, "audio_no_output", 0f, (AudioListener.pause || AudioListener.volume <= 0.001f) ? "listener_paused_or_muted" : "no_signal_from_source");
+				RecordClosingApplause(study, roundTime + (double)duration, "audio_no_output", 0f,
+					AudioListener.volume <= 0.001f ? "listener_muted" :
+					closingApplause.loadState != AudioDataLoadState.Loaded ? "clip_data_not_loaded" : "no_signal_from_source");
 			}
 		}
 		finally
@@ -980,8 +982,9 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 		audioSource.minDistance = 3f;
 		audioSource.maxDistance = 15f;
 		audioSource.spread = 70f;
-		audioSource.priority = 24;
-		audioSource.volume = 0f;
+		audioSource.priority = 16;
+		audioSource.ignoreListenerPause = true;
+		audioSource.volume = ClosingApplauseVolume * 0.15f;
 		return audioSource;
 	}
 
@@ -1001,6 +1004,10 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 
 	private void Start()
 	{
+		if (closingApplause && closingApplause.loadState == AudioDataLoadState.Unloaded)
+		{
+			closingApplause.LoadAudioData();
+		}
 		PresentationFlowController presentationFlowController = UnityEngine.Object.FindFirstObjectByType<PresentationFlowController>();
 		if (!presentationFlowController || presentationFlowController.gameObject.scene != gameObject.scene)
 		{
@@ -2259,7 +2266,7 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 
 	private void Update()
 	{
-		SampleTestFrameTiming();
+		SampleStudyFrameTiming();
 		UpdateLiveReply();
 		UpdateSeatedRustle();
 		if ((bool)presentationFlow)
@@ -2327,9 +2334,9 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 		UpdateStudyListeningMotion();
 	}
 
-	private void SampleTestFrameTiming()
+	private void SampleStudyFrameTiming()
 	{
-		if (!PresentationGazeIsRunning || presentationFlow.Study?.ParticipantId != "000")
+		if (!PresentationGazeIsRunning || presentationFlow.Study == null)
 		{
 			frameTimingCount = (frameTimingSlowCount = 0);
 			frameTimingSeconds = (frameTimingWorst = 0f);
