@@ -108,6 +108,22 @@ namespace Rehear.Evc.Tests
         }
 
         [Test]
+        public void PresenterGaze_ComparesEachSpeechWindowWithTheRecentPresenterBaseline()
+        {
+            var gaze = new PresenterGazeAssessment();
+            for (int i = 0; i <= 150; i++)
+            {
+                gaze.Observe(i / 10.0, i < 100 ? PresenterGazeTarget.Slide :
+                    i < 130 ? PresenterGazeTarget.Audience : PresenterGazeTarget.Away);
+            }
+            Assert.That(gaze.ScoreRelativeToRecentGaze(8, 10), Is.Zero);
+            Assert.That(gaze.ScoreRelativeToRecentGaze(10, 12), Is.EqualTo(.35f).Within(.0001));
+            Assert.That(gaze.ScoreRelativeToRecentGaze(14, 15), Is.LessThan(-.3f));
+            gaze.Reset();
+            Assert.That(gaze.ScoreRelativeToRecentGaze(14, 15), Is.Null);
+        }
+
+        [Test]
         public void AudienceProfile_ReadsIndividualInterestAndKnowledgeFromServer()
         {
             var response = JsonUtility.FromJson<SmartStartResponse>(

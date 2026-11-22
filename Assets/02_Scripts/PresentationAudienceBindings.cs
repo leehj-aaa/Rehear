@@ -1833,14 +1833,17 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 			num = (num10 = -1);
 			flag2 = (flag3 = false);
 		}
-		if (flag)
-		{
-			presentationFlow.ObservePresenterGaze((flag2 | flag3) ? PresenterGazeTarget.Slide : ((num10 >= 0) ? PresenterGazeTarget.Audience : (flag4 ? PresenterGazeTarget.Away : PresenterGazeTarget.Unavailable)));
-		}
 		GazePromptTarget gazePromptTarget = (flag ? GetPodiumGazeTarget(ray, (flag2 || num10 >= 0) ? num11 : 20f) : GazePromptTarget.None);
 		if ((gazePromptTarget == GazePromptTarget.None) & flag2)
 		{
 			gazePromptTarget = GazePromptTarget.WallSlide;
+		}
+		if (flag)
+		{
+			PresenterGazeTarget target = flag2 || flag3 || gazePromptTarget != GazePromptTarget.None
+				? PresenterGazeTarget.Slide
+				: num10 >= 0 ? PresenterGazeTarget.Audience : flag4 ? PresenterGazeTarget.Away : PresenterGazeTarget.Unavailable;
+			presentationFlow.ObservePresenterGaze(target);
 		}
 		UpdatePromptGazeReminder(flag & flag4, gazePromptTarget, num10 >= 0 && gazePromptTarget == GazePromptTarget.None);
 		if (!canUseContextGaze)

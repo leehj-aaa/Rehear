@@ -29,10 +29,10 @@ TYPING_ENGAGEMENT_MIN = -.10
 HANDWRITING_CLARITY_MIN = -.10
 FOLLOWED_EXPLANATION_CLARITY_MIN = -.05
 ENGAGEMENT_MIN = .0
-ROOM_GAP = 8.0
-LISTENER_GAP = 42.0
+ROOM_GAP = 7.5
+LISTENER_GAP = 24.0
 FOLLOWED_EXPLANATION_MIN_TIME = 20.0
-FOLLOWED_EXPLANATION_ROOM_GAP = 40.0
+FOLLOWED_EXPLANATION_ROOM_GAP = 22.0
 MAX_EVIDENCE_AGE = 5.0
 MAX_RECORDERS_PER_POINT = 4
 
@@ -268,6 +268,10 @@ def recorders_on_point(scheduler, evidence):
             if step is not None and step == getattr(scheduler, 'last_recording_step', None) else 0)
 
 
+def recording_habit(agent):
+    return int.from_bytes(blake2s(agent.agent_id.encode(), digest_size=2).digest(), 'big') / 65535
+
+
 def recording_target(scheduler, listener, evidence, now, *, cue=None):
     """Find the usable prop and thresholds without consuming a note-taking turn."""
     agent = listener.agent
@@ -298,6 +302,8 @@ def recording_target(scheduler, listener, evidence, now, *, cue=None):
         clarity_min = FOLLOWED_EXPLANATION_CLARITY_MIN if followed else HANDWRITING_CLARITY_MIN
     engagement_min = (TYPING_ENGAGEMENT_MIN if typing else ENGAGEMENT_MIN) if linked else .34
     room_gap, listener_gap = (ROOM_GAP, LISTENER_GAP) if linked else (35.0, 65.0)
+    if linked:
+        listener_gap += 11.0 * recording_habit(agent)
     if followed:
         room_gap = FOLLOWED_EXPLANATION_ROOM_GAP
     on_point = recorders_on_point(scheduler, evidence)
@@ -345,18 +351,21 @@ def add_note_taking(scheduler, listener, evidence, now, result, command_type, ch
     typing = behavior == 'ACT_01'
 
     duration = 3.5 if typing else 4.0
+    start_time = now
     if getattr(scheduler, 'WEIGHT_STUDY_EVIDENCE_BY_DURATION', True):
-        personal_pace = int.from_bytes(blake2s(agent.agent_id.encode(), digest_size=2).digest(), 'big') / 65535
+        personal_pace = recording_habit(agent)
         detail = min(1.0, max(0, getattr(evidence.metrics, 'word_count', 0)) / 18)
         engagement = max(0.0, min(1.0, agent.state.E))
         clarity = max(0.0, min(1.0, agent.state.C))
         appraisal = min(1.0, abs(getattr(agent.state, 'V', 0.0)))
-        duration = (4.8 + 2.2 * personal_pace + 2.2 * detail +
+        duration = (4.8 + 3.6 * personal_pace + 3.0 * detail +
                     1.5 * engagement + 1.2 * clarity + .9 * appraisal if typing else
-                    6.0 + 2.5 * personal_pace + 2.5 * detail +
+                    5.7 + 4.0 * personal_pace + 3.3 * detail +
                     1.6 * engagement + 1.1 * clarity + .8 * appraisal)
-        duration = round(min(12.0 if typing else 15.0, max(5.0 if typing else 6.0, duration)), 2)
-    command = command_type(agent_id=agent.agent_id, start_time=now, layer='Body',
+        duration = round(min(14.0 if typing else 16.5, max(5.0 if typing else 5.7, duration)), 2)
+        delay = (0.06 if typing else 0.12) + .60 * personal_pace + .16 * (1.0 - clarity)
+        start_time += min(delay, max(0.0, MAX_EVIDENCE_AGE - (now - evidence.context.client_time_s)))
+    command = command_type(agent_id=agent.agent_id, start_time=start_time, layer='Body',
                            action_id='body.laptop_typing' if typing else 'body.note_taking',
                            duration=duration, sync_group=uuid4(), selected_behavior_id=behavior,
                            selected_variation_id=variation, priority=100, blend_mode='override', intensity=1.0)
@@ -365,9 +374,9 @@ def add_note_taking(scheduler, listener, evidence, now, result, command_type, ch
     scheduler.last_recording_was_typing = typing
     scheduler.recorders_on_last_point = recorders_on_point(scheduler, evidence) + 1
     scheduler.last_recording_step = getattr(evidence, 'step', None)
-    agent.cooldowns[behavior] = now
-    agent.last_body_command_time = now
-    listener.action, listener.action_until = behavior, now + duration
+    agent.cooldowns[behavior] = start_time
+    agent.last_body_command_time = start_time
+    listener.action, listener.action_until = behavior, start_time + duration
     decision.action_overlay = choice
     decision.no_op_reason = None
     study_decision.input_feature_code = 'speech_recording_cue'
@@ -376,5 +385,5 @@ def add_note_taking(scheduler, listener, evidence, now, result, command_type, ch
     study_decision.trigger_threshold.update(recording_clarity_min=clarity_min,
         recording_engagement_min=engagement_min, recording_room_gap_sec=room_gap,
         recording_listener_gap_sec=listener_gap, recording_max_evidence_age_sec=MAX_EVIDENCE_AGE,
-        recording_duration_sec=duration)
+        recording_duration_sec=duration, recording_start_delay_sec=round(start_time - now, 3))
     return decision, [command], study_decision

@@ -541,7 +541,9 @@ namespace Rehear.Evc.Audience
 				}
 			}
 			EvcStateDto evcStateDto = listener?.state;
-			if (trigger == "critical_content" || (evcStateDto != null && evcStateDto.E >= -0.05f && evcStateDto.C >= -0.12f && (trigger == "logical_contradiction" || (trigger == "reserved_evaluation" && selected_variation_id == "RX_06.small_head_shake"))))
+			if ((trigger == "critical_content" && (evcStateDto == null || evcStateDto.C >= -0.24f)) ||
+				(evcStateDto != null && evcStateDto.E >= -0.05f && evcStateDto.C >= -0.12f &&
+				 (trigger == "logical_contradiction" || (trigger == "reserved_evaluation" && selected_variation_id == "RX_06.small_head_shake"))))
 			{
 				if (command.layer == "Body")
 				{
@@ -925,7 +927,7 @@ namespace Rehear.Evc.Audience
 			}
 			double scheduledStart = (double)earliestStart + offset;
 			string actor = commands[0].agent_id;
-			bool paceStudyMotion = study != null && !keyPoint && !immediateSpeechPoint && !logicalContradiction && !synchronizedConversation && !immediateLocalResponse && commands.Exists((UnityCommandDto command8) => IsVisibleMotion(command8) && !IsContextualFace(command8));
+			bool paceStudyMotion = study != null && !recordingPoint && !keyPoint && !immediateSpeechPoint && !logicalContradiction && !synchronizedConversation && !immediateLocalResponse && commands.Exists((UnityCommandDto command8) => IsVisibleMotion(command8) && !IsContextualFace(command8));
 			while (clock != null && clock.IsRunning && (clock.IsPaused || clock.ElapsedSeconds < scheduledStart || (independent && !recordingPoint && !immediateSpeechPoint && (lastIndependentActor != actor || lastIndependentVersion != version) && clock.ElapsedSeconds < lastIndependentStart + 0.35) || (paceStudyMotion && clock.ElapsedSeconds < EarliestStudyMotionStart(actor, version))))
 			{
 				if (isCurrent != null && !isCurrent())

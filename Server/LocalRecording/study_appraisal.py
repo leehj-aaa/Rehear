@@ -16,13 +16,19 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
         valence = content.V
         verdict = getattr(metrics, 'scored_verdict', '')
         if getattr(metrics, 'recording_intelligible', False) and not getattr(metrics, 'separate_response', False):
-            if verdict == 'approval':
-                valence = max(.28, valence)
+            supported = (getattr(metrics, 'supported_point', False) and metrics.avg_confidence >= .75 and
+                         getattr(metrics, 'argument_relation', '') not in ('limited', 'unsupported') and
+                         not getattr(metrics, 'basis_review', '') and valence >= 0)
+            if getattr(metrics, 'logical_contradiction', False):
+                valence = min(-.50, valence)
             elif verdict == 'doubt':
-                valence = min(-.28, valence)
+                valence = min(-.38, valence)
+            elif verdict == 'approval' or supported:
+                valence = max(.38, valence)
         return result.model_copy(update={
             'common': result.common.model_copy(update={'V': .85 * valence}),
             'content': content.model_copy(update={'V': valence}),
+            'delivery': result.delivery.model_copy(update={'V': 0.0}),
         })
 
     @wraps(base_update)

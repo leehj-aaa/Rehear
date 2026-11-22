@@ -546,6 +546,8 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 
 	private float listeningPostureFocus;
 
+	private float listeningPostureSmile;
+
 	private float listeningPostureBlend;
 
 	private (SkinnedMeshRenderer renderer, int index, string key)[] faceChannels;
@@ -571,8 +573,6 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 	private AudienceAnimationCatalog.FaceCurve[] faceCurves;
 
 	private bool ambientFaceActive;
-
-	private uint listeningFaceSeed;
 
 	private System.Random ambientFaceRandom;
 
@@ -767,6 +767,8 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 	private string pendingTypingVariation;
 
 	private float pendingTypingDuration;
+
+	private float pendingTypingTurnSeconds;
 
 	private float pendingTypingIntensity;
 
@@ -3949,41 +3951,12 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		{
 			return;
 		}
-		bool flag = questionTurn || audienceSpeechTurn || IsYawning || IsTakingPhoto || (target != null && (IsLaugh(target.variation) || target.positiveStrength > 0.08f));
-		int num2;
-		if (!ambientFaceActive)
-		{
-			string text = faceVariation;
-			int num;
-			switch (text)
-			{
-			default:
-				num = ((!(text == "face.soft_realization")) ? 1 : 0);
-				break;
-			case "FX_06.faint_smile":
-			case "face.approving_smile":
-			case "face.following_smile":
-			case "EM_01.approving_smile":
-				num = 0;
-				break;
-			}
-			num2 = ((num == 0) ? 1 : 0);
-		}
-		else
-		{
-			num2 = 0;
-		}
-		bool flag2 = (byte)num2 != 0;
-		float num3;
-		if (flag)
-		{
-			num3 = 0f;
-		}
-		else
-		{
-			num3 = (flag2 ? 0.3f : 1f);
-		}
-		listeningPostureBlend = Mathf.MoveTowards(listeningPostureBlend, num3, Time.deltaTime * 4f);
+		bool expressiveAction = questionTurn || audienceSpeechTurn || IsYawning || IsTakingPhoto ||
+			(target != null && (IsLaugh(target.variation) || target.positiveStrength > 0.08f));
+		bool positiveExpression = !ambientFaceActive && (faceVariation is FaintSmileFace or FollowingSmileFaceAction or
+			"face.approving_smile" or "EM_01.approving_smile" or "face.soft_realization");
+		float desiredBlend = expressiveAction ? 0f : positiveExpression ? 0.15f : 1f;
+		listeningPostureBlend = Mathf.MoveTowards(listeningPostureBlend, desiredBlend, Time.deltaTime * 4f);
 		if (listeningPostureBlend <= 0.001f)
 		{
 			return;
@@ -4017,7 +3990,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 			if ((bool)faceShape.renderer)
 			{
 				faceShape.baseWeight = faceShape.renderer.GetBlendShapeWeight(faceShape.index);
-				float b = ((faceShape.offset < 0f) ? (faceShape.baseWeight * (1f + faceShape.offset)) : Mathf.Max(faceShape.baseWeight, faceShape.offset));
+				float b = faceShape.offset < 0f ? listeningPostureSmile : Mathf.Max(faceShape.baseWeight, faceShape.offset);
 				float num5 = Mathf.Lerp(faceShape.baseWeight, b, listeningPostureBlend);
 				if (!(Mathf.Abs(num5 - faceShape.baseWeight) < 0.1f))
 				{
@@ -4030,46 +4003,18 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 
 	private static float ListeningPostureWeight(string key, float focus)
 	{
-		if (1 == 0)
+		return key switch
 		{
-		}
-		float result;
-		switch (key)
-		{
-		case "mouthSmileLeft":
-		case "mouthSmileRight":
-			result = 0f - Mathf.Lerp(0.62f, 1f, focus);
-			break;
-		case "browDownLeft":
-			result = 39f * focus * focus;
-			break;
-		case "browDownRight":
-			result = 30f * focus * focus;
-			break;
-		case "mouthPressLeft":
-			result = 3f + 24f * focus;
-			break;
-		case "mouthPressRight":
-			result = 2f + 18f * focus;
-			break;
-		case "eyeSquintLeft":
-			result = 13f * focus * focus;
-			break;
-		case "eyeSquintRight":
-			result = 9f * focus * focus;
-			break;
-		case "mouthFrownLeft":
-		case "mouthFrownRight":
-			result = 10f * focus * focus;
-			break;
-		default:
-			result = 0f;
-			break;
-		}
-		if (1 == 0)
-		{
-		}
-		return result;
+			"mouthSmileLeft" or "mouthSmileRight" => -1f,
+			"browDownLeft" => 48f * focus,
+			"browDownRight" => 40f * focus,
+			"mouthPressLeft" => 24f * focus,
+			"mouthPressRight" => 20f * focus,
+			"eyeSquintLeft" => 15f * focus,
+			"eyeSquintRight" => 11f * focus,
+			"mouthFrownLeft" or "mouthFrownRight" => 12f * focus,
+			_ => 0f
+		};
 	}
 
 	private static float FaceSegmentStart(AudienceAnimationCatalog.FaceCurve[] curves, float duration)
@@ -5215,30 +5160,24 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		study = recorder;
 		studyClock = clock;
 		studyAgentId = agentId;
-		listeningFaceSeed = (uint)Animator.StringToHash(agentId ?? name);
 		int result = 0;
 		if (agentId != null && agentId.StartsWith("audience_", StringComparison.Ordinal))
 		{
 			int.TryParse(agentId.Substring("audience_".Length), out result);
 		}
-		if (1 == 0)
+		// The seated cast keeps the same starting demeanor in both study conditions.
+		RestoreFaceWeights(listeningPostureShapes);
+		listeningPostureFocus = result switch
 		{
-		}
-		float num = result switch
-		{
-			2 => 0.9f, 
-			3 => 0.77f, 
-			4 => 0.83f, 
-			7 => 0.74f, 
-			9 => 0.96f, 
-			5 => 0.54f, 
-			8 => 0.46f, 
-			_ => 0.12f + (float)(listeningFaceSeed % 7) * 0.02f, 
+			2 => 0.88f,
+			3 => 0.59f,
+			4 => 0.74f,
+			7 => 0.65f,
+			9 => 0.95f,
+			8 => 0.29f,
+			_ => 0f,
 		};
-		if (1 == 0)
-		{
-		}
-		listeningPostureFocus = num;
+		listeningPostureSmile = result switch { 5 => 5f, 10 => 3f, _ => 0f };
 		listeningPostureShapes = null;
 		listeningPostureBlend = 0f;
 		ambientFaceRandom = new System.Random(Animator.StringToHash($"{recorder?.SessionId}:{recorder?.Round}:{agentId ?? name}"));
@@ -5400,6 +5339,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 				if (!pendingTypingClip)
 				{
 					BeginTransition(core, (core != null) ? coreWeight : 0f);
+					pendingTypingTurnSeconds = 0f;
 				}
 				pendingTypingClip = clip;
 				pendingTypingVariation = variationId;
@@ -6760,11 +6700,15 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 			transform.position = audienceSeat.transform.position - transform.rotation * Vector3.Scale(component2.localHip, transform.localScale);
 		}
 		float num4 = Quaternion.Angle(transform.rotation, quaternion3);
-		if ((bool)pendingTypingClip && num4 < 4f)
+		if (pendingTypingClip)
 		{
-			AnimationClip clip = pendingTypingClip;
-			pendingTypingClip = null;
-			PlayClip(pendingTypingVariation, clip, pendingTypingDuration, pendingTypingIntensity, pendingTypingRequestId);
+			pendingTypingTurnSeconds += deltaTime;
+			if (num4 < 10f || pendingTypingTurnSeconds >= 0.75f && num4 < 25f)
+			{
+				AnimationClip clip = pendingTypingClip;
+				pendingTypingClip = null;
+				PlayClip(pendingTypingVariation, clip, pendingTypingDuration, pendingTypingIntensity, pendingTypingRequestId);
+			}
 		}
 		float num5 = Mathf.Abs(Mathf.DeltaAngle(photoTorsoYaw, photoTorsoYawTarget));
 		if (pendingPhotoClip)

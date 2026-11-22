@@ -20,7 +20,7 @@ import types
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
-LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v118'
+LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v119'
 APPROVAL_MOTIONS = ('RX_11.approving_nod', 'RX_12.slide_to_speaker_nod', 'EM_01.soft_approval_nod', 'AL_01.agreement_nod')
 RECORDING_APPROVAL_MOTIONS = {'ACT_09': 'RX_13.note_nod', 'ACT_01': 'RX_14.typing_nod'}
 AUTHORED_APPROVAL_SECONDS = {'RX_11.approving_nod': 4.6, 'RX_12.slide_to_speaker_nod': 5.4,
@@ -365,6 +365,10 @@ def create_app(backend, *, live_evaluator=None):
                    for command in result[1]):
                 self.last_background_pose = now
             return add_contextual_face(self, listener, evidence, now, result)
+
+        def quiet_state_delta(self, seconds):
+            delta = super().quiet_state_delta(seconds)
+            return delta.model_copy(update={'V': 0.0}) if self.speech_pace is not None else delta
 
         def _evaluate_reaction(self, listener, now):
             evidence = listener.pending[-1]
@@ -1279,8 +1283,7 @@ def create_app(backend, *, live_evaluator=None):
             replacing = action is not None and action.behavior_id in BOREDOM_ACTIONS and bool(commands) and all(
                 command.selected_behavior_id == action.behavior_id for command in commands)
             quiet = evidence.is_quiet and listener.quiet_seconds >= 24.0
-            replacing_idle = (quiet or self._flat_delivery(evidence)) and all(
-                command.selected_behavior_id in ('BL_01', 'BL_03') for command in commands)
+            replacing_idle = all(command.selected_behavior_id in ('BL_01', 'BL_03') for command in commands)
             # Boredom escalates in order: someone shifts or fidgets first, a yawn comes after that, and only
             # if it still goes on does one listener nod off (_map_boredom_drowsy). During speech the first
             # sign therefore stays the ordinary gesture.
@@ -1304,7 +1307,7 @@ def create_app(backend, *, live_evaluator=None):
                 return result
             if not replacing and (listener.action_until > now or
                     now - self.last_salient_action < self.SALIENT_ACTION_ROOM_GAP or
-                    now - self.last_boredom < self.BOREDOM_ROOM_GAP):
+                    (not sustained and now - self.last_boredom < self.BOREDOM_ROOM_GAP)):
                 return result
 
             if not evidence.is_quiet and self._boredom_fidgets(now) == 0:

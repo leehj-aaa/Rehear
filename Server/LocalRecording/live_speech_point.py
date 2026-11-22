@@ -180,8 +180,9 @@ def add_speech_point(scheduler, listener, evidence, now, result):
 
     recording_explanation = (point == 'understood' and
         recording_target(scheduler, listener, evidence, now, cue=FOLLOWED_EXPLANATION) is not None)
-    prompt_recording = (point == 'recording' and recording_cue in PROMPT_RECORDING_CUES and
+    can_record_point = (point == 'recording' and
         recording_target(scheduler, listener, evidence, now, cue=recording_cue) is not None)
+    prompt_recording = can_record_point and recording_cue in PROMPT_RECORDING_CUES
     scored_approval_already_shown = joining and getattr(scheduler, 'last_scored_approval', (None,))[0] == evidence.step
     if scored_approval_already_shown and not prompt_recording:
         return result
@@ -196,7 +197,7 @@ def add_speech_point(scheduler, listener, evidence, now, result):
         reason = 'speech_point_listener_busy'
     # An understood point has one responder. Let the first eligible turn act
     # on the evaluated evidence while still respecting the room's motion limits.
-    elif (not joining and not prompt_recording and (now < scheduler.last_evaluation_end or
+    elif (not joining and not (can_record_point or recording_explanation) and (now < scheduler.last_evaluation_end or
                            now - scheduler.last_transient < scheduler.TRANSIENT_ROOM_GAP) or
           point not in ('recording', 'understood') and now < own_time):
         reason = 'speech_point_room_busy'
