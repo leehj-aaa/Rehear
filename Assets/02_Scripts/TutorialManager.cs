@@ -356,6 +356,9 @@ public class TutorialManager : MonoBehaviour
 			scriptPanel.SetActive(value: false);
 		}
 		ShowControllerGuide();
+		if (speechApplauseSound && speechApplauseSound.loadState == AudioDataLoadState.Unloaded)
+			speechApplauseSound.LoadAudioData();
+		AudienceExperiment.PrepareStudyDecksFromTutorial();
 	}
 
 	private void FindAndRememberTutorialRig()
@@ -978,7 +981,7 @@ public class TutorialManager : MonoBehaviour
 				StopSpeechInput();
 			}
 			controlGuide.Hide();
-			yield return PlayPracticeApplause();
+			yield return PlayPracticeApplause(number);
 			if (number == 1)
 			{
 				presentationManager.ShowPracticeSlide(AudienceExperiment.StudyTutorialSlide(2));
@@ -990,44 +993,89 @@ public class TutorialManager : MonoBehaviour
 		LoadPresentationScene();
 	}
 
-	private IEnumerator PlayPracticeApplause()
+	private IEnumerator PlayPracticeApplause(int step)
 	{
+		Vector3 center = Vector3.zero;
+		int seatedListeners = 0;
 		if (practiceAudiencePlayers != null)
 		{
 			for (int i = 0; i < practiceAudiencePlayers.Length; i++)
 			{
 				AudienceAnimationPlayer player = practiceAudiencePlayers[i];
+				if (!player || !player.isActiveAndEnabled) continue;
 				player.PlayClosingApplause(FeedbackAudienceApplause.VariationFor(practiceAudiencePlayers, i));
+				center += player.transform.position;
+				seatedListeners++;
 			}
 		}
-		if ((bool)practiceAudience && (bool)speechApplauseSound)
+		var study = AudienceExperiment.Study;
+		float[] output = null;
+		if (speechApplauseSound)
 		{
 			if (!speechApplauseSource)
 			{
-				speechApplauseSource = practiceAudience.AddComponent<AudioSource>();
+				var emitter = new GameObject("Tutorial Audience Applause");
+				emitter.transform.SetParent(transform, worldPositionStays: false);
+				speechApplauseSource = emitter.AddComponent<AudioSource>();
 				speechApplauseSource.playOnAwake = false;
-				speechApplauseSource.spatialBlend = 1f;
+				speechApplauseSource.ignoreListenerPause = true;
+				speechApplauseSource.priority = 16;
 				speechApplauseSource.dopplerLevel = 0f;
 				speechApplauseSource.minDistance = 3f;
 				speechApplauseSource.maxDistance = 15f;
 				speechApplauseSource.spread = 70f;
-				speechApplauseSource.clip = speechApplauseSound;
 			}
-			speechApplauseSource.volume = 0f;
+			speechApplauseSource.transform.position = seatedListeners > 0
+				? center / seatedListeners + Vector3.up * 1.1f
+				: practiceAudience ? practiceAudience.transform.position : transform.position;
+			speechApplauseSource.spatialBlend = seatedListeners > 0 ? .8f : 0f;
+			speechApplauseSource.clip = speechApplauseSound;
+			speechApplauseSource.volume = .014f;
 			speechApplauseSource.Play();
+			if (study != null) output = new float[256];
 		}
-		float start = Time.unscaledTime;
-		for (float elapsed = 0f; elapsed < 2.4f; elapsed = Time.unscaledTime - start)
+		else
 		{
-			if ((bool)speechApplauseSource)
+			RecordPracticeApplause(study, step, "audio_no_output", 0f, "missing_audio_clip");
+		}
+		const float duration = 2.4f;
+		float start = Time.unscaledTime;
+		for (float elapsed = 0f; elapsed < duration; elapsed = Time.unscaledTime - start)
+		{
+			if (speechApplauseSource)
 			{
-				float envelope = Mathf.Min(elapsed / 0.2f, (2.4f - elapsed) / 0.5f);
-				speechApplauseSource.volume = 0.09f * Mathf.SmoothStep(0f, 1f, envelope);
+				float envelope = Mathf.Min(elapsed / .2f, (duration - elapsed) / .5f);
+				speechApplauseSource.volume = .09f * Mathf.SmoothStep(0f, 1f, envelope);
+				if (output != null && speechApplauseSource.isPlaying && AudioListener.volume > .001f)
+				{
+					speechApplauseSource.GetOutputData(output, 0);
+					float peak = 0f;
+					foreach (float sample in output) peak = Mathf.Max(peak, Mathf.Abs(sample));
+					if (peak >= .0001f)
+					{
+						RecordPracticeApplause(study, step, "audio_output", peak);
+						output = null;
+					}
+				}
 			}
 			yield return null;
 		}
+		if (output != null)
+			RecordPracticeApplause(study, step, "audio_no_output", 0f, AudioListener.volume <= .001f
+				? "listener_muted" : speechApplauseSound.loadState != AudioDataLoadState.Loaded
+					? "clip_data_not_loaded" : "no_signal_from_source");
 		StopPracticeApplause();
 		yield return new WaitForSecondsRealtime(0.2f);
+	}
+
+	private void RecordPracticeApplause(StudyRecorder study, int step, string eventType, float peak, string reason = null)
+	{
+		study?.Record(new StudyEvent
+		{
+			event_type = eventType, step = step, action_code = "tutorial_applause",
+			source = speechApplauseSound ? speechApplauseSound.name : null,
+			intensity = peak, reason = reason, presentation_success = reason == null
+		});
 	}
 
 	private void StopPracticeApplause()

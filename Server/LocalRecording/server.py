@@ -20,7 +20,7 @@ import types
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
-LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v124'
+LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v125'
 APPROVAL_MOTIONS = ('RX_11.approving_nod', 'RX_12.slide_to_speaker_nod', 'EM_01.soft_approval_nod', 'AL_01.agreement_nod')
 RECORDING_APPROVAL_MOTIONS = {'ACT_09': 'RX_13.note_nod', 'ACT_01': 'RX_14.typing_nod'}
 AUTHORED_APPROVAL_SECONDS = {'RX_11.approving_nod': 4.6, 'RX_12.slide_to_speaker_nod': 5.4,
@@ -87,7 +87,9 @@ def create_app(backend, *, live_evaluator=None):
 
     database.odidb = NoProductionDatabase()
     sys.modules['odi.db'] = database
-    from fastapi import FastAPI
+    from fastapi import FastAPI, File, UploadFile
+    from starlette.concurrency import run_in_threadpool
+    from tempfile import TemporaryDirectory
     routes = importlib.import_module('odi.EVC.router')
     from odi.EVC import evaluation, pipeline, reaction_scheduler, state_engine
     from odi.EVC.inputs import extract_slides as extract_uploaded_slides, save_slide_upload
@@ -113,7 +115,7 @@ def create_app(backend, *, live_evaluator=None):
                                install, live_evaluation_schema, system_message)
     from segment_transcription import install_segment_transcription
     from speech_language import install_mandarin_metrics
-    from slide_context import with_pdf_ocr
+    from slide_context import with_pdf_ocr, with_prepared_pdfs
     from study_finish import install as install_study_reports
     from study_appraisal import install_study_appraisal, supported_evidence
 
@@ -1592,7 +1594,7 @@ def create_app(backend, *, live_evaluator=None):
     pipeline.AudienceReactionScheduler = LocalAudienceReactionScheduler
     # The loopback study server accepts full-size decks using the same streamed file validation.
     routes.save_slide_upload = partial(save_slide_upload, max_bytes=float('inf'))
-    extract_slides = with_pdf_ocr(extract_uploaded_slides)
+    extract_slides = with_prepared_pdfs(with_pdf_ocr(extract_uploaded_slides))
     visual_flags = ContextVar('rehear_slide_visual_flags', default=None)
 
     def extract_study_slides(path):
@@ -1669,6 +1671,18 @@ def create_app(backend, *, live_evaluator=None):
             if streaming_available:
                 response.headers['X-Rehear-Stream-Transcription'] = '1'
         return response
+
+    @app.post('/odi/xreal_rehear/evc/prepare-study-slides')
+    async def prepare_study_slides(slide_file: UploadFile = File(...)):
+        try:
+            with TemporaryDirectory(prefix='rehear-slide-prep-') as folder:
+                stored = await routes.save_slide_upload(slide_file, Path(folder))
+                if stored.suffix.lower() != '.pdf':
+                    raise ValueError('Expected a study PDF')
+                slides = await run_in_threadpool(extract_slides, stored)
+                return {'slide_count': len(slides)}
+        except Exception as error:
+            raise routes._http_error(error) from error
 
     @app.get('/health')
     async def health():

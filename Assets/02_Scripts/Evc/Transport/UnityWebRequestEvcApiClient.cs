@@ -76,6 +76,18 @@ namespace Rehear.Evc.Transport
 			}
 		}
 
+		internal static async Task PrepareStudyDeckAsync(Uri localServer, BinaryFileDto deck, CancellationToken cancellationToken)
+		{
+			string endpoint = new Uri(localServer, "/odi/xreal_rehear/evc/prepare-study-slides").AbsoluteUri;
+			using var request = UnityWebRequest.Post(endpoint, new List<IMultipartFormSection>
+			{
+				new MultipartFormFileSection("slide_file", deck.bytes, deck.file_name, deck.mime_type)
+			});
+			request.timeout = 25;
+			request.redirectLimit = 0;
+			await SendAsync(request, cancellationToken);
+		}
+
 		public async Task<SmartStartResponse> StartSessionAsync(StartSessionRequest request, CancellationToken cancellationToken)
 		{
 			ValidateStartRequest(request);

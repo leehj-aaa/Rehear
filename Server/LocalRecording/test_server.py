@@ -66,6 +66,35 @@ class RecordingServerTests(unittest.TestCase):
                 self.assertIn('Large deck startup regression', record['slides'][0]['text'])
                 self.assertEqual(client.delete(path, headers=headers).status_code, 204)
 
+    def test_prepared_deck_reuses_the_analysis_only_for_identical_pdf_bytes(self):
+        import pymupdf
+        from slide_context import extract_local_pdf
+
+        def pdf_bytes(label):
+            with pymupdf.open() as pdf:
+                pdf.new_page().insert_text((72, 72), label)
+                return pdf.tobytes()
+
+        first, different = pdf_bytes('Prepared deck'), pdf_bytes('Different deck')
+        start = '/odi/xreal_rehear/evc/smart-start'
+        prep = '/odi/xreal_rehear/evc/prepare-study-slides'
+        async def check():
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(self.app), base_url='http://test') as client:
+                response = await client.post(prep, files={'slide_file': ('prepared.pdf', first, 'application/pdf')})
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual(response.json(), {'slide_count': 1})
+                parsed = []
+                for name, data in (('renamed.pdf', first), ('prepared.pdf', first), ('prepared.pdf', different)):
+                    response = await client.post(start, data={'presentation_title': 'Prepared deck test'},
+                        files={'slide_file': (name, data, 'application/pdf')})
+                    self.assertEqual(response.status_code, 200, response.text)
+                    self.assertEqual(response.headers['X-Rehear-Visual-Slides'], '0')
+                    parsed.append(response.json())
+                self.assertEqual(len({row['session_id'] for row in parsed}), 3)
+                self.assertEqual(analysis.call_count, 2)
+        with patch('slide_context.extract_local_pdf', wraps=extract_local_pdf) as analysis:
+            asyncio.run(check())
+
     def test_smart_start_reports_prominent_figures_by_page(self):
         import pymupdf
 

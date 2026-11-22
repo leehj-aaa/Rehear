@@ -823,6 +823,7 @@ namespace Rehear.Evc.Presentation
 			{
 				study.HasPresenterResumed = (int capture) => audienceSpeechTurnActive || PresenterResumed(capture);
 				study.HasLiveSpeechPause = () => !audienceSpeechTurnActive && (bool)audioCapture && audioCapture.HasBackchannelSpeechPause();
+				study.HasLiveComprehensionPause = () => !audienceSpeechTurnActive && (bool)audioCapture && audioCapture.HasBackchannelSpeechPause(8);
 			}
 			audienceCoordinator?.SetStudyRecorder(study);
 			questionFlowStarted = false;
@@ -925,6 +926,11 @@ namespace Rehear.Evc.Presentation
 				{
 					throw new InvalidOperationException((audioCapture.PermissionState == MicrophonePermissionState.Denied) ? "마이크 권한이 거부되었습니다." : "마이크 입력을 시작하지 못했습니다. 연결과 입력 장치를 확인해 주세요.");
 				}
+				study?.Record(new StudyEvent
+				{
+					event_type = "round_start_ready", startup_phase = phase,
+					start_attempt = attempt, startup_elapsed_sec = startup.Elapsed.TotalSeconds
+				});
 				phase = "smart_start";
 				BinaryFileDto slideFile = ((study == null) ? null : AudienceExperiment.StudySlideFile);
 				int? audienceSeed = AudienceExperiment.SeedFor(gameObject.scene.name);
@@ -954,6 +960,11 @@ namespace Rehear.Evc.Presentation
 					phase = "smart_start";
 					startResponse = await sessionService.StartAsync(slideFile, audienceSeed, cancellationToken, linkPin, audienceCount, placements);
 				}
+				study?.Record(new StudyEvent
+				{
+					event_type = "round_start_ready", startup_phase = phase,
+					start_attempt = attempt, startup_elapsed_sec = startup.Elapsed.TotalSeconds
+				});
 				phase = "session_validation";
 				int displayedSlides = ((study != null) ? AudienceExperiment.StudySlides.Length : 0);
 				string flags = startResponse.visual_slide_flags;

@@ -419,14 +419,13 @@ namespace Rehear.Evc.Audio
 			return DetectSpeechPause(position, num, 7, ref predictedBoundarySamples);
 		}
 
-		internal bool HasBackchannelSpeechPause()
+		internal bool HasBackchannelSpeechPause(int pauseWindows = 12)
 		{
 			if (!IsRecording)
 			{
 				return false;
 			}
 			// Use the microphone ring buffer so a transcript flush cannot erase a recent pause.
-			const int pauseWindows = 12;
 			int frames = (pauseWindows + 30) * (recording.frequency / 50);
 			int position = Microphone.GetPosition(DeviceName);
 			return position >= 0 && frames > 0 && frames < recording.samples &&

@@ -1,7 +1,10 @@
 """Use local Windows OCR for PDF pages without a readable text layer."""
 
 import base64
-from collections import Counter
+from collections import Counter, OrderedDict
+from concurrent.futures import Future
+from hashlib import file_digest
+from threading import Lock
 from itertools import combinations
 import json
 import logging
@@ -209,6 +212,42 @@ def has_corrupt_text(text):
     invalid = sum(character == '\ufffd' or unicodedata.category(character) in ('Cc', 'Cs', 'Co')
                   for character in text)
     return invalid >= 2 and invalid / max(1, len(text)) >= .015
+
+
+def with_prepared_pdfs(extract, *, capacity=4):
+    """Reuse analysed pages by PDF content across temporary uploads and study rounds."""
+    index = OrderedDict()
+    cache_lock, extraction_lock = Lock(), Lock()
+
+    def prepared(path):
+        if path.suffix.lower() != '.pdf':
+            return extract(path)
+        with path.open('rb') as stream:
+            digest = file_digest(stream, 'sha256').digest()
+        with cache_lock:
+            job = index.get(digest)
+            owner = job is None
+            if owner:
+                job = index[digest] = Future()
+            index.move_to_end(digest)
+        if owner:
+            try:
+                with extraction_lock:
+                    job.set_result(tuple(extract(path)))
+            except BaseException as error:
+                job.set_exception(error)
+                with cache_lock:
+                    del index[digest]
+                raise
+            with cache_lock:
+                for key, item in tuple(index.items()):
+                    if len(index) <= capacity:
+                        break
+                    if item.done():
+                        del index[key]
+        return [slide.model_copy(deep=True) for slide in job.result()]
+
+    return prepared
 
 
 def with_pdf_ocr(extract_slides):

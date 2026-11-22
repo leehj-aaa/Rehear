@@ -166,6 +166,7 @@ namespace Rehear.Evc.Presentation
         private readonly Dictionary<int, int> boundaryCaptureByStep = new();
         internal Func<int, bool> HasPresenterResumed;
         internal Func<bool> HasLiveSpeechPause;
+        internal Func<bool> HasLiveComprehensionPause;
         public bool IsPresenterInLiveSpeechPause => HasLiveSpeechPause?.Invoke() == true;
         private int latestRecognizedSpeechStep;
         private readonly Dictionary<string, int> speechStepByRequest = new();
@@ -455,7 +456,7 @@ namespace Rehear.Evc.Presentation
         }
 
         public string ContentVocalBlock(string requestId, double playbackTime, double maxDelaySeconds,
-            bool allowLivePause = false, bool synchronizedAppraisal = false)
+            bool allowLivePause = false, bool synchronizedAppraisal = false, bool shortComprehensionPause = false)
         {
             if (Condition != "A") return null;
             if (string.IsNullOrEmpty(requestId) || !speechStepByRequest.TryGetValue(requestId, out int step) ||
@@ -470,7 +471,11 @@ namespace Rehear.Evc.Presentation
                 return "speech_backchannel_expired";
             if (allowLivePause && latestRecognizedSpeechStep > step) return "appraisal_context_changed";
             if (hasBoundary && HasPresenterResumed?.Invoke(captureEnd) == false) return null;
-            if (!hasBoundary && allowLivePause && HasLiveSpeechPause?.Invoke() == true) return null;
+            if (allowLivePause && (!hasBoundary || shortComprehensionPause))
+            {
+                var hasPause = shortComprehensionPause ? HasLiveComprehensionPause ?? HasLiveSpeechPause : HasLiveSpeechPause;
+                if (hasPause?.Invoke() == true) return null;
+            }
             return hasBoundary ? "presenter_resumed_or_mic_unavailable" : "speech_boundary_unconfirmed";
         }
 
@@ -567,6 +572,7 @@ namespace Rehear.Evc.Presentation
             boundaryCaptureByStep.Clear();
             HasPresenterResumed = null;
             HasLiveSpeechPause = null;
+            HasLiveComprehensionPause = null;
             latestRecognizedSpeechStep = 0;
             speechStepByRequest.Clear();
             appraisalStepByRequest.Clear();

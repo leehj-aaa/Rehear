@@ -1,4 +1,7 @@
+using Rehear.Evc.Config;
 using Rehear.Evc.Contracts;
+using Rehear.Evc.Transport;
+using System.Threading.Tasks;
 using Rehear.Evc.Data;
 using System.Collections.Generic;
 using System.Globalization;
@@ -20,6 +23,8 @@ namespace Rehear.Evc.Presentation
 		private static AsyncOperation tutorialPresentationLoad;
 
 		private static string tutorialPresentationScene;
+
+		private static bool studyDeckPreparationStarted;
 
 		private static int round;
 
@@ -150,6 +155,38 @@ namespace Rehear.Evc.Presentation
 				event_type = "tutorial_completed"
 			});
 			return PrepareStudyRound();
+		}
+
+		public static void PrepareStudyDecksFromTutorial()
+		{
+#if UNITY_EDITOR
+			if (!AwaitingTutorial || studyDeckPreparationStarted || studySlideFiles == null ||
+			    !EvcEnvironmentConfig.UseLocalRecordingServer ||
+			    !Uri.TryCreate(EvcEnvironmentConfig.LocalRecordingBaseUrl, UriKind.Absolute, out var localServer) ||
+			    !localServer.IsLoopback)
+				return;
+			studyDeckPreparationStarted = true;
+			_ = PrepareStudyDecksAsync(Study, studySlideFiles, localServer);
+#endif
+		}
+
+		private static async Task PrepareStudyDecksAsync(StudyRecorder study, BinaryFileDto[] decks, Uri localServer)
+		{
+			for (int i = 0; i < decks.Length && ReferenceEquals(Study, study) && !Aborted; i++)
+			{
+				var deck = decks[i];
+				if (deck?.IsValid != true || (i != 0 && ReferenceEquals(deck, decks[0]))) continue;
+				try
+				{
+					await UnityWebRequestEvcApiClient.PrepareStudyDeckAsync(localServer, deck, System.Threading.CancellationToken.None);
+					if (ReferenceEquals(Study, study) && !Aborted)
+						study.Record(new StudyEvent { event_type = "study_deck_prepared", step = i + 1 });
+				}
+				catch (EvcApiException error)
+				{
+					Debug.LogWarning("[Study] Background slide preparation unavailable: " + error.ErrorCode);
+				}
+			}
 		}
 
 		public static void PreloadStudyPresentationFromTutorial()
@@ -398,6 +435,7 @@ namespace Rehear.Evc.Presentation
 			Study = null;
 			studyDecks = null;
 			studySlideFiles = null;
+			studyDeckPreparationStarted = false;
 			studyTopics = null;
 			studySpeechLanguages = null;
 			Aborted = (AwaitingSurvey = false);
