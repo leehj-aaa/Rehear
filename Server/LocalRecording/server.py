@@ -608,7 +608,7 @@ def create_app(backend, *, live_evaluator=None):
                       (getattr(metrics, 'scored_verdict', '') == 'doubt' or
                        getattr(metrics, 'argument_relation', '') == 'unsupported')):
                     variation, duration = 'RX_17.lean_back_doubt', 6.4
-                elif (clear_difficulty and (effort or boundary) and agent.state.V > -.12 and
+                elif (clear_difficulty and (effort or strained or boundary) and agent.state.V > -.12 and
                       (body is None or self.last_confusion_tilt != 'RX_15.puzzled_tilt') and
                       template.selected_variation_id in ('CT_05.head_tilt_recheck', 'CT_05.trying_to_understand')):
                     variation, duration = 'RX_15.puzzled_tilt', 5.0
@@ -617,7 +617,8 @@ def create_app(backend, *, live_evaluator=None):
                 behavior, name = variation.split('.', 1)
                 replacement = template.model_copy(update={'selected_behavior_id': behavior,
                     'selected_variation_id': variation, 'action_id': 'body.' + name, 'layer': 'Body',
-                    'start_time': now + .12 if body is None else body.start_time, 'sync_group': uuid4(),
+                    'start_time': max(template.start_time, now + .12) if behavior == 'RX_15' else template.start_time,
+                    'sync_group': uuid4(),
                     'blend_mode': 'override', 'duration': duration, 'intensity': 1.0 if clear_difficulty else .95})
                 if body is None:
                     commands.insert(0, replacement)

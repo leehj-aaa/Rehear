@@ -190,22 +190,28 @@ class StudyAppraisalTests(unittest.TestCase):
         from odi.EVC.state_engine import initialize_audiences
 
         options = SmartStartOptions(presentation_title='Comprehension', audience_count=10)
-        for clarity, effort, expected in ((-.17, True, True), (.17, True, False), (-.17, False, False)):
-            with self.subTest(clarity=clarity, effort=effort):
+        for fast, clarity, effort, expected in (
+            (False, -.17, True, True), (False, .17, True, False), (False, -.17, False, False),
+            (True, -.17, False, True), (True, .17, False, False),
+        ):
+            with self.subTest(fast=fast, clarity=clarity, effort=effort):
                 scheduler = pipeline.AudienceReactionScheduler(initialize_audiences(options, 7), 7, .5, .5)
                 listener = next(iter(scheduler.listeners.values()))
                 listener.agent.state = AudienceState(E=.17, V=.0, C=clarity)
                 evidence = SimpleNamespace(metrics=SimpleNamespace(comprehension_effort=effort),
                     context=SegmentContext(client_time_s=36., utterance_position='during_speech'))
-                original = UnityCommand(agent_id=listener.agent.agent_id, start_time=36., layer='Face',
-                    action_id='face.trying_to_understand', selected_behavior_id='CT_05',
-                    selected_variation_id='CT_05.trying_to_understand', sync_group=uuid4(),
-                    priority=50, duration=2., intensity=.70, blend_mode='additive')
+                layer = 'Body' if fast else 'Face'
+                variant = 'head_tilt_recheck' if fast else 'trying_to_understand'
+                trigger = 'sustained_fast_speech' if fast else 'working_through_explanation'
+                original = UnityCommand(agent_id=listener.agent.agent_id, start_time=36., layer=layer,
+                    action_id=f'{layer.lower()}.{variant}', selected_behavior_id='CT_05',
+                    selected_variation_id=f'CT_05.{variant}', sync_group=uuid4(),
+                    priority=50, duration=2., intensity=.70, blend_mode='override' if fast else 'additive')
                 _, commands, _ = scheduler._apply_authored_appraisal(listener, evidence, 36.,
-                    (SimpleNamespace(), [original], SimpleNamespace(intended_trigger='working_through_explanation')))
+                    (SimpleNamespace(), [original], SimpleNamespace(intended_trigger=trigger)))
                 self.assertEqual([(c.layer, c.selected_variation_id) for c in commands],
                     [('Body', 'RX_15.puzzled_tilt'), ('Face', 'FX_14.puzzled_frown')] if expected else
-                    [('Face', 'CT_05.trying_to_understand')])
+                    [(layer, f'CT_05.{variant}')])
                 if expected:
                     self.assertEqual([c.intensity for c in commands], [1., 1.])
                     self.assertLess(commands[1].start_time, commands[0].start_time)
