@@ -5561,9 +5561,9 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 			if (c >= '1' && c <= '5' && name[8] == '_')
 			{
 				text4 = $"{name[4]}{name[6]}{name[7]}";
+				approvalClip = Resources.Load<AudioClip>(ApprovedAudio + "approval_" + text4);
 				if (text4 == "M03" || text4 == "W03")
 				{
-					approvalClip = Resources.Load<AudioClip>("Study/Audio/ApprovedReactions/approval_" + text4);
 					interjectionAhClip = Resources.Load<AudioClip>("Study/Audio/ApprovedReactions/tc_ah_" + name[4]);
 				}
 				if (text4 == "M01" || text4 == "W02" || text4 == "W03")
