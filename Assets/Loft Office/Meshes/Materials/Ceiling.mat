@@ -50,7 +50,7 @@ Material:
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _BaseColorMap:
-        m_Texture: {fileID: 2800000, guid: 0110ae6a22227674592fead0f27be49c, type: 3}
+        m_Texture: {fileID: 2800000, guid: e9e2f54f1299f496d90f89897125f318, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _BaseMap:
@@ -126,7 +126,7 @@ Material:
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _NormalMap:
-        m_Texture: {fileID: 2800000, guid: a73877bd58e81c24ba2b4242b968421c, type: 3}
+        m_Texture: {fileID: 2800000, guid: 586d3a33d64474ca48a57ecdcaad7fcf, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _NormalMapOS:
