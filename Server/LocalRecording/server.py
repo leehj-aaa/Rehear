@@ -20,7 +20,7 @@ import types
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
-LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v117'
+LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v118'
 APPROVAL_MOTIONS = ('RX_11.approving_nod', 'RX_12.slide_to_speaker_nod', 'EM_01.soft_approval_nod', 'AL_01.agreement_nod')
 RECORDING_APPROVAL_MOTIONS = {'ACT_09': 'RX_13.note_nod', 'ACT_01': 'RX_14.typing_nod'}
 AUTHORED_APPROVAL_SECONDS = {'RX_11.approving_nod': 4.6, 'RX_12.slide_to_speaker_nod': 5.4,
@@ -89,7 +89,7 @@ def create_app(backend, *, live_evaluator=None):
     sys.modules['odi.db'] = database
     from fastapi import FastAPI
     routes = importlib.import_module('odi.EVC.router')
-    from odi.EVC import evaluation, pipeline
+    from odi.EVC import evaluation, pipeline, reaction_scheduler, state_engine
     from odi.EVC.inputs import extract_slides as extract_uploaded_slides, save_slide_upload
     from odi.EVC.behavior_engine import BOREDOM_ACTIONS, SelectionResult, commit_selection
     from odi.EVC.reaction_scheduler import AudienceReactionScheduler
@@ -115,6 +115,7 @@ def create_app(backend, *, live_evaluator=None):
     from speech_language import install_mandarin_metrics
     from slide_context import with_pdf_ocr
     from study_finish import install as install_study_reports
+    from study_appraisal import install_study_appraisal
 
     if evaluator == 'jev' and not all(hasattr(AudienceReactionScheduler, setting) for setting in
             ('ENABLE_COMPREHENSION_NOD_DURING_SPEECH', 'CORE_SYNCHRONIZATION_WINDOW',
@@ -195,6 +196,7 @@ def create_app(backend, *, live_evaluator=None):
             self.closed_posture_listeners = set()
             self.last_contextual_face = (0, float('-inf'))
             self.contextual_face_by_listener = {}
+            self.last_background_pose = float('-inf')
             self.last_critical_step = 0
             self.last_critical_time = float('-inf')
             self.last_critical_look = None
@@ -357,7 +359,12 @@ def create_app(backend, *, live_evaluator=None):
         def _evaluate(self, listener, now):
             evidence = listener.pending[-1]
             result = self._evaluate_reaction(listener, now)
-            return add_contextual_face(self, listener, evidence, now, result) if self.speech_pace is not None else result
+            if self.speech_pace is None:
+                return result
+            if any(command.layer == 'Body' and (command.selected_behavior_id or '').startswith('BL_')
+                   for command in result[1]):
+                self.last_background_pose = now
+            return add_contextual_face(self, listener, evidence, now, result)
 
         def _evaluate_reaction(self, listener, now):
             evidence = listener.pending[-1]
@@ -399,7 +406,8 @@ def create_app(backend, *, live_evaluator=None):
                 disengaging = self._disengagement_context(evidence, now)
                 self.catalog = self.catalog.model_copy(update={
                     'core': [clip for clip in self.catalog.core
-                             if not (content_turn or delivery_turn) and (disengaging or clip.behavior_id not in self.DISENGAGEMENT_FAMILIES)],
+                             if not (content_turn or delivery_turn) and (disengaging or clip.behavior_id not in self.DISENGAGEMENT_FAMILIES)
+                             and (not clip.behavior_id.startswith('BL_') or now - self.last_background_pose >= 8.0)],
                     'actions': [clip for clip in self.catalog.actions
                                 if not (content_turn or delivery_turn) and (disengaging or clip.behavior_id not in self.DISENGAGEMENT_FAMILIES) and
                                 (clip.behavior_id != 'ACT_03' or self._device_check_eligible(listener))],
@@ -622,9 +630,9 @@ def create_app(backend, *, live_evaluator=None):
             body = motion[0]
             face = self._verdict_expression(body, 'face.impressed' if getattr(metrics, 'supported_point', False)
                                            else 'face.approving_smile')
-            commands = [body.model_copy(update={'start_time': now + .23, 'priority': 60}), face]
+            commands = [body.model_copy(update={'start_time': now + .16, 'priority': 60}), face]
             self._add_verdict_peer(listener, evidence, now, commands, approval=True)
-            listener.action, listener.action_until = choice.behavior_id, now + .23 + body.duration
+            listener.action, listener.action_until = choice.behavior_id, now + .16 + body.duration
             agent.cooldowns['EM_01.scored_approval'] = now
             commit_selection(agent, SelectionResult('V', 'positive', choice, None, None, {}), now)
             commit_command_times(agent, commands[:2])
@@ -708,7 +716,7 @@ def create_app(backend, *, live_evaluator=None):
                     look = look.model_copy(update={'intensity': max(look.intensity, .90)})
                     commands[0] = look
                 if deliberate_review:
-                    commands[0] = look.model_copy(update={'start_time': now + .26})
+                    commands[0] = look.model_copy(update={'start_time': now + .19})
                     expression = 'face.mild_doubt' if scored_doubt and not concrete_issue and not skeptical else 'face.questioning_brow'
                     commands.append(self._verdict_expression(look, expression, 2.35))
                 commands.append(look.model_copy(update={
@@ -1421,6 +1429,7 @@ def create_app(backend, *, live_evaluator=None):
         pipeline.evaluate_presentation_segment = pipeline.evaluate_presentation_segment.__wrapped__
     install_mandarin_metrics(evaluation, transcript_context)
     install_recording_evidence(pipeline, use_scored_points=evaluator == 'jev')
+    install_study_appraisal(pipeline, reaction_scheduler, state_engine, enabled=evaluator == 'jev')
     pipeline.AudienceReactionScheduler = LocalAudienceReactionScheduler
     # The loopback study server accepts full-size decks using the same streamed file validation.
     routes.save_slide_upload = partial(save_slide_upload, max_bytes=float('inf'))
@@ -1471,7 +1480,7 @@ def create_app(backend, *, live_evaluator=None):
         'evaluation_prompt_version': RUBRIC_VERSION if evaluator == 'jev' else hashlib.sha256(
             system_message(live_schema, LIVE_EVALUATION_PROMPT).encode('utf-8')).hexdigest(),
         'temperature': '' if evaluator == 'jev' else str(TEMPERATURE),
-        'evc_state_version': 'speech-duration-v1' if evaluator == 'jev' else 'segment-v1',
+        'evc_state_version': 'speech-duration-content-valence-v2' if evaluator == 'jev' else 'segment-v1',
         'reaction_policy_version': LIVE_REACTION_POLICY_VERSION if evaluator == 'jev' else 'note-taking-boredom-v2',
         'speech_provider': 'azure',
         'live_audience_reply': bool(voice_key),

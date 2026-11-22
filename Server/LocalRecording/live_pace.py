@@ -370,7 +370,8 @@ class SpeechPace:
         if disengaging and (self.delivery_wps > self.SLOW_MAX or scheduler._closed_posture_full(listener) or
                              listener.agent.agent_id == self.delivery_first_listener):
             return result
-        slow_disengaging = slow and listener.agent.state.E <= -.16
+        slow_disengaging = slow and (listener.agent.state.E <= -.16 or
+                                     self.slow_rate <= 1.65 and listener.agent.state.E <= -.05)
         head_check = not disengaging and (low_voice or shift == 'drop' or hesitating or delivery == 1 or fast)
         encouraging = (hesitating and not low_voice and listener.agent.profile.critical_bias <= .34 and
                        listener.agent.state.E >= .12 and listener.agent.state.C >= -.20)
