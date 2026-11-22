@@ -7,7 +7,8 @@ import json
 from pathlib import Path
 import re
 from jev_provider import (BASES_TO_REVIEW_CUE, CHALLENGE_FOLLOWUP_CUE, COMPREHENSION_EFFORT_CUE, DIMENSIONS, EVALUATION_UNAVAILABLE, LOGICAL_CONTRADICTION_CUE, SLIDE_ATTENTION_CUE,
-                          SLIDE_CONFUSION_PREFIX, SLIDE_EVIDENCE_REVIEW_CUE, STITCHED_CONTENT_CUE, SUPPORT_FOLLOWUP_CUE, speech_anchor)
+                          SLIDE_CONFUSION_PREFIX, SLIDE_EVIDENCE_REVIEW_CUE, STITCHED_CONTENT_CUE, SUPPORT_FOLLOWUP_CUE,
+                          _displayed_measurement, _displayed_method_link, speech_anchor)
 from live_appraisal import CONCRETE_REVIEW_BASES
 from live_pace import hesitation_bridge, hesitation_only, unfinished_preface
 from qwen_provider import CONTENT_SCORE_FIELDS, DELIVERY_SCORE_FIELDS
@@ -70,6 +71,25 @@ def recording_cue(evaluation):
     return cue if reason.startswith('recording_cue:') and cue in RECORDING_CUES else ''
 
 
+_VISUAL_DEMONSTRATION = re.compile(
+    r'이걸|이것을|(?:이|이런)\s*(?:그림|사진|영상|도표|그래프|도안|작품|예시)|'
+    r'\b(?:this|these)\s+(?:image|photo|figure|chart|diagram|example|drawings?)\b|这(?:张|幅|个)(?:图|照片|示例)',
+    re.IGNORECASE)
+
+
+def recording_slide_basis(slide, latest, preceding, cue, proposal_review):
+    """Identify what an active typist could actually compare with the displayed slide."""
+    spoken = ' '.join(filter(None, (preceding, latest)))
+    if cue in ('key_claim', 'key_evidence', 'result') and _displayed_measurement(slide.text, spoken):
+        return 'displayed_measurement'
+    if cue in ('key_evidence', 'result') and _displayed_method_link(slide.text, spoken, latest):
+        return 'displayed_evidence'
+    if (proposal_review == 'implementation' and slide.layout_observations.get('image_led_visual') and
+            _VISUAL_DEMONSTRATION.search(spoken)):
+        return 'visual_demonstration'
+    return ''
+
+
 def install_recording_evidence(pipeline, *, use_scored_points=False):
     """Carry the existing evaluation's cue into scheduler evidence, without another API call."""
     original = pipeline.evaluate_presentation_segment
@@ -94,6 +114,7 @@ def install_recording_evidence(pipeline, *, use_scored_points=False):
         slide_confusion: str = ''
         slide_attention: bool = False
         slide_evidence_review: bool = False
+        recording_slide_basis: str = ''
         assessable_speech: bool = False
         speech_point: str = ''
         understood_point: bool = False
@@ -251,6 +272,13 @@ def install_recording_evidence(pipeline, *, use_scored_points=False):
                 supported=supported and (cue in VERDICT_CUES or not basis_review))
         open_appraisal = (grounded_argument and understood and not supported and not separate_response and
                           bool(proposal_review or basis_review or SLIDE_EVIDENCE_REVIEW_CUE in tags))
+        slide_basis = ''
+        context, slides = kwargs.get('context'), kwargs.get('slides', ())
+        if (grounded_argument and not separate_response and metrics.avg_confidence >= .68 and
+                context and context.utterance_position != 'slide_transition' and context.current_slide_index < len(slides)):
+            prior = kwargs.get('segment_notes', ())
+            preceding = prior[-1] if prior and STITCHED_CONTENT_CUE in tags else ''
+            slide_basis = recording_slide_basis(slides[context.current_slide_index], transcript, preceding, cue, proposal_review)
         level, pitch, spread = (voiced_audio_features(speech_audio_path.get(), getattr(stt_result, 'words', ()),
                                                      include_pitch=not separate_response)
                                 if intelligible and not unscored_fragment else (None, None, None))
@@ -262,6 +290,7 @@ def install_recording_evidence(pipeline, *, use_scored_points=False):
             voice_level_dbfs=level, pitch_center_st=pitch, pitch_spread_st=spread,
             slide_confusion=slide_confusion, slide_attention=intelligible and SLIDE_ATTENTION_CUE in tags,
             slide_evidence_review=intelligible and not separate_response and SLIDE_EVIDENCE_REVIEW_CUE in tags,
+            recording_slide_basis=slide_basis,
             comprehension_effort=intelligible and not separate_response and COMPREHENSION_EFFORT_CUE in tags,
             semantic_confusion=bool(slide_confusion) or (contradiction and not grounded_contradiction) or (
                 intelligible and not blocks_visible_confusion and sufficient_context and

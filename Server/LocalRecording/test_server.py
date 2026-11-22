@@ -1209,6 +1209,54 @@ class RecordingServerTests(unittest.TestCase):
             commands.extend(c for c in response.commands if c.selected_variation_id == 'RX_02.typing_compare')
         self.assertEqual([c.agent_id for c in commands], [typing.agent.agent_id])
 
+    def test_typing_comparison_requires_relevant_displayed_evidence_and_an_active_typist(self):
+        from types import SimpleNamespace
+        from note_taking import recording_slide_basis
+        from odi.EVC import pipeline
+        from odi.EVC.schema import AudienceState, SegmentContext, SmartStartOptions
+        from odi.EVC.state_engine import initialize_audiences
+
+        chart = SimpleNamespace(text='비교 결과: 12건에서 18건으로 증가', layout_observations={})
+        measurement = recording_slide_basis(chart, '18건으로 증가했습니다', '', 'result', '')
+        self.assertEqual(measurement, 'displayed_measurement')
+        self.assertEqual(recording_slide_basis(chart, '28건으로 증가했습니다', '', 'result', ''), '')
+        self.assertEqual(recording_slide_basis(chart, '18건입니다', '', '', ''), '')
+        picture = SimpleNamespace(text='', layout_observations={'image_led_visual': True})
+        self.assertEqual(recording_slide_basis(picture, '시켜서', '이걸 화분에까지 연결', '', 'implementation'),
+                         'visual_demonstration')
+        self.assertEqual(recording_slide_basis(picture, '판매하고 기부합니다', '', '', 'implementation'), '')
+
+        with (patch.object(server, 'load_settings'), patch.dict(os.environ, {'TYPESAFE_API_KEY': 'fixture-key'}),
+              patch('live_audience_reply.typecast_key', return_value='')):
+            server.create_app(server.ROOT / 'Builds/ServerReview/sushisite/sushi-fast', live_evaluator='jev')
+        agents = initialize_audiences(SmartStartOptions(presentation_title='Chart evidence', audience_count=10), 7)
+        scheduler = pipeline.AudienceReactionScheduler(agents, 7, .5, .5)
+        scheduler.last_publish_step = 5
+        typing = next(listener for listener in scheduler.listeners.values() if listener.agent.profile.has_laptop)
+        watching = next(listener for listener in scheduler.listeners.values() if listener is not typing)
+        typing.action, typing.action_until = 'ACT_01', 44.
+        typing.agent.cooldowns['ACT_01'] = 38.55
+        typing.agent.state = AudienceState(E=-.07, C=.22, V=.1)
+        evidence = SimpleNamespace(step=5, is_quiet=False,
+            context=SegmentContext(client_time_s=39.4, current_slide_index=2),
+            metrics=SimpleNamespace(recording_intelligible=True, recording_slide_basis=measurement))
+
+        def compare(listener, at):
+            result = (SimpleNamespace(), [], SimpleNamespace(trigger_threshold={}))
+            return scheduler._add_slide_attention(listener, evidence, at, result)
+
+        self.assertIs(scheduler._preferred_content_listener(evidence), typing)
+        self.assertEqual(compare(watching, 39.6)[1], [])
+        self.assertEqual(compare(typing, 43.1)[1], [])
+        evidence.context.utterance_position = 'slide_transition'
+        self.assertEqual(compare(typing, 39.7)[1], [])
+        evidence.context.utterance_position = 'during_speech'
+        _, [command], trace = compare(typing, 39.7)
+        self.assertEqual(command.selected_variation_id, 'RX_02.typing_compare')
+        self.assertEqual(trace.input_feature_code, measurement)
+        self.assertEqual(trace.trigger_threshold['evidence_slide_index'], 2)
+        self.assertEqual(compare(typing, 40.0)[1], [])
+
     def test_recording_cooldown_can_use_an_independent_understanding_cue(self):
         from types import SimpleNamespace
         from odi.EVC import pipeline

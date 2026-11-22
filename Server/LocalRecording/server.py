@@ -20,7 +20,7 @@ import types
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
-LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v126'
+LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v127'
 APPROVAL_MOTIONS = ('RX_11.approving_nod', 'RX_12.slide_to_speaker_nod', 'EM_01.soft_approval_nod', 'AL_01.agreement_nod')
 RECORDING_APPROVAL_MOTIONS = {'ACT_09': 'RX_13.note_nod', 'ACT_01': 'RX_14.typing_nod'}
 AUTHORED_APPROVAL_SECONDS = {'RX_11.approving_nod': 4.6, 'RX_12.slide_to_speaker_nod': 5.4,
@@ -109,7 +109,7 @@ def create_app(backend, *, live_evaluator=None):
     from live_reengage import add_reengagement
     from live_pace import SpeechPace
     from live_speech_point import add_speech_point, add_understanding_check, fresh_speech_point
-    from note_taking import (FOLLOWED_EXPLANATION, PROMPT_RECORDING_CUES, add_note_taking,
+    from note_taking import (FOLLOWED_EXPLANATION, PROMPT_RECORDING_CUES, TYPING_ENGAGEMENT_MIN, add_note_taking,
                              install_recording_evidence, preferred_recorder)
     from qwen_provider import (LIVE_EVALUATION_PROMPT, TEMPERATURE, create_client,
                                install, live_evaluation_schema, system_message)
@@ -338,6 +338,11 @@ def create_app(backend, *, live_evaluator=None):
                     listener = self.listeners[agent_id]
                     if self._can_acknowledge_appraisal(listener, evidence, now, appraisal):
                         return listener
+            if self._typing_comparison_basis(evidence, now):
+                typist = min((listener for listener in self.listeners.values() if self._can_compare_typing(listener, now)),
+                             key=lambda listener: listener.next_at, default=None)
+                if typist is not None:
+                    return typist
             confused = getattr(metrics, 'semantic_confusion', False) or getattr(metrics, 'logical_contradiction', False)
             effort = getattr(metrics, 'comprehension_effort', False)
             verdict = getattr(metrics, 'scored_verdict', '')
@@ -467,6 +472,10 @@ def create_app(backend, *, live_evaluator=None):
                     followup = self._add_critical_followup(listener, evidence, now, appraisal, result)
                     if followup is not result:
                         return followup
+                if self._can_compare_typing(listener, now) and self._typing_comparison_basis(evidence, now):
+                    comparison = self._add_slide_attention(listener, evidence, now, result)
+                    if comparison is not result:
+                        return comparison
                 critical = self._add_critical_appraisal(listener, evidence, now, result)
                 if critical is not result:
                     return critical
@@ -1138,22 +1147,41 @@ def create_app(backend, *, live_evaluator=None):
                     listener.agent.state.E >= .12 and listener.agent.state.C >= -.15 and
                     now >= listener.last_recovery + self.RECOVERY_DURATION)
 
+        def _can_compare_typing(self, listener, now):
+            return (listener.action == 'ACT_01' and listener.action_until > now + .8 and
+                    now - listener.agent.cooldowns.get('ACT_01', now) >= .75 and
+                    listener.agent.state.E >= TYPING_ENGAGEMENT_MIN and listener.agent.state.C >= -.22 and
+                    now >= listener.last_recovery + self.RECOVERY_DURATION)
+
+        def _typing_comparison_basis(self, evidence, now):
+            metrics = evidence.metrics
+            if (evidence.is_quiet or evidence.step != self.last_publish_step or
+                    not 0 <= now - evidence.context.client_time_s <= 3.5 or
+                    now - self.last_slide_attention < 9.0 or
+                    evidence.context.utterance_position == 'slide_transition' or
+                    any(getattr(metrics, flag, False) for flag in ('separate_response', 'semantic_confusion',
+                                                                   'logical_contradiction', 'hesitation_only'))):
+                return ''
+            return (getattr(metrics, 'recording_slide_basis', '') or
+                    ('slide_attention' if self._references_slide(metrics) else ''))
+
         def _add_slide_attention(self, listener, evidence, now, result):
             decision, commands, trace = result
             agent = listener.agent
             slide = self._references_slide(evidence.metrics)
+            comparison = self._typing_comparison_basis(evidence, now) if self._can_compare_typing(listener, now) else ''
             check_notes = listener.action == 'ACT_09' and self._references_note(evidence.metrics)
-            if (commands or not (slide or check_notes) or evidence.is_quiet or
+            if (commands or not (slide or comparison or check_notes) or evidence.is_quiet or
                     evidence.step != self.last_publish_step or evidence.step == self.last_slide_attention_step or
                     now - self.last_slide_attention < 9.0 or
                     not 0 <= now - evidence.context.client_time_s <= 3.5 or
                     getattr(evidence.metrics, 'separate_response', False) or
-                    agent.state.E < -.05 or agent.state.C < -.25 or
+                    (not comparison and (agent.state.E < -.05 or agent.state.C < -.25)) or
                     now < listener.last_recovery + self.RECOVERY_DURATION):
                 return result
 
-            if self._can_compare_recording(listener, now):
-                if slide and listener.action == 'ACT_01':
+            if comparison or (listener.action == 'ACT_09' and self._can_compare_recording(listener, now)):
+                if comparison:
                     variation, action_id, duration, layer = 'RX_02.typing_compare', 'body.recording_check', 7.6, 'Body'
                 elif not slide:
                     variation, duration = check_notes
@@ -1169,10 +1197,10 @@ def create_app(backend, *, live_evaluator=None):
                 self.last_slide_attention = now
                 self.last_slide_attention_step = evidence.step
                 decision.no_op_reason = None
-                trace.input_feature_code = 'slide_attention' if slide else 'recording_checks_evidence'
-                trace.intended_trigger = 'recording_compares_slide' if slide else 'recording_checks_presenter'
+                trace.input_feature_code = comparison or ('slide_attention' if slide else 'recording_checks_evidence')
+                trace.intended_trigger = 'recording_compares_slide' if slide or comparison else 'recording_checks_presenter'
                 trace.mapping_rule_id = [variation]
-                if slide:
+                if slide or comparison:
                     trace.trigger_threshold['evidence_slide_index'] = evidence.context.current_slide_index
                 return decision, [command], trace
             if (not slide or listener.action_until > now or

@@ -527,7 +527,7 @@ def displayed_source_reference(slide_text, history, latest):
 
 _VISUAL_LINK_STOPWORDS = frozenset(('있습니다', '합니다', '했습니다', '그리고', '이렇게', '저희', '이것',
                                    '그것', '정도', '조금', '합니다만', '입니다', '하기', '때문', '있고'))
-_MEASUREMENT = re.compile(r'\d+(?:[.,]\d+)?\s*(?:명|건|주|개월|회|만원|%|퍼센트|seconds?|minutes?)',
+_MEASUREMENT = re.compile(r'\d+(?:[.,]\d+)?\s*(?:명|건|주|개월|회|개|만원|%|퍼센트|seconds?|minutes?)',
                           re.IGNORECASE)
 
 
