@@ -53,6 +53,11 @@ class StudyAppraisalTests(unittest.TestCase):
         after_one = warm.model_copy(update={'state': update(warm, 1)})
         self.assertAlmostEqual(update(after_one, 1).V, update(warm, 2).V)
 
+        neutral = warm.model_copy(update={'state': AudienceState(E=0, V=.4, C=0)})
+        after_neutral, _ = update_audience_state(neutral, delta.model_copy(update={'V': 0}), .5, .5,
+            study_population=True, speech_duration_s=15, content_valence=0)
+        self.assertAlmostEqual(after_neutral.V, .4 * .5 ** .25)
+
     def test_reserved_listener_only_concludes_on_matching_fresh_evidence(self):
         from odi.EVC import pipeline
         from odi.EVC.schema import AudienceState, SegmentContext, SmartStartOptions
@@ -67,7 +72,7 @@ class StudyAppraisalTests(unittest.TestCase):
             with self.subTest(position=position):
                 scheduler = pipeline.AudienceReactionScheduler(initialize_audiences(options, 7), 7, .5, .5)
                 listener = next(iter(scheduler.listeners.values()))
-                listener.agent.state = AudienceState(E=.5, V=.05, C=.5)
+                listener.agent.state = AudienceState(E=-.30, V=.05, C=.5)
                 _remember_open_appraisal(scheduler, SimpleNamespace(step=12,
                     metrics=SimpleNamespace(critical_speech_anchor='claim-12')), listener.agent, 51.)
                 appraisal = scheduler.pending_critical_appraisals[listener.agent.agent_id]

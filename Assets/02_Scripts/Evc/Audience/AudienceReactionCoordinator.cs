@@ -358,6 +358,7 @@ namespace Rehear.Evc.Audience
 					break;
 				case "speech_point_understood":
 				case "speech_point_key_understood":
+				case "reserved_evaluation":
 				case "sustained_fast_speech":
 				case "sustained_low_voice":
 				case "voice_level_drop":

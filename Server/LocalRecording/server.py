@@ -20,7 +20,7 @@ import types
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
-LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v120'
+LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v121'
 APPROVAL_MOTIONS = ('RX_11.approving_nod', 'RX_12.slide_to_speaker_nod', 'EM_01.soft_approval_nod', 'AL_01.agreement_nod')
 RECORDING_APPROVAL_MOTIONS = {'ACT_09': 'RX_13.note_nod', 'ACT_01': 'RX_14.typing_nod'}
 AUTHORED_APPROVAL_SECONDS = {'RX_11.approving_nod': 4.6, 'RX_12.slide_to_speaker_nod': 5.4,
@@ -115,7 +115,7 @@ def create_app(backend, *, live_evaluator=None):
     from speech_language import install_mandarin_metrics
     from slide_context import with_pdf_ocr
     from study_finish import install as install_study_reports
-    from study_appraisal import install_study_appraisal
+    from study_appraisal import install_study_appraisal, supported_evidence
 
     if evaluator == 'jev' and not all(hasattr(AudienceReactionScheduler, setting) for setting in
             ('ENABLE_COMPREHENSION_NOD_DURING_SPEECH', 'CORE_SYNCHRONIZATION_WINDOW',
@@ -336,6 +336,8 @@ def create_app(backend, *, live_evaluator=None):
             confused = getattr(metrics, 'semantic_confusion', False) or getattr(metrics, 'logical_contradiction', False)
             effort = getattr(metrics, 'comprehension_effort', False)
             verdict = getattr(metrics, 'scored_verdict', '')
+            show_approval = (verdict == 'approval' or evidence.context.utterance_position == 'utterance_boundary'
+                             and supported_evidence(metrics))
             analytical = verdict == 'doubt' or any(getattr(metrics, field, False) for field in (
                 'basis_review', 'proposal_review', 'critical_issue', 'critical_content', 'analytical_review', 'slide_evidence_review'))
             weigh_claim = not verdict and getattr(metrics, 'recording_cue', '') in ('key_claim', 'key_evidence', 'result')
@@ -348,7 +350,7 @@ def create_app(backend, *, live_evaluator=None):
                                  (self._references_slide(metrics) or listener.action == 'ACT_09')), None)
                 if recorder is not None:
                     return recorder
-            if not (confused or effort or analytical or weigh_claim or verdict == 'approval') or (getattr(metrics, 'separate_response', False) and not confused):
+            if not (confused or effort or analytical or weigh_claim or show_approval) or (getattr(metrics, 'separate_response', False) and not confused):
                 return None
             available = (listener for listener in self.listeners.values()
                          if listener.action_until <= now and now >= listener.last_recovery + self.RECOVERY_DURATION
@@ -358,7 +360,8 @@ def create_app(backend, *, live_evaluator=None):
             critical = (getattr(metrics, 'critical_issue', False) or getattr(metrics, 'critical_content', False) or
                         getattr(metrics, 'validation_gap', False))
             return min(available, key=lambda listener: (
-                       verdict == 'approval' and listener.agent.profile.critical_bias >= SCRUTINY_BIAS_MIN,
+                       -listener.agent.state.V if show_approval else 0,
+                       show_approval and listener.agent.profile.critical_bias >= SCRUTINY_BIAS_MIN,
                        (checks_grounds or verdict == 'doubt') and listener.agent.profile.critical_bias < SCRUTINY_BIAS_MIN,
                        -listener.agent.profile.critical_bias if critical else 0,
                        listener.agent.last_body_command_time, listener.next_at),
@@ -621,10 +624,13 @@ def create_app(backend, *, live_evaluator=None):
 
         def _add_scored_approval(self, listener, evidence, now, result):
             metrics, context = evidence.metrics, evidence.context
-            if getattr(metrics, 'scored_verdict', '') != 'approval':
-                return result
             decision, commands, trace = result
             agent = listener.agent
+            direct_approval = getattr(metrics, 'scored_verdict', '') == 'approval'
+            if not (direct_approval or context.utterance_position == 'utterance_boundary'
+                    and getattr(metrics, 'speech_point', '') != 'approval'
+                    and agent.state.V >= .05 and supported_evidence(metrics)):
+                return result
             step, at = self.last_scored_approval
             if (commands or evidence.is_quiet or getattr(metrics, 'separate_response', False) or
                     getattr(metrics, 'semantic_confusion', False) or evidence.step != self.last_publish_step or
@@ -640,11 +646,12 @@ def create_app(backend, *, live_evaluator=None):
             if not motion:
                 return result
             body = motion[0]
-            face = self._verdict_expression(body, 'face.impressed' if getattr(metrics, 'supported_point', False)
-                                           else 'face.approving_smile')
-            commands = [body.model_copy(update={'start_time': now + .16, 'priority': 60}), face]
+            face = self._verdict_expression(body, 'face.faint_smile', 2.4).model_copy(update={
+                'selected_behavior_id': 'FX_06', 'selected_variation_id': 'FX_06.faint_smile'})
+            body_lead = .08
+            commands = [body.model_copy(update={'start_time': now + body_lead, 'priority': 60}), face]
             self._add_verdict_peer(listener, evidence, now, commands, approval=True)
-            listener.action, listener.action_until = choice.behavior_id, now + .16 + body.duration
+            listener.action, listener.action_until = choice.behavior_id, now + body_lead + body.duration
             agent.cooldowns['EM_01.scored_approval'] = now
             commit_selection(agent, SelectionResult('V', 'positive', choice, None, None, {}), now)
             commit_command_times(agent, commands[:2])
@@ -728,9 +735,9 @@ def create_app(backend, *, live_evaluator=None):
                     look = look.model_copy(update={'intensity': max(look.intensity, .90)})
                     commands[0] = look
                 if deliberate_review:
-                    commands[0] = look.model_copy(update={'start_time': now + .19})
+                    commands[0] = look.model_copy(update={'start_time': now + .10})
                     expression = 'face.mild_doubt' if scored_doubt and not concrete_issue and not skeptical else 'face.questioning_brow'
-                    commands.append(self._verdict_expression(look, expression, 2.35))
+                    commands.append(self._verdict_expression(look.model_copy(update={'start_time': now}), expression, 2.35))
                 commands.append(look.model_copy(update={
                     'layer': 'GazeHead', 'action_id': APPRAISAL_EYE_CONTACT,
                     'duration': min(3.2 if deliberate_review else 1.6, look.duration),
@@ -766,7 +773,7 @@ def create_app(backend, *, live_evaluator=None):
                     step < evidence.step != self.last_appraisal_followup_step and self.APPRAISAL_MIN_VISIBLE_TIME <= now - at <= max_age and
                     (listener.action_until <= now or listener.action == RESERVED_EVALUATION) and
                     now >= listener.last_recovery + self.RECOVERY_DURATION and
-                    listener.agent.state.E >= -.10 and listener.agent.state.C >= -.15)
+                    listener.agent.state.E >= (-.34 if from_review else -.10) and listener.agent.state.C >= -.15)
 
         def _add_critical_followup(self, listener, evidence, now, appraisal, result):
             earlier_step, _, anchor, from_review = appraisal
@@ -791,7 +798,7 @@ def create_app(backend, *, live_evaluator=None):
             else:
                 behavior, motion, duration = ('RX_06', 'small_head_shake', 5.) if doubt else ('RX_04', 'tension_release', 5.8)
             choice = BehaviorChoice(behavior_id=behavior, variation_id=f'{behavior}.{motion}', probability=1.0)
-            release = UnityCommand(agent_id=agent.agent_id, start_time=now + (.24 if doubt or recognized else .0), layer='Body',
+            release = UnityCommand(agent_id=agent.agent_id, start_time=now + (.10 if doubt or recognized else .0), layer='Body',
                 action_id=f'body.{motion}', selected_behavior_id=choice.behavior_id,
                 selected_variation_id=choice.variation_id, sync_group=uuid4(), priority=65, duration=duration,
                 intensity=1, blend_mode='override')

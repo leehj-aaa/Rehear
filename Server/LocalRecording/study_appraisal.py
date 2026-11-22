@@ -3,6 +3,13 @@
 from functools import wraps
 
 
+def supported_evidence(metrics):
+    return (getattr(metrics, 'supported_point', False) and getattr(metrics, 'avg_confidence', 0.) >= .75 and
+            getattr(metrics, 'argument_relation', '') not in ('limited', 'unsupported') and
+            not any(getattr(metrics, signal, False) for signal in ('basis_review', 'critical_issue',
+                    'critical_content', 'semantic_confusion', 'logical_contradiction', 'separate_response')))
+
+
 def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
     base_delta = getattr(pipeline.compute_study_speech_delta, '__wrapped__', pipeline.compute_study_speech_delta)
     base_update = getattr(scheduler.update_audience_state, '__wrapped__', scheduler.update_audience_state)
@@ -16,15 +23,14 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
         valence = content.V
         verdict = getattr(metrics, 'scored_verdict', '')
         if getattr(metrics, 'recording_intelligible', False) and not getattr(metrics, 'separate_response', False):
-            supported = (getattr(metrics, 'supported_point', False) and metrics.avg_confidence >= .75 and
-                         getattr(metrics, 'argument_relation', '') not in ('limited', 'unsupported') and
-                         not getattr(metrics, 'basis_review', '') and valence >= 0)
             if getattr(metrics, 'logical_contradiction', False):
-                valence = min(-.50, valence)
+                valence = min(-.80, valence)
             elif verdict == 'doubt':
-                valence = min(-.38, valence)
-            elif verdict == 'approval' or supported:
-                valence = max(.38, valence)
+                valence = min(-.50, valence)
+            elif verdict == 'approval':
+                valence = max(.60, valence)
+            elif supported_evidence(metrics) and valence >= 0:
+                valence = max(.45, valence)
         return result.model_copy(update={
             'common': result.common.model_copy(update={'V': .85 * valence}),
             'content': content.model_copy(update={'V': valence}),
@@ -37,11 +43,11 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
                                          study_population=study_population, **options)
         evidence = options.get('content_valence', 0.)
         seconds = options.get('speech_duration_s')
-        if study_population and seconds and seconds > 0 and abs(evidence) >= .08:
+        if study_population and seconds and seconds > 0:
             # Rate depends on spoken duration so splitting a sentence cannot multiply its effect.
-            retain = .65 ** (seconds / 3.5)
             standard = 1.15 * (agent.profile.critical_bias - .34)
-            target = max(-1., min(1., delta.V - standard * abs(evidence)))
+            retain, target = ((.60 ** (seconds / 2.5), max(-1., min(1., evidence - standard * abs(evidence))))
+                              if abs(evidence) >= .08 else (.5 ** (seconds / 60.), 0.))
             state = state.model_copy(update={'V': retain * agent.state.V + (1. - retain) * target})
         return state, sensitivity
 
