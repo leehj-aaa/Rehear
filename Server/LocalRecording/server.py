@@ -20,7 +20,7 @@ import types
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
-LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v123'
+LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v124'
 APPROVAL_MOTIONS = ('RX_11.approving_nod', 'RX_12.slide_to_speaker_nod', 'EM_01.soft_approval_nod', 'AL_01.agreement_nod')
 RECORDING_APPROVAL_MOTIONS = {'ACT_09': 'RX_13.note_nod', 'ACT_01': 'RX_14.typing_nod'}
 AUTHORED_APPROVAL_SECONDS = {'RX_11.approving_nod': 4.6, 'RX_12.slide_to_speaker_nod': 5.4,

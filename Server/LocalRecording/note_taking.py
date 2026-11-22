@@ -55,6 +55,11 @@ _HYPOTHETICAL_ACCURACY = re.compile(
     r'목표|가설|기대|예상|계획|얻고자|\b(?:aim|hope|plan|hypothesi[sz]e|expect)\w*\b', re.I)
 
 
+_ASPIRATIONAL_OUTCOME = re.compile(
+    r'기를\s*(?:기대|바라)|것을\s*목표|(?:할|될)\s*것이라고\s*기대'
+    r'|\b(?:we hope|we expect|we aim|our goal|we hypothesi[sz]e)\b', re.I)
+
+
 def has_list_structure(transcript):
     return _LIST_STRUCTURE.search(transcript or '') is not None
 
@@ -205,7 +210,19 @@ def install_recording_evidence(pipeline, *, use_scored_points=False):
                                  and (metrics.avg_confidence >= .64 or
                                       tag == BASES_TO_REVIEW_CUE + 'method_assumption' and metrics.avg_confidence >= .58)), '')
         recent_speech = ' '.join((*kwargs.get('segment_notes', ())[-6:], transcript))
-        validation_gap = (grounded_argument and understood and not supported and not separate_response and
+        # A completed claim about an educational or design effect can have a reliable negative CER
+        # judgment even when the supporting-material dimension is missing. Require the claim and the
+        # judge's effect tag, including when the last capture contains only the sentence ending.
+        cer = getattr(content, 'cer_validity', None)
+        if cer is not None and 'cer_validity' in evaluation.missing_inputs:
+            cer = None
+        claimed_effect_gap = (grounded_argument and not separate_response and understood and not supported and
+            cue in ('key_claim', 'result') and proposal_review == 'expected_effect' and
+            argument_relation in ('', 'limited') and metrics.avg_confidence >= .80 and
+            cer is not None and cer <= -.25 and
+            (getattr(kwargs.get('context'), 'utterance_position', '') == 'utterance_boundary' or STITCHED_CONTENT_CUE in tags) and
+            not _ASPIRATIONAL_OUTCOME.search(' '.join((*kwargs.get('segment_notes', ())[-2:], transcript))))
+        validation_gap = claimed_effect_gap or (grounded_argument and understood and not supported and not separate_response and
                           proposal_review == 'rationale' and metrics.avg_confidence >= .76 and
                           argument_relation != 'grounded' and bool(_METHOD_ACCURACY_CLAIM.search(transcript)) and
                           not (_HYPOTHETICAL_ACCURACY.search(transcript) or _VALIDATION_CONTEXT.search(recent_speech)))

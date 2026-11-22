@@ -1,3 +1,4 @@
+import asyncio
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -34,6 +35,15 @@ class StudyAppraisalTests(unittest.TestCase):
         self.assertGreater(compute_study_speech_delta(evaluation, metrics).common.V, .2)
         metrics.scored_verdict = 'doubt'
         self.assertLess(compute_study_speech_delta(facing, metrics).common.V, -.2)
+        metrics.scored_verdict = ''
+        metrics.argument_relation = 'limited'
+        self.assertEqual(compute_study_speech_delta(facing, metrics).content.V, 0.)
+        metrics.argument_strength = -.24
+        self.assertAlmostEqual(compute_study_speech_delta(facing, metrics).content.V, -.45)
+        metrics.critical_issue = True
+        self.assertAlmostEqual(compute_study_speech_delta(facing, metrics).content.V, -.60)
+        metrics.separate_response = True
+        self.assertEqual(compute_study_speech_delta(facing, metrics).content.V, 0.)
 
     def test_judged_content_moves_listeners_differently_and_by_spoken_duration(self):
         from odi.EVC.schema import AudienceState, SmartStartOptions
@@ -66,13 +76,49 @@ class StudyAppraisalTests(unittest.TestCase):
         default = initialize_audiences(SmartStartOptions(presentation_title='Evidence', audience_count=10), 18)[0]
         neutral = default.model_copy(update={'state': zero,
             'profile': default.profile.model_copy(update={'critical_bias': .34})})
-        for verdict, limit in ((.60, .22), (-.50, -.18)):
+        for verdict, limit in ((.60, .24), (-.60, -.24)):
             short, _ = update_audience_state(neutral, zero, .5, .5, study_population=True,
                                               speech_duration_s=1.2, content_valence=verdict)
             normal, _ = update_audience_state(neutral, zero, .5, .5, study_population=True,
                                                speech_duration_s=2.5, content_valence=verdict)
             self.assertEqual(short.V, normal.V)
             self.assertGreaterEqual(short.V * (1 if verdict > 0 else -1), abs(limit))
+
+    def test_scored_weak_effect_is_a_validation_gap_and_a_hope_is_not(self):
+        from note_taking import install_recording_evidence
+        from odi.EVC.schema import MtDtEvaluation, SegmentContext, SpeechMetrics, SpeechTextResult
+        from odi.EVC.state_engine import compute_study_speech_delta
+
+        evaluation = MtDtEvaluation.model_validate({
+            'move': 'Rationale', 'segment_note': 'short close',
+            'short_reason': 'recording_cue:key_claim|speech_point:understood|proposal_review:expected_effect',
+            'content': dict(organization=0, supporting_material=0, central_message=.2, cer_validity=-.28),
+            'delivery': dict(language_clarity=.4, vocal_delivery=.4, gaze_delivery=0, slide_speech_alignment=0),
+            'confidence': .23, 'missing_inputs': ['supporting_material'],
+        })
+        metrics = SpeechMetrics(duration_s=1.2, word_count=2, speech_rate_wps=1.67,
+            pause_count=0, pause_total_s=0, filler_count=0, repeated_word_count=0, avg_confidence=.93,
+            vocal_delivery_score=.5)
+
+        for case, pos, prior, assessment, allowed in (
+            ('completed effect', 'utterance_boundary', ('상상력을 향상시킬',), evaluation, True),
+            ('expressed hope', 'utterance_boundary', ('상상력이 향상되기를 기대하고',), evaluation, False),
+            ('unfinished', 'during_speech', ('상상력을 향상시킬',), evaluation, False),
+            ('no negative score', 'utterance_boundary', (), evaluation.model_copy(
+                update={'missing_inputs': ['supporting_material', 'cer_validity']}), False),
+        ):
+            with self.subTest(case=case):
+                async def evaluate(**kwargs):
+                    return assessment, metrics, []
+                pipeline = SimpleNamespace(evaluate_presentation_segment=evaluate)
+                install_recording_evidence(pipeline, use_scored_points=True)
+                _, tagged, _ = asyncio.run(pipeline.evaluate_presentation_segment(
+                    stt_result=SpeechTextResult(transcript='수 있습니다.'),
+                    context=SegmentContext(client_time_s=34., utterance_position=pos), segment_notes=prior))
+                self.assertEqual(tagged.validation_gap, allowed)
+                self.assertEqual(tagged.scored_verdict, '')
+                if allowed:
+                    self.assertAlmostEqual(compute_study_speech_delta(assessment, tagged).content.V, -.45)
 
     def test_supported_evidence_can_earn_an_approval_without_an_explicit_approval_label(self):
         from odi.EVC import pipeline

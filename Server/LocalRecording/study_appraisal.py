@@ -26,12 +26,20 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
                 (not getattr(metrics, 'separate_response', False) or getattr(metrics, 'clarification_appraisal', False))):
             if getattr(metrics, 'logical_contradiction', False):
                 valence = min(-.80, valence)
-            elif verdict == 'doubt':
-                valence = min(-.50, valence)
+            elif (verdict == 'doubt' or getattr(metrics, 'critical_issue', False) or
+                  getattr(metrics, 'critical_content', False)):
+                valence = min(-.60, valence)
             elif verdict == 'approval':
                 valence = max(.60, valence)
-            elif supported_evidence(metrics) and valence >= 0:
-                valence = max(.45, valence)
+            else:
+                strength = getattr(metrics, 'argument_strength', None)
+                limited_support = (getattr(metrics, 'argument_relation', '') == 'limited' and
+                                   getattr(metrics, 'avg_confidence', 0.) >= .75 and
+                                   strength is not None and strength <= -.19)
+                if getattr(metrics, 'validation_gap', False) or limited_support:
+                    valence = min(-.45, valence)
+                elif supported_evidence(metrics) and valence >= 0:
+                    valence = max(.45, valence)
         return result.model_copy(update={
             'common': result.common.model_copy(update={'V': .85 * valence}),
             'content': content.model_copy(update={'V': valence}),
@@ -45,7 +53,7 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
         evidence = options.get('content_valence', 0.)
         seconds = options.get('speech_duration_s')
         if study_population and seconds and seconds > 0:
-            # A completed, strongly supported verdict should register even in a short capture.
+            # A clear content judgment should register even in a short capture.
             if abs(evidence) >= .38:
                 seconds = max(seconds, 2.5)
             standard = 1.15 * (agent.profile.critical_bias - .34)
