@@ -46,7 +46,23 @@ if shift:
             fc.update()
     f0, f1 = f0 + shift, f1 + shift
 
+# The character must sit at the origin in the file. Review scenes place characters side by side, through a
+# parent or through the rig object's own location (static or keyed); none of that may reach the FBX, because Unity
+# plays the rig node's transform on the listener's root.
+from mathutils import Matrix
+arm.parent = None
+arm.matrix_parent_inverse = Matrix.Identity(4)
+for a in list(actions):
+    if a is not arm.animation_data.action: continue
+    for layer in a.layers:
+        for strip in layer.strips:
+            for bag in strip.channelbags:
+                for fc in [f for f in bag.fcurves if f.data_path in ("location", "delta_location")]:
+                    bag.fcurves.remove(fc)
 arm.location = (0.0, 0.0, 0.0)
+arm.delta_location = (0.0, 0.0, 0.0)
+bpy.context.view_layer.update()
+assert arm.matrix_world.to_translation().length < 1e-6, tuple(arm.matrix_world.to_translation())
 arm.name = "root"
 for o in bpy.context.view_layer.objects:
     o.select_set(False)
