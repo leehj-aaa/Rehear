@@ -605,6 +605,103 @@ POSTURES = {
     # 18. Puzzled, then a look at the neighbour ("did you follow that?") and back with a small shake of the head.
     "RX_18_puzzled_neighbor_l": _puzzled_neighbor("l"),
     "RX_18_puzzled_neighbor_r": _puzzled_neighbor("r"),
+    # ------------------------------------------------------------------- strong reactions (survey, 2026-11-22)
+    # Participants asked for expression changes that read as changes: clear disagreement, and "oh, I get it / I like
+    # that / that is fun". These go in fast, move through two or three phases and use the whole upper body.
+    # 19. "No, I do not agree": the back goes into the chair and the chin tucks, the brows come down hard and the
+    #     mouth corners drop, then three clear turns of the head that die out, the frown holding to the end.
+    "RX_19_firm_disagree": P(
+        length=5.8, face_gain={"M": 1.5}, hand={"F": "r", "M": "l"}, hands=[], mouth="neutral", still=0.3,
+        face_release=lambda t: env(t, 0.3, 0.7, 4.3, 5.2),
+        lean=lambda t: -5.5 * env(t, 0.35, 1.0, 3.9, 5.1),
+        head=lambda t, e: dict(pitch=-5.0 * env(t, .4, .95, 3.8, 4.9),
+                               yaw=10.5 * math.sin(2 * math.pi * 1.2 * (t - 1.2)) * env(t, 1.2, 1.4, 2.7, 3.6),
+                               roll_to_hand=3.0 * env(t, .4, 1.0, 3.8, 4.8)),
+        face=P(base={}, events=[((0.3, 0.6, 3.7, 4.6), None, {"browDownLeft": .75, "browDownRight": .75, "eyeSquintLeft": .38,
+                                                             "eyeSquintRight": .38, "noseSneerLeft": .20, "noseSneerRight": .14}),
+                                ((0.55, 0.95, 3.4, 4.4), None, {"mouthFrownLeft": .50, "mouthFrownRight": .50, "mouthPressLeft": .55,
+                                                               "mouthPressRight": .55, "mouthShrugLower": .28}),
+                                (1.0, 1.25, {"eyeBlinkLeft": .85, "eyeBlinkRight": .85}),
+                                (3.6, 3.9, {"eyeBlinkLeft": .85, "eyeBlinkRight": .85})]),
+        envelope=(0.35, 1.0, 3.9, 5.0)),
+    # 20. "Oh, come on - really?": the head goes back and tips, one brow shoots up over a narrowed eye, the eyes go off
+    #     to the side and up with a short puff of breath, then back to the speaker with the mouth pulled to one
+    #     side and one turn of the head.
+    "RX_20_skeptical_really": P(
+        length=5.8, face_gain={"M": 1.5}, hand={"F": "l", "M": "r"}, hands=[], mouth="neutral", still=0.3,
+        face_release=lambda t: env(t, 0.3, 0.7, 4.3, 5.2),
+        lean=lambda t: -6.5 * env(t, 0.35, 0.95, 3.7, 5.0),
+        shrug=lambda t: 1.8 * bump(t, 0.4, 1.6),
+        head=lambda t, e: dict(pitch=5.0 * env(t, .4, .85, 1.9, 2.5) - 4.0 * env(t, 2.4, 3.0, 3.8, 4.8),
+                               yaw_to_hand=15.0 * env(t, .95, 1.45, 2.1, 2.7)
+                                           + 6.0 * math.sin(2 * math.pi * 1.1 * (t - 3.0)) * env(t, 3.0, 3.2, 3.8, 4.4),
+                               roll_to_hand=-9.0 * env(t, .4, .9, 3.6, 4.7)),
+        face=P(base={}, events=[((0.35, 0.65, 3.5, 4.4), None, {"browOuterUpRight": .85, "browInnerUp": .20, "browDownLeft": .60,
+                                                               "eyeSquintLeft": .42, "eyeWideRight": .18}),
+                                ((0.9, 1.35, 2.0, 2.6), None, {"eyeToHand": .55, "eyeLookUpLeft": .40, "eyeLookUpRight": .40}),
+                                ((1.15, 1.4, 1.75, 2.15), None, {"jawOpen": .10, "mouthFunnel": .28, "cheekPuff": .30}),
+                                (2.15, 2.4, {"eyeBlinkLeft": .85, "eyeBlinkRight": .85}),
+                                ((2.2, 2.7, 3.6, 4.5), None, {"mouthRight": .38, "mouthPressRight": .50, "mouthPressLeft": .25,
+                                                             "mouthFrownLeft": .30, "mouthDimpleRight": .20}),
+                                (4.1, 4.4, {"eyeBlinkLeft": .85, "eyeBlinkRight": .85})]),
+        envelope=(0.35, 0.95, 3.7, 4.9)),
+    # 21. "Ohh - I see!": a breath in, the head lifts, the brows shoot up and the mouth rounds; then it lands - the
+    #     listener comes forward with an open smile and three quick nods that get smaller.
+    "RX_21_oh_i_see": P(
+        length=5.8, hand={"F": "r", "M": "l"}, hands=[], mouth="soft",
+        face_release=lambda t: env(t, 0.25, 0.6, 4.5, 5.4),
+        shrug=lambda t: 1.6 * bump(t, 0.3, 1.5),
+        lean=lambda t: -2.5 * bump(t, 0.3, 1.35) + 6.5 * env(t, 1.2, 1.9, 3.9, 5.2),
+        head=lambda t, e: dict(pitch=6.5 * bump(t, .3, 1.45) - 11.0 * bump(t, 1.5, 2.2) - 8.0 * bump(t, 2.2, 2.85)
+                                     - 5.0 * bump(t, 2.85, 3.45),
+                               yaw=0.0, roll_to_hand=3.5 * env(t, 1.4, 2.0, 3.8, 4.8)),
+        face=P(base={}, events=[((0.3, 0.55, 1.3, 1.8), None, {"browInnerUp": .75, "browOuterUpLeft": .80, "browOuterUpRight": .80,
+                                                               "eyeWideLeft": .60, "eyeWideRight": .60}),
+                                ((0.4, 0.7, 1.2, 1.6), None, {"jawOpen": .28, "mouthFunnel": .50, "mouthPucker": .12}),
+                                (1.45, 1.75, {"eyeBlinkLeft": .85, "eyeBlinkRight": .85}),
+                                ((1.3, 1.8, 3.9, 4.9), None, {"mouthSmileLeft": .62, "mouthSmileRight": .62, "cheekSquintLeft": .35,
+                                                             "cheekSquintRight": .35, "eyeSquintLeft": .20, "eyeSquintRight": .20,
+                                                             "browInnerUp": .22, "browOuterUpLeft": .22, "browOuterUpRight": .22,
+                                                             "jawOpen": .07}),
+                                (3.6, 3.9, {"eyeBlinkLeft": .85, "eyeBlinkRight": .85})]),
+        envelope=(0.3, 0.8, 3.9, 5.1)),
+    # 22. "Yes - I like that": a quick flash of the brows, a broad smile breaking out as the head tips to one side,
+    #     two brisk nods and a smaller one, the shoulders easing; the smile lingers.
+    "RX_22_bright_agree": P(
+        length=5.4, hand={"F": "l", "M": "r"}, hands=[], mouth="soft",
+        face_release=lambda t: env(t, 0.25, 0.6, 4.1, 5.0),
+        shrug=lambda t: 1.2 * bump(t, 0.3, 1.2) - 1.5 * env(t, 1.0, 1.9, 3.6, 4.8),
+        lean=lambda t: 4.5 * env(t, 0.4, 1.2, 3.5, 4.8),
+        head=lambda t, e: dict(pitch=3.0 * bump(t, .3, 1.0) - 10.0 * bump(t, 1.0, 1.7) - 8.0 * bump(t, 1.7, 2.35)
+                                     - 4.5 * bump(t, 2.35, 2.95),
+                               yaw=0.0, roll_to_hand=8.0 * env(t, .4, 1.0, 3.3, 4.4)),
+        face=P(base={}, events=[((0.3, 0.5, 0.85, 1.3), None, {"browInnerUp": .50, "browOuterUpLeft": .60, "browOuterUpRight": .60,
+                                                              "eyeWideLeft": .25, "eyeWideRight": .25}),
+                                ((0.45, 0.95, 3.5, 4.6), None, {"mouthSmileLeft": .68, "mouthSmileRight": .60, "cheekSquintLeft": .42,
+                                                               "cheekSquintRight": .38, "eyeSquintLeft": .26, "eyeSquintRight": .24,
+                                                               "browInnerUp": .15, "jawOpen": .06}),
+                                (1.0, 1.3, {"eyeBlinkLeft": .85, "eyeBlinkRight": .85}),
+                                (3.2, 3.5, {"eyeBlinkLeft": .85, "eyeBlinkRight": .85})]),
+        envelope=(0.3, 0.9, 3.5, 4.7)),
+    # 23. "Ha, that is fun": the smile grows into a silent chuckle - the mouth opens, the eyes close to crescents, the
+    #     head dips to one side and the shoulders bounce a few times - then the head comes back up, still smiling.
+    "RX_23_amused_chuckle": P(
+        length=6.0, hand={"F": "r", "M": "l"}, hands=[], mouth="soft",
+        face_release=lambda t: env(t, 0.25, 0.6, 4.6, 5.6),
+        shrug=lambda t: 1.1 * (.5 + .5 * math.sin(2 * math.pi * 3.4 * (t - 1.3))) * env(t, 1.25, 1.45, 2.6, 3.2),
+        lean=lambda t: 3.5 * env(t, 0.6, 1.4, 3.6, 5.0) + 1.3 * math.sin(2 * math.pi * 3.4 * (t - 1.3)) * env(t, 1.25, 1.45, 2.6, 3.2),
+        head=lambda t, e: dict(pitch=3.5 * bump(t, .35, 1.2) - 9.0 * env(t, 1.1, 1.7, 2.8, 3.6)
+                                     - 2.2 * math.sin(2 * math.pi * 3.4 * (t - 1.3)) * env(t, 1.25, 1.45, 2.6, 3.2),
+                               yaw_to_hand=6.0 * env(t, 1.0, 1.7, 3.0, 4.0), roll_to_hand=6.5 * env(t, 1.0, 1.7, 3.1, 4.2)),
+        face=P(base={}, events=[((0.35, 0.6, 1.0, 1.4), None, {"browInnerUp": .40, "browOuterUpLeft": .45, "browOuterUpRight": .45}),
+                                ((0.4, 0.95, 4.0, 5.2), None, {"mouthSmileLeft": .70, "mouthSmileRight": .70, "cheekSquintLeft": .50,
+                                                              "cheekSquintRight": .50}),
+                                ((1.1, 1.5, 2.7, 3.3), None, {"jawOpen": .22, "eyeSquintLeft": .50, "eyeSquintRight": .50,
+                                                             "eyeBlinkLeft": .28, "eyeBlinkRight": .28, "eyeLookDownLeft": .20,
+                                                             "eyeLookDownRight": .20, "browInnerUp": .18,
+                                                             "mouthUpperUpLeft": .14, "mouthUpperUpRight": .14}),
+                                (3.3, 3.6, {"eyeBlinkLeft": .85, "eyeBlinkRight": .85})]),
+        envelope=(0.35, 0.95, 3.9, 5.1)),
     # ---------------------------------------------------------------------------------------- face reactions
     # Short expressions with next to no body movement, to judge the face on its own.
     # 1. Surprise: both brows up, the eyes open, the head back a touch.
@@ -745,6 +842,46 @@ POSTURES = {
                                                              "mouthFrownRight": .12}),
                                 (2.3, 2.6, {"eyeBlinkLeft": .85, "eyeBlinkRight": .85})]),
         envelope=(0.3, 0.7, 2.2, 2.9)),
+    # ------------------------------------------------------------------- strong face changes (survey, 2026-11-22)
+    # Face only, like FX_05-14, but written at full strength (not in the MICRO_GAIN list) and in two beats, so the
+    # change itself is what is seen. 3.4 s: they need their whole length, not the 1.6 s face cap.
+    # 15. Disagreement: the brows come down hard, the nose wrinkles, the mouth corners drop and the lips press; the
+    #     lower lip pushes up as it holds.
+    "FX_15_disagree_scowl": P(
+        length=3.4, face_gain={"M": 1.5}, hand={"F": "r", "M": "l"}, hands=[], mouth="keep", face_release=lambda t: 1.0,
+        lean=lambda t: 0.0, head=lambda t, e: dict(pitch=0.0, yaw=0.0, roll=0.0),
+        face=P(base={}, events=[((0.25, 0.55, 2.2, 2.9), None, {"browDownLeft": .80, "browDownRight": .72, "eyeSquintLeft": .40,
+                                                               "eyeSquintRight": .36, "noseSneerLeft": .24, "noseSneerRight": .16}),
+                                ((0.45, 0.85, 2.1, 2.8), None, {"mouthFrownLeft": .55, "mouthFrownRight": .50, "mouthPressLeft": .60,
+                                                               "mouthPressRight": .60}),
+                                ((1.0, 1.4, 2.0, 2.6), None, {"mouthShrugLower": .35, "mouthShrugUpper": .10}),
+                                (2.3, 2.6, {"eyeBlinkLeft": .85, "eyeBlinkRight": .85})]),
+        envelope=(0.25, 0.55, 2.2, 2.9)),
+    # 16. "Oh!" into a smile: the brows shoot up with the eyes open and the mouth rounded, a blink, and the face
+    #     breaks into a broad smile with the cheeks up.
+    "FX_16_oh_to_smile": P(
+        length=3.4, hand={"F": "r", "M": "l"}, hands=[], mouth="keep", face_release=lambda t: 1.0,
+        lean=lambda t: 0.0, head=lambda t, e: dict(pitch=0.0, yaw=0.0, roll=0.0),
+        face=P(base={}, events=[((0.25, 0.45, 1.0, 1.45), None, {"browInnerUp": .75, "browOuterUpLeft": .80, "browOuterUpRight": .80,
+                                                                "eyeWideLeft": .60, "eyeWideRight": .60}),
+                                ((0.3, 0.55, 0.95, 1.3), None, {"jawOpen": .26, "mouthFunnel": .50, "mouthPucker": .10}),
+                                (1.1, 1.4, {"eyeBlinkLeft": .85, "eyeBlinkRight": .85}),
+                                ((1.0, 1.45, 2.3, 3.0), None, {"mouthSmileLeft": .66, "mouthSmileRight": .62, "cheekSquintLeft": .40,
+                                                              "cheekSquintRight": .38, "eyeSquintLeft": .22, "eyeSquintRight": .20,
+                                                              "browInnerUp": .20, "browOuterUpLeft": .18, "browOuterUpRight": .18,
+                                                              "jawOpen": .06})]),
+        envelope=(0.25, 0.5, 2.3, 3.0)),
+    # 17. Amused: a grin that opens for a breath of a laugh, the eyes narrowing to crescents, then closing to a smile.
+    "FX_17_amused_grin": P(
+        length=3.4, hand={"F": "r", "M": "l"}, hands=[], mouth="keep", face_release=lambda t: 1.0,
+        lean=lambda t: 0.0, head=lambda t, e: dict(pitch=0.0, yaw=0.0, roll=0.0),
+        face=P(base={}, events=[((0.25, 0.7, 2.3, 3.0), None, {"mouthSmileLeft": .74, "mouthSmileRight": .66, "cheekSquintLeft": .52,
+                                                              "cheekSquintRight": .48}),
+                                ((0.6, 0.95, 1.7, 2.2), None, {"jawOpen": .20, "eyeSquintLeft": .50, "eyeSquintRight": .50,
+                                                              "eyeBlinkLeft": .25, "eyeBlinkRight": .25, "browInnerUp": .22,
+                                                              "mouthUpperUpLeft": .14, "mouthUpperUpRight": .14}),
+                                (2.3, 2.6, {"eyeBlinkLeft": .85, "eyeBlinkRight": .85})]),
+        envelope=(0.25, 0.7, 2.3, 3.0)),
 }
 
 
@@ -1657,9 +1794,13 @@ def build(tag, label, spec, x):
         for key_ in list(fb):
             if spec.get("mouth") != "keep" and key_.split("|", 1)[1] in SMILE_SHAPES: fb[key_] *= (1.0 - e_all)
         add = {sh: v * e_all for sh, v in spec["face"]["base"].items() if sh not in SMILE_SHAPES}
+        # "face_gain": the same expression needs more of the shapes on one sex (the male brow and mouth-corner
+        # shapes move far less skin than the female ones); blinks and eye direction are left as written
+        gain_ = spec.get("face_gain", {}).get(tag, 1.0)
         for a, b, dd in spec["face"]["events"]:
             w = env(t, *a) if isinstance(a, tuple) else bump(t, a, b)
-            for sh, v in dd.items(): add[sh] = add.get(sh, 0.0) + v * w
+            for sh, v in dd.items():
+                add[sh] = add.get(sh, 0.0) + v * w * (1.0 if sh.startswith(("eyeBlink", "eyeLook", "eyeTo")) else gain_)
         for sh in ("mouthPressLeft", "mouthPressRight"):
             if sh in add: add[sh] *= 0.45
         # eyes towards the main hand's side (negative: away from it)
