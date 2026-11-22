@@ -1283,6 +1283,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 				case "CT_01.comprehension_nod":
 				case "CT_02.understood_but_reserved":
 				case "CT_05.trying_to_understand":
+				case "RX_15.puzzled_tilt":
 				case "AL_01.agreement_nod":
 				case "EM_01.soft_approval_nod":
 				case "RX_11.approving_nod":
@@ -4533,6 +4534,8 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		faceDuration = flag ? (text2 == "FX_14.puzzled_frown" ? 3.4f : 2.4f) : Mathf.Clamp(duration, 0.75f, max);
 		faceSegmentStart = (flag ? 0f : FaceSegmentStart(array, faceDuration));
 		faceIntensity = Mathf.Clamp01(intensity);
+		if (text2 == "FX_14.puzzled_frown")
+			faceIntensity *= 1.18f;
 		faceRequestId = requestId;
 		facePairedWithBody = pairedWithBody;
 		faceVocalCue = vocalCue;

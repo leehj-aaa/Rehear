@@ -20,7 +20,7 @@ import types
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
-LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v125'
+LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v126'
 APPROVAL_MOTIONS = ('RX_11.approving_nod', 'RX_12.slide_to_speaker_nod', 'EM_01.soft_approval_nod', 'AL_01.agreement_nod')
 RECORDING_APPROVAL_MOTIONS = {'ACT_09': 'RX_13.note_nod', 'ACT_01': 'RX_14.typing_nod'}
 AUTHORED_APPROVAL_SECONDS = {'RX_11.approving_nod': 4.6, 'RX_12.slide_to_speaker_nod': 5.4,
@@ -581,17 +581,23 @@ def create_app(backend, *, live_evaluator=None):
         def _apply_authored_appraisal(self, listener, evidence, now, result):
             decision, commands, trace = result
             trigger = trace.intended_trigger
-            if trigger not in ('semantic_confusion', 'logical_contradiction', 'critical_content',
-                               'support_followup_doubted'):
+            agent = listener.agent
+            metrics = evidence.metrics
+            effort = (trigger == 'working_through_explanation' and
+                      getattr(metrics, 'comprehension_effort', False) and agent.state.C <= -.10)
+            strained = (trigger == 'sustained_fast_speech' and agent.state.E >= -.10 and agent.state.C <= -.16)
+            clear_difficulty = trigger == 'semantic_confusion' or effort or strained
+            if not clear_difficulty and trigger not in ('logical_contradiction', 'critical_content',
+                                                        'support_followup_doubted'):
                 return result
             if now - self.last_authored_appraisal < 8.0:
                 return result
-            agent = listener.agent
-            metrics = evidence.metrics
             boundary = evidence.context.utterance_position == 'utterance_boundary'
             body = next((c for c in commands if c.layer == 'Body' and c.agent_id == agent.agent_id), None)
-            if body is None:
+            face_basis = next((c for c in commands if c.layer == 'Face' and c.agent_id == agent.agent_id), None)
+            if body is None and (not clear_difficulty or face_basis is None):
                 return result
+            template = body if body is not None else face_basis
 
             used = []
             variation, duration = '', 0.
@@ -602,38 +608,43 @@ def create_app(backend, *, live_evaluator=None):
                       (getattr(metrics, 'scored_verdict', '') == 'doubt' or
                        getattr(metrics, 'argument_relation', '') == 'unsupported')):
                     variation, duration = 'RX_17.lean_back_doubt', 6.4
-                elif (boundary and trigger == 'semantic_confusion' and agent.state.V > -.12 and
-                      self.last_confusion_tilt != 'RX_15.puzzled_tilt' and
-                      body.selected_variation_id == 'CT_05.head_tilt_recheck'):
+                elif (clear_difficulty and (effort or boundary) and agent.state.V > -.12 and
+                      (body is None or self.last_confusion_tilt != 'RX_15.puzzled_tilt') and
+                      template.selected_variation_id in ('CT_05.head_tilt_recheck', 'CT_05.trying_to_understand')):
                     variation, duration = 'RX_15.puzzled_tilt', 5.0
 
             if variation:
                 behavior, name = variation.split('.', 1)
-                replacement = body.model_copy(update={'selected_behavior_id': behavior,
-                    'selected_variation_id': variation, 'action_id': 'body.' + name,
-                    'duration': duration, 'intensity': .95})
-                commands[commands.index(body)] = replacement
+                replacement = template.model_copy(update={'selected_behavior_id': behavior,
+                    'selected_variation_id': variation, 'action_id': 'body.' + name, 'layer': 'Body',
+                    'start_time': now + .12 if body is None else body.start_time, 'sync_group': uuid4(),
+                    'blend_mode': 'override', 'duration': duration, 'intensity': 1.0 if clear_difficulty else .95})
+                if body is None:
+                    commands.insert(0, replacement)
+                else:
+                    commands[commands.index(body)] = replacement
                 body = replacement
                 decision.core_behavior = BehaviorChoice(behavior_id=behavior, variation_id=variation, probability=1.)
                 listener.action, listener.action_until = behavior, body.start_time + duration
                 agent.cooldowns['authored_appraisal_body'] = now
                 used.append(body)
 
-            if boundary and trigger == 'semantic_confusion':
+            if boundary and trigger == 'semantic_confusion' and body is not None:
                 self.last_confusion_tilt = body.selected_variation_id
 
             face_variant, face_action, face_duration = '', '', 0.
-            if (not boundary and now - agent.cooldowns.get('FX_14', float('-inf')) >= 20.0 and
-                    (trigger != 'support_followup_doubted' or agent.state.C < .10)):
+            if ((clear_difficulty or not boundary and
+                    (trigger != 'support_followup_doubted' or agent.state.C < .10)) and
+                    now - agent.cooldowns.get('FX_14', float('-inf')) >= 20.0):
                 face_variant, face_action, face_duration = 'FX_14.puzzled_frown', 'face.puzzled_frown', 3.4
-            elif (boundary and trigger == 'semantic_confusion' and agent.state.C <= -.10 and
-                  now - agent.cooldowns.get('FX_02', float('-inf')) >= 20.0):
+            elif clear_difficulty and now - agent.cooldowns.get('FX_02', float('-inf')) >= 20.0:
                 face_variant, face_action, face_duration = 'FX_02.one_brow_doubt', 'face.questioning_brow', 2.0
 
             if face_variant:
                 face_behavior = face_variant.split('.', 1)[0]
-                face = self._verdict_expression(body.model_copy(update={'start_time': now}), face_action, face_duration)
-                face = face.model_copy(update={'selected_behavior_id': face_behavior, 'selected_variation_id': face_variant})
+                face = self._verdict_expression(template.model_copy(update={'start_time': now}), face_action, face_duration)
+                face = face.model_copy(update={'selected_behavior_id': face_behavior, 'selected_variation_id': face_variant,
+                                               'intensity': 1.0 if clear_difficulty else face.intensity})
                 prior = next((c for c in commands if c.layer == 'Face' and c.agent_id == agent.agent_id), None)
                 if prior is None:
                     commands.append(face)
@@ -642,7 +653,7 @@ def create_app(backend, *, live_evaluator=None):
                 agent.cooldowns[face_behavior] = now
                 used.append(face)
 
-            if (trigger in ('semantic_confusion', 'logical_contradiction') and boundary and
+            if (body is not None and trigger in ('semantic_confusion', 'logical_contradiction') and boundary and
                     not getattr(metrics, 'separate_response', False) and not any(c.selected_behavior_id == 'RX_09' for c in commands)):
                 peer = self._neighbor_glance(listener, now, body, puzzled=True)
                 if peer is not None:
