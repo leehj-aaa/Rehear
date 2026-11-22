@@ -1118,7 +1118,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 
 	internal Vector3 HeadLocalGazeForward => headLocalGazeForward;
 
-	private AudioClip ConfusionReactionClip => (study == null) ? confusionClip : studyConfusionBreath;
+	private AudioClip ConfusionReactionClip => study != null && studyConfusionBreath ? studyConfusionBreath : confusionClip;
 
 	internal bool IsQuietConversation { get; private set; }
 
@@ -5600,13 +5600,19 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		if (1 == 0)
 		{
 		}
-		string text6 = text5;
-		comprehensionClip = Resources.Load<AudioClip>("Study/Audio/Comprehension/" + text6);
+		string voicePath = "Study/Audio/Comprehension/";
+		comprehensionClip = Resources.Load<AudioClip>(voicePath + text5);
+		if (!comprehensionClip)
+		{
+			comprehensionClip = Resources.Load<AudioClip>(voicePath + text4 + "_comprehension");
+			vocalMouth2 = VocalMouth.None;
+		}
 		PrepareComprehensionMouth(vocalMouth2);
 		confusionClip = Resources.Load<AudioClip>("Study/Audio/Confusion/" + text4 + "_confusion");
 		if (gender == AudienceGender.Female)
 		{
 			slideCheckHmClip = ((text4 == "W05") ? Resources.Load<AudioClip>("Study/Audio/Confusion/W05_thinking") : reservedEvaluationHumClip);
+			if (text4 == "W05" && !slideCheckHmClip) slideCheckHmClip = confusionClip;
 		}
 		char c3 = ((name[7] == '5') ? '1' : name[7]);
 		laughClip = Resources.Load<AudioClip>($"Study/Audio/Laughter/{name[4]}0{c3}_laugh");
