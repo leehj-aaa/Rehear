@@ -134,6 +134,7 @@ def install_recording_evidence(pipeline, *, use_scored_points=False):
         hesitation_bridge: bool = False
         unfinished_preface: bool = False
         separate_response: bool = False
+        deliberate_humor: bool = False
         clarification_appraisal: bool = False
 
     @wraps(original)
@@ -290,7 +291,7 @@ def install_recording_evidence(pipeline, *, use_scored_points=False):
             voice_level_dbfs=level, pitch_center_st=pitch, pitch_spread_st=spread,
             slide_confusion=slide_confusion, slide_attention=intelligible and SLIDE_ATTENTION_CUE in tags,
             slide_evidence_review=intelligible and not separate_response and SLIDE_EVIDENCE_REVIEW_CUE in tags,
-            recording_slide_basis=slide_basis,
+            recording_slide_basis=slide_basis, deliberate_humor='deliberate_humor' in tags,
             comprehension_effort=intelligible and not separate_response and COMPREHENSION_EFFORT_CUE in tags,
             semantic_confusion=bool(slide_confusion) or (contradiction and not grounded_contradiction) or (
                 intelligible and not blocks_visible_confusion and sufficient_context and

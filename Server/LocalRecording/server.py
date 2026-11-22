@@ -20,7 +20,7 @@ import types
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
-LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v127'
+LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v128'
 APPROVAL_MOTIONS = ('RX_11.approving_nod', 'RX_12.slide_to_speaker_nod', 'EM_01.soft_approval_nod', 'AL_01.agreement_nod')
 RECORDING_APPROVAL_MOTIONS = {'ACT_09': 'RX_13.note_nod', 'ACT_01': 'RX_14.typing_nod'}
 AUTHORED_APPROVAL_SECONDS = {'RX_11.approving_nod': 4.6, 'RX_12.slide_to_speaker_nod': 5.4,
@@ -118,6 +118,7 @@ def create_app(backend, *, live_evaluator=None):
     from slide_context import with_pdf_ocr, with_prepared_pdfs
     from study_finish import install as install_study_reports
     from study_appraisal import install_study_appraisal, supported_evidence
+    from strong_reactions import StrongReactions
 
     if evaluator == 'jev' and not all(hasattr(AudienceReactionScheduler, setting) for setting in
             ('ENABLE_COMPREHENSION_NOD_DURING_SPEECH', 'CORE_SYNCHRONIZATION_WINDOW',
@@ -202,6 +203,7 @@ def create_app(backend, *, live_evaluator=None):
 
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
+            self.strong_reactions = StrongReactions()
             self.closed_posture_listeners = set()
             self.last_contextual_face = (0, float('-inf'))
             self.contextual_face_by_listener = {}
@@ -332,6 +334,11 @@ def create_app(backend, *, live_evaluator=None):
             if (evidence.is_quiet or not getattr(metrics, 'recording_intelligible', False) or
                     getattr(metrics, 'hesitation_only', False) or now - evidence.context.client_time_s > 3.5):
                 return None
+            if getattr(metrics, 'deliberate_humor', False) and evidence.context.utterance_position == 'utterance_boundary':
+                return min(self.listeners.values(), key=lambda m: (-m.agent.state.E, m.next_at), default=None)
+            ready = next((m for m in self.listeners.values() if self.strong_reactions.approval_ready(m, evidence, now)), None)
+            if ready is not None:
+                return ready
             repair = getattr(metrics, 'support_followup_anchor', '') or getattr(metrics, 'challenge_followup_anchor', '')
             if repair:
                 for agent_id, appraisal in self.pending_critical_appraisals.items():
@@ -381,6 +388,7 @@ def create_app(backend, *, live_evaluator=None):
 
         def _evaluate(self, listener, now):
             evidence = listener.pending[-1]
+            current_action = (listener.action, listener.action_until)
             result = self._evaluate_reaction(listener, now)
             if self.speech_pace is None:
                 return result
@@ -388,6 +396,7 @@ def create_app(backend, *, live_evaluator=None):
                    for command in result[1]):
                 self.last_background_pose = now
             result = self._apply_authored_appraisal(listener, evidence, now, result)
+            result = self.strong_reactions.apply(self, listener, evidence, now, result, current_action)
             return add_contextual_face(self, listener, evidence, now, result)
 
         def quiet_state_delta(self, seconds):
@@ -449,6 +458,8 @@ def create_app(backend, *, live_evaluator=None):
             finally:
                 self.catalog = catalog
                 self.REQUIRE_SEMANTIC_CONFUSION = requires_semantic_confusion
+            if self.speech_pace is not None and getattr(evidence.metrics, 'deliberate_humor', False):
+                return result
             if contradiction:
                 return self._add_contradiction_reaction(listener, evidence, now, result)
             if slide_confusion:

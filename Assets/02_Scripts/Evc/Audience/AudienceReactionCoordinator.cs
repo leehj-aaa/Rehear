@@ -509,6 +509,7 @@ namespace Rehear.Evc.Audience
 						goto IL_01c0;
 					case "AL_01.agreement_nod":
 					case "RX_12.slide_to_speaker_nod":
+					case "RX_22.bright_agree":
 						break;
 					default:
 						goto IL_01c0;

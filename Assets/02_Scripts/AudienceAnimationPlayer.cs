@@ -1238,6 +1238,8 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 	{
 		get
 		{
+			if (AudienceAnimationCatalog.IsStrongBodyReaction(target?.variation))
+				return true;
 			int result;
 			if (!IsRecordingReview(target?.variation))
 			{
@@ -4381,6 +4383,11 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 
 	private bool TryPlayFace(string variation, float duration, float intensity, string requestId, BackchannelVocalCue vocalCue = BackchannelVocalCue.Legacy, bool pairedWithBody = false)
 	{
+		bool strongBody = AudienceAnimationCatalog.IsStrongBodyReaction(target?.variation);
+		bool authoredBodyFace = pairedWithBody && strongBody && variation == target.variation;
+		bool strongFace = AudienceAnimationCatalog.IsStrongFaceReaction(variation);
+		if (strongBody && !authoredBodyFace)
+			return false;
 		if (1 == 0)
 		{
 		}
@@ -4420,6 +4427,8 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		AudienceAnimationCatalog.FaceCurve[] array = GetAppraisalFaceCurves(variation) ?? catalog.GetFaceCurves(text2, gender);
 		if (array == null || array.Length == 0)
 		{
+			if (strongFace || authoredBodyFace)
+				return false;
 			flag = false;
 			if (1 == 0)
 			{
@@ -4531,9 +4540,10 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		{
 			max = (flag2 ? 4.8f : 1.6f);
 		}
-		faceDuration = flag ? (text2 == "FX_14.puzzled_frown" ? 3.4f : 2.4f) : Mathf.Clamp(duration, 0.75f, max);
-		faceSegmentStart = (flag ? 0f : FaceSegmentStart(array, faceDuration));
-		faceIntensity = Mathf.Clamp01(intensity);
+		faceDuration = authoredBodyFace ? duration :
+			strongFace ? 3.4f : flag ? (text2 == "FX_14.puzzled_frown" ? 3.4f : 2.4f) : Mathf.Clamp(duration, 0.75f, max);
+		faceSegmentStart = flag || strongFace || authoredBodyFace ? 0f : FaceSegmentStart(array, faceDuration);
+		faceIntensity = strongFace ? Mathf.Clamp(intensity, .9f, 1f) : Mathf.Clamp01(intensity);
 		if (text2 == "FX_14.puzzled_frown")
 			faceIntensity *= 1.18f;
 		faceRequestId = requestId;
@@ -5317,6 +5327,12 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 			return false;
 		}
 		variationId = canonicalId;
+		if (AudienceAnimationCatalog.IsStrongBodyReaction(variationId))
+		{
+			if (IsTakingNotes || TypingLookTarget || suspendedRecording != null || IsFinishingRecording)
+				return false;
+			requestedDuration = clip.length;
+		}
 		bool deliveryDisengagement = vocalCue == BackchannelVocalCue.BoredSigh &&
 			variationId == "EM_07.disengaged_negative" && study?.Condition == "A";
 		string suppression = PresentationSuppression(variationId, sustainedQuiet, logicalContradiction,
@@ -5968,6 +5984,8 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 			{
 				source.transform.position = valueOrDefault;
 				source.spread = 0f;
+					source.minDistance = 1.25f;
+					source.maxDistance = 8f;
 				uint num = (uint)Animator.StringToHash(studyAgentId ?? name) % 1024u;
 				source.timeSamples = (int)(clip.samples * num / 1024);
 			}
@@ -6270,11 +6288,20 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 			}
 		}
 		EnsureSeatFacingTiming();
-		if (target != next && weight > 0f)
+		bool startingStrongBody = target != next && weight > 0f && AudienceAnimationCatalog.IsStrongBodyReaction(next?.variation);
+		if (startingStrongBody || (target != next && AudienceAnimationCatalog.IsStrongBodyReaction(target?.variation) && facePairedWithBody))
+		{
+			StopFaceReaction("strong_body_transition");
+			if (startingStrongBody)
+				releasingShapes = null;
+		}
+		if (target != next && weight > 0f && !startingStrongBody)
 		{
 			ApplyBodyListeningFace(next);
 		}
 		target = next;
+		if (startingStrongBody)
+			TryPlayFace(next.variation, next.clip.length, 1f, next.studyRequestId, BackchannelVocalCue.Silent, pairedWithBody: true);
 		targetWeight = ((next != null) ? weight : 0f);
 		transitionElapsed = 0f;
 		transitionDuration = Mathf.Max(0.1f, blendDuration * seatFacingTurnVariation);

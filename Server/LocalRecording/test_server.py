@@ -683,7 +683,7 @@ class RecordingServerTests(unittest.TestCase):
         for position, confidence, cue, clarification, expected in (
             ('during_speech', .95, 'logical_contradiction', True, 'EM_05.skeptical_monitoring'),
             ('during_speech', .95, 'logical_contradiction', False, 'RX_05.almost_interject'),
-            ('utterance_boundary', .95, 'logical_contradiction', True, 'EM_05.restrained_disagreement'),
+            ('utterance_boundary', .95, 'logical_contradiction', True, 'RX_19.firm_disagree'),
             ('utterance_boundary', .72, 'logical_contradiction', True, 'RX_15.puzzled_tilt'),
             ('utterance_boundary', .95, 'concrete_confusion', True, 'RX_15.puzzled_tilt'),
         ):
@@ -710,7 +710,7 @@ class RecordingServerTests(unittest.TestCase):
                 session = uuid4()
                 body = [command for index in range(12) for command in scheduler.tick(
                     session, ReactionRequest(request_id=uuid4(), client_time_s=18 + .12 * index)).commands
-                    if command.layer == 'Body' and command.selected_behavior_id in ('EM_05', 'CT_05', 'RX_05', 'RX_09', 'RX_15', 'RX_18')]
+                    if command.layer == 'Body' and command.selected_behavior_id in ('EM_05', 'CT_05', 'RX_05', 'RX_09', 'RX_15', 'RX_18', 'RX_19')]
                 self.assertEqual([c.selected_variation_id for c in body if c.selected_behavior_id != 'RX_09'], [expected])
                 if not clarification:
                     main, glance = body

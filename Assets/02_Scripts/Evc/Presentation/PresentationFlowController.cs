@@ -879,7 +879,7 @@ namespace Rehear.Evc.Presentation
 				sessionService = new EvcSessionService(apiClient, PresentationSessionContext.Current);
 				updateService = new EvcUpdateService(apiClient, PresentationSessionContext.Current, sessionService, useRandomAudienceReactions ? null : audienceCoordinator, environmentConfig.TransientRetryCount, null, study, clock, (double at) =>
 				{
-					if (!useRandomAudienceReactions && !StudyAudienceFinished && State == PresentationFlowState.Running && !clock.IsPaused && clock.ElapsedSeconds - at <= 3.5)
+					if (study == null && !useRandomAudienceReactions && !StudyAudienceFinished && State == PresentationFlowState.Running && !clock.IsPaused && clock.ElapsedSeconds - at <= 3.5)
 					{
 						HumorDetected?.Invoke();
 					}

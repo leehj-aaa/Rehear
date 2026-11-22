@@ -1,0 +1,203 @@
+"""Promote evidence-backed study reactions to the authored, expressive variants."""
+
+from uuid import uuid4
+
+from odi.EVC.schema import BehaviorChoice, UnityCommand
+
+
+DISAGREE = 'RX_19.firm_disagree'
+SKEPTICAL = 'RX_20.skeptical_really'
+REALIZATION = 'RX_21.oh_i_see'
+AGREE = 'RX_22.bright_agree'
+CHUCKLE = 'RX_23.amused_chuckle'
+SCOWL = 'FX_15.disagree_scowl'
+RECOGNITION = 'FX_16.oh_to_smile'
+GRIN = 'FX_17.amused_grin'
+BODY_SECONDS = {DISAGREE: 5.8, SKEPTICAL: 5.8, REALIZATION: 5.8, AGREE: 5.4, CHUCKLE: 6.0}
+RECORDING = {'ACT_01', 'ACT_09', 'RX_01', 'RX_02', 'RX_07', 'RX_08', 'RX_13', 'RX_14'}
+REVIEW_TRIGGERS = {'semantic_confusion', 'working_through_explanation', 'reserved_evaluation',
+                   'understanding_check_explanation', 'sustained_fast_speech'}
+
+
+class StrongReactions:
+    def __init__(self):
+        self.reviews = {}
+        self.last_variant = {}
+        self.last_strong = {}
+        self.busy_bodies = {}
+        self.pending_approval = {}
+        self.last_face_step = {}
+        self.alternate = set()
+        self.last_humor_step = -1
+        self.last_humor = float('-inf')
+
+    @staticmethod
+    def recording(listener, now):
+        return listener.action in RECORDING and listener.action_until > now
+
+    def available(self, member, variant, now):
+        key = member.agent.agent_id
+        return (now - self.last_variant.get((key, variant), float('-inf')) >= 40 and
+                now - self.last_strong.get(key, float('-inf')) >= 15)
+
+    def command(self, member, variant, at):
+        body = variant in BODY_SECONDS
+        behavior, action = variant.split('.', 1)
+        key = member.agent.agent_id
+        duration = BODY_SECONDS.get(variant, 3.4)
+        self.last_variant[key, variant] = self.last_strong[key] = at
+        if body:
+            member.action, member.action_until = behavior, at + duration
+            member.agent.last_body_command_time = at
+            self.busy_bodies[key] = at + duration
+        return UnityCommand(agent_id=key, start_time=at, layer='Body' if body else 'Face',
+            action_id=('body.' if body else 'face.') + action, duration=duration,
+            selected_variation_id=variant, selected_behavior_id=behavior, sync_group=uuid4(),
+            priority=70, intensity=1., blend_mode='override' if body else 'additive')
+
+    def body_available(self, member, variant, now, was_recording=False):
+        return (not was_recording and not self.recording(member, now) and self.available(member, variant, now) and
+                sum(until > now for until in self.busy_bodies.values()) < 2)
+
+    def approval_ready(self, member, evidence, now):
+        prior = self.pending_approval.get(member.agent.agent_id)
+        metrics, context = evidence.metrics, evidence.context
+        return (prior is not None and evidence.step == prior[0] + 1 and context.current_slide_index == prior[1]
+                and 0 < now - prior[2] <= 2.5 and context.utterance_position == 'utterance_boundary'
+                and getattr(metrics, 'understood_point', False) and member.agent.state.V > 0
+                and not any(getattr(metrics, flag, False) for flag in ('critical_issue', 'semantic_confusion',
+                                                                     'logical_contradiction', 'separate_response'))
+                and self.body_available(member, AGREE, now))
+
+    def apply(self, scheduler, listener, evidence, now, result, current_action):
+        decision, commands, trace = result
+        agent = listener.agent
+        key, state, metrics, context = agent.agent_id, agent.state, evidence.metrics, evidence.context
+        trigger = trace.intended_trigger
+        was_recording = current_action[0] in RECORDING and current_action[1] > now
+        same_actor = [c for c in commands if c.agent_id == key]
+        prior = self.reviews.get(key)
+        if same_actor and trigger in REVIEW_TRIGGERS and state.C <= .10:
+            self.reviews[key] = (now, context.current_slide_index, state.C, evidence.step)
+        verdict = getattr(metrics, 'scored_verdict', '')
+        if (trigger == 'speech_point_approval' and verdict == 'approval' and state.V >= .34 and
+                context.utterance_position == 'during_speech' and same_actor and
+                self.body_available(listener, AGREE, now, was_recording) and AGREE not in self.alternate):
+            self.pending_approval[key] = (evidence.step, context.current_slide_index, now)
+            listener.action, listener.action_until = current_action
+            decision.core_behavior = None
+            remaining = [c for c in commands if c.agent_id != key]
+            trace.mapping_rule_id = [c.selected_variation_id for c in remaining] or ['strong_approval_waits_for_boundary']
+            return decision, remaining, trace
+        if (context.utterance_position != 'utterance_boundary' or evidence.is_quiet or
+                evidence.step != scheduler.last_publish_step or not 0 <= now - context.client_time_s <= 2.5):
+            return result
+
+        if getattr(metrics, 'deliberate_humor', False):
+            if evidence.step <= self.last_humor_step or now - self.last_humor < 12:
+                return result
+            self.last_humor_step, self.last_humor = evidence.step, now
+            return self.humor(scheduler, now, result)
+
+        applies_pending = self.approval_ready(listener, evidence, now)
+        if applies_pending:
+            pending_step, _, _ = self.pending_approval.pop(key)
+            trigger = 'speech_point_approval'
+        if not same_actor:
+            if not (was_recording or applies_pending):
+                return result
+            if getattr(metrics, 'logical_contradiction', False):
+                trigger = 'logical_contradiction'
+            elif state.V <= -.12 and any(getattr(metrics, tag, False) for tag in ('critical_issue', 'validation_gap', 'critical_content')):
+                trigger = 'critical_content'
+            elif (verdict == 'approval' and state.V >= .34) or applies_pending:
+                trigger = 'speech_point_approval'
+        strong, face = '', ''
+        negative_event = trigger in ('logical_contradiction', 'critical_content', 'support_followup_doubted')
+        if (trigger == 'logical_contradiction' or trigger in ('critical_content', 'support_followup_doubted') and
+                (state.V <= -.34 or was_recording and state.V <= -.12)):
+            strong, face = DISAGREE, SCOWL
+        elif (trigger in ('critical_content', 'support_followup_doubted') and state.V <= -.20 and
+                (verdict == 'doubt' or getattr(metrics, 'argument_relation', '') == 'unsupported' or
+                 getattr(metrics, 'validation_gap', False))):
+            strong, face = SKEPTICAL, SCOWL
+        elif trigger in ('speech_point_approval', 'support_followup_acknowledged'):
+            if (prior and prior[1] == context.current_slide_index and prior[3] < evidence.step and
+                    0 < now - prior[0] <= 12 and trace.selected_valence == 'positive' and
+                    (state.C >= -.05 or state.C - prior[2] >= .10) and
+                    (getattr(metrics, 'supported_point', False) or verdict == 'approval')):
+                strong, face = REALIZATION, RECOGNITION
+            elif (verdict == 'approval' and state.V >= .34) or applies_pending:
+                strong, face = AGREE, RECOGNITION
+        if not strong and not (negative_event and same_actor):
+            return result
+
+        variant = strong
+        if strong and not self.body_available(listener, strong, now, was_recording):
+            variant = face if (was_recording and self.available(listener, face, now) and
+                               self.last_face_step.get(face) != evidence.step) else ''
+        elif strong in self.alternate:
+            self.alternate.remove(strong)
+            variant = ''
+        elif strong in (SKEPTICAL, AGREE):
+            self.alternate.add(strong)
+        if variant:
+            motion = self.command(listener, variant, now + .10)
+            commands = [motion, *(c for c in commands if c.agent_id != key)]
+            if variant in BODY_SECONDS:
+                decision.core_behavior = BehaviorChoice(behavior_id=motion.selected_behavior_id,
+                    variation_id=variant, probability=1.)
+                if applies_pending:
+                    trace.input_feature_code = 'scored_approval_at_boundary'
+                    trace.selected_valence = 'positive'
+                    if pending_step not in trace.evidence_steps:
+                        trace.evidence_steps.insert(0, pending_step)
+            elif was_recording:
+                decision.core_behavior = None
+                listener.action, listener.action_until = current_action
+                self.last_face_step[variant] = evidence.step
+            decision.no_op_reason = None
+            if variant == REALIZATION:
+                self.reviews.pop(key, None)
+
+        peer_added = False
+        if variant in BODY_SECONDS or negative_event and same_actor and same_actor[0].layer == 'Body':
+            if negative_event:
+                face = SCOWL
+            occupied = {c.agent_id for c in commands}
+            peer = min((m for m in scheduler.listeners.values() if m.agent.agent_id not in occupied and
+                        m.agent.state.E >= -.10 and self.available(m, face, now) and
+                        (m.agent.state.V <= -.12 if face == SCOWL else m.agent.state.C >= .05)),
+                       key=lambda m: (not self.recording(m, now), m.next_at), default=None)
+            if peer is not None and self.last_face_step.get(face) != evidence.step:
+                commands.append(self.command(peer, face, now + .37))
+                self.last_face_step[face] = evidence.step
+                peer_added = True
+        if variant or peer_added:
+            trace.intended_trigger = trigger
+            trace.mapping_rule_id = [c.selected_variation_id for c in commands]
+        if variant:
+            scheduler.last_evaluation_end = max(scheduler.last_evaluation_end, now + BODY_SECONDS.get(variant, 3.4))
+        return decision, commands, trace
+
+    def humor(self, scheduler, now, result):
+        decision, existing, trace = result
+        if existing:
+            return result
+        candidates = sorted((m for m in scheduler.listeners.values() if m.agent.state.E >= .18),
+                            key=lambda m: (-m.agent.state.E, m.next_at))
+        commands = []
+        for member in candidates:
+            if member.action_until <= now and self.body_available(member, CHUCKLE, now):
+                commands.append(self.command(member, CHUCKLE, now + .12 + .42 * len(commands)))
+            if len(commands) == 2:
+                break
+        body_members = {c.agent_id for c in commands}
+        faces = [m for m in candidates if m.agent.agent_id not in body_members and self.available(m, GRIN, now)][:2]
+        commands.extend(self.command(member, GRIN, now + .30 + .18 * index) for index, member in enumerate(faces))
+        if commands:
+            trace.intended_trigger = 'deliberate_humor'
+            trace.mapping_rule_id = [c.selected_variation_id for c in commands]
+            trace.selected_valence = 'positive'
+            decision.no_op_reason = None
+        return decision, commands, trace

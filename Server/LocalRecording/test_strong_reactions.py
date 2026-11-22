@@ -1,0 +1,95 @@
+from pathlib import Path
+from types import SimpleNamespace as NS
+from uuid import uuid4
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'Builds/ServerReview/sushisite/sushi-fast'))
+from strong_reactions import AGREE, CHUCKLE, DISAGREE, GRIN, REALIZATION, RECOGNITION, SCOWL, SKEPTICAL, StrongReactions
+from odi.EVC.schema import AudienceState, SegmentContext, UnityCommand
+
+
+def member(slot, *, valence=0., clarity=.3, action=''):
+    return NS(agent=NS(agent_id=f"audience_{slot:02d}", state=AudienceState(E=.32, V=valence, C=clarity)),
+              action=action, action_until=160. if action else 0., next_at=1.)
+
+
+class StrongReactionTests(unittest.TestCase):
+    def apply(self, policy, listener, trigger, *, metrics=None, now=100., step=12, others=(),
+              position='utterance_boundary', valence='', original=True, slide=3):
+        decision = NS(no_op_reason='quiet')
+        command = UnityCommand(agent_id=listener.agent.agent_id, start_time=now, layer='Body',
+            action_id='body.review', selected_behavior_id='EM_09', selected_variation_id='EM_09.still_scrutiny',
+            sync_group=uuid4(), priority=55, duration=4., intensity=.9, blend_mode='override')
+        original = [command] if original else []
+        trace = NS(intended_trigger=trigger, selected_valence=valence, mapping_rule_id=[], evidence_steps=[step])
+        evidence = NS(step=step, is_quiet=False, metrics=metrics or NS(),
+            context=SegmentContext(current_slide_index=slide, client_time_s=now-.4, utterance_position=position))
+        scheduler = NS(listeners={m.agent.agent_id: m for m in (listener, *others)}, last_publish_step=step, last_evaluation_end=0.)
+        _, commands, _ = policy.apply(scheduler, listener, evidence, now, (decision, original, trace),
+                                     (listener.action, listener.action_until))
+        return [(c.agent_id, c.layer, c.selected_variation_id, c.start_time) for c in commands]
+
+    def test_disagreement_upgrades_one_actor_and_a_recording_peer_gets_only_a_scowl(self):
+        primary, writer = member(1, valence=-.39), member(2, valence=-.16, action='ACT_09')
+        result = self.apply(StrongReactions(), primary, 'logical_contradiction', others=(writer,))
+        self.assertEqual([item[:3] for item in result], [('audience_01', 'Body', DISAGREE), ('audience_02', 'Face', SCOWL)])
+        self.assertEqual((writer.action, writer.action_until), ('ACT_09', 160.))
+        result = self.apply(StrongReactions(), writer, 'utterance_boundary', original=False,
+                            metrics=NS(critical_issue=True))
+        self.assertEqual([item[:3] for item in result], [('audience_02', 'Face', SCOWL)])
+
+    def test_skepticism_requires_a_doubt_at_boundary_and_alternates(self):
+        p = StrongReactions()
+        self.assertEqual(self.apply(p, member(1, valence=-.16), 'critical_content',
+                                    metrics=NS(scored_verdict='doubt'))[0][2], 'EM_09.still_scrutiny')
+        self.assertEqual(self.apply(p, member(2, valence=-.28), 'critical_content', position='during_speech',
+                                    metrics=NS(scored_verdict='doubt'))[0][2], 'EM_09.still_scrutiny')
+        self.assertEqual(self.apply(p, member(3, valence=-.24), 'critical_content',
+                                    metrics=NS(scored_verdict='doubt'))[0][2], SKEPTICAL)
+        self.assertEqual(self.apply(p, member(4, valence=-.25), 'critical_content',
+                                    metrics=NS(scored_verdict='doubt'), now=107.)[0][2], 'EM_09.still_scrutiny')
+        self.assertEqual(self.apply(p, member(3, valence=-.24), 'critical_content',
+                                    metrics=NS(scored_verdict='doubt'), now=130.)[0][2], 'EM_09.still_scrutiny')
+
+    def test_realization_requires_the_same_listener_to_resolve_recent_difficulty(self):
+        p = StrongReactions()
+        listener = member(1, clarity=-.21)
+        self.apply(p, listener, 'semantic_confusion', now=94., step=10)
+        listener.agent.state.C = .28
+        metrics = NS(supported_point=True)
+        self.assertEqual(self.apply(p, member(2), 'support_followup_acknowledged',
+                                    metrics=metrics, valence='positive')[0][2], 'EM_09.still_scrutiny')
+        self.assertEqual(self.apply(p, listener, 'support_followup_acknowledged', slide=4,
+                                    metrics=metrics, valence='positive')[0][2], 'EM_09.still_scrutiny')
+        self.assertEqual(self.apply(p, listener, 'support_followup_acknowledged',
+                                    metrics=metrics, valence='positive')[0][2], REALIZATION)
+
+    def test_bright_agreement_and_recognition_require_strong_approval(self):
+        primary, typist = member(1, valence=.38), member(2, action='ACT_01')
+        self.assertEqual(self.apply(StrongReactions(), primary, 'speech_point_approval',
+                                    metrics=NS(supported_point=True))[0][2], 'EM_09.still_scrutiny')
+        result = self.apply(StrongReactions(), primary, 'speech_point_approval',
+                            metrics=NS(scored_verdict='approval'), others=(typist,))
+        self.assertEqual([item[:3] for item in result], [('audience_01', 'Body', AGREE), ('audience_02', 'Face', RECOGNITION)])
+
+    def test_humor_uses_two_staggered_bodies_and_faces_and_respects_recording(self):
+        p = StrongReactions()
+        people = [member(i + 1, action='ACT_01' if i == 0 else '') for i in range(6)]
+        options = dict(metrics=NS(deliberate_humor=True), others=people[1:], original=False)
+        commands = self.apply(p, people[0], 'utterance_boundary', **options)
+        bodies = [r for r in commands if r[2] == CHUCKLE]
+        self.assertEqual(len(bodies), 2)
+        self.assertAlmostEqual(bodies[1][3] - bodies[0][3], .42)
+        self.assertEqual([(r[0], r[1]) for r in commands if r[2] == GRIN], [('audience_01', 'Face'), ('audience_04', 'Face')])
+        self.assertEqual(self.apply(p, people[0], 'utterance_boundary', now=101., **options), [])
+
+    def test_recognized_approval_waits_for_the_next_clear_boundary(self):
+        p, listener = StrongReactions(), member(1, valence=.40)
+        self.assertEqual(self.apply(p, listener, 'speech_point_approval', position='during_speech',
+                                    metrics=NS(scored_verdict='approval')), [])
+        self.assertEqual(self.apply(p, listener, 'utterance_boundary', now=101., step=13, slide=4,
+                                    metrics=NS(understood_point=True), original=False), [])
+        result = self.apply(p, listener, 'utterance_boundary', now=101., step=13,
+                            metrics=NS(understood_point=True), original=False)
+        self.assertEqual([r[:3] for r in result], [('audience_01', 'Body', AGREE)])
