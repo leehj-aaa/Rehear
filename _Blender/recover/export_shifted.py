@@ -64,6 +64,12 @@ arm.delta_location = (0.0, 0.0, 0.0)
 bpy.context.view_layer.update()
 assert arm.matrix_world.to_translation().length < 1e-6, tuple(arm.matrix_world.to_translation())
 arm.name = "root"
+# Unity builds the clip from the take the meta names ("Scene"). Blender names the take after the scene, so a
+# review scene called "All 18" would produce a take the meta cannot find.
+for other in bpy.data.scenes:
+    if other is not sc and other.name == "Scene": other.name = "Scene.other"
+sc.name = "Scene"
+assert sc.name == "Scene", sc.name
 for o in bpy.context.view_layer.objects:
     o.select_set(False)
 for o in [arm] + meshes:
