@@ -795,7 +795,7 @@ namespace Rehear.Evc.Presentation
 			if (study != null)
 			{
 				study.HasPresenterResumed = (int capture) => audienceSpeechTurnActive || PresenterResumed(capture);
-				study.HasLiveSpeechPause = () => !audienceSpeechTurnActive && (bool)audioCapture && audioCapture.HasSpeechPause();
+				study.HasLiveSpeechPause = () => !audienceSpeechTurnActive && (bool)audioCapture && audioCapture.HasBackchannelSpeechPause();
 			}
 			audienceCoordinator?.SetStudyRecorder(study);
 			questionFlowStarted = false;

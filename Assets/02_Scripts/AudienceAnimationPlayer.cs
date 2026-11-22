@@ -2942,6 +2942,12 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		{
 			return;
 		}
+		if (study?.Condition == "A" && IsComprehensionVocal(vocalCue) && time < num3 + 0.32 &&
+			ComprehensionVocalBlock(target.vocalRequestId, studyClock.ElapsedSeconds) is
+				"speech_boundary_unconfirmed" or "presenter_resumed_or_mic_unavailable")
+		{
+			return;
+		}
 		target.reactionAudioConsidered = true;
 		string vocalRequestId = target.vocalRequestId;
 		switch (vocalCue)
@@ -3063,6 +3069,17 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		return cue == BackchannelVocalCue.SkepticalHum || cue == BackchannelVocalCue.Approval;
 	}
 
+	private static bool IsComprehensionVocal(BackchannelVocalCue cue)
+	{
+		return cue is BackchannelVocalCue.Comprehension or BackchannelVocalCue.KeyPointComprehension or
+			BackchannelVocalCue.FollowingComprehension;
+	}
+
+	private string ComprehensionVocalBlock(string requestId, double now)
+	{
+		return study.ContentVocalBlock(requestId, now, 1.8, allowLivePause: true);
+	}
+
 	private bool WaitingForAppraisalPause(BackchannelVocalCue cue, string variation, string requestId)
 	{
 		int result;
@@ -3124,7 +3141,9 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		}
 		else if (flag & flag3)
 		{
-			text = study.ContentVocalBlock(requestId, num, 1.2);
+			text = IsComprehensionVocal(cue)
+				? ComprehensionVocalBlock(requestId, num)
+				: study.ContentVocalBlock(requestId, num, 1.2);
 		}
 		else
 		{
