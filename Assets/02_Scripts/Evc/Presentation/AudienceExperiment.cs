@@ -17,6 +17,10 @@ namespace Rehear.Evc.Presentation
 
 		private static string secondScene;
 
+		private static AsyncOperation tutorialPresentationLoad;
+
+		private static string tutorialPresentationScene;
+
 		private static int round;
 
 		private static int seed;
@@ -148,6 +152,25 @@ namespace Rehear.Evc.Presentation
 			return PrepareStudyRound();
 		}
 
+		public static void PreloadStudyPresentationFromTutorial()
+		{
+			if (!AwaitingTutorial || tutorialPresentationLoad != null || string.IsNullOrEmpty(firstScene) ||
+			    !Application.CanStreamedLevelBeLoaded(firstScene))
+			{
+				return;
+			}
+
+			var operation = SceneManager.LoadSceneAsync(firstScene);
+			if (operation == null)
+			{
+				return;
+			}
+			operation.allowSceneActivation = false;
+			operation.priority = -1;
+			tutorialPresentationScene = firstScene;
+			tutorialPresentationLoad = operation;
+		}
+
 		public static string EnterStudyRound()
 		{
 			if (Study == null || Aborted || !AwaitingSurvey || round != 2)
@@ -168,7 +191,15 @@ namespace Rehear.Evc.Presentation
 			Application.backgroundLoadingPriority = ThreadPriority.High;
 			try
 			{
-				AsyncOperation asyncOperation = SceneManager.LoadSceneAsync(scene);
+				AsyncOperation asyncOperation = tutorialPresentationScene == scene ? tutorialPresentationLoad : null;
+				if (tutorialPresentationLoad != null)
+				{
+					// Unity cannot cancel a scene preload. Release its activation gate before making another request.
+					tutorialPresentationLoad.allowSceneActivation = true;
+					tutorialPresentationLoad = null;
+					tutorialPresentationScene = null;
+				}
+				asyncOperation ??= SceneManager.LoadSceneAsync(scene);
 				if (asyncOperation == null)
 				{
 					throw new InvalidOperationException("Unable to load the study scene: " + scene);
@@ -357,6 +388,12 @@ namespace Rehear.Evc.Presentation
 		public static void Clear()
 		{
 			AbortStudy("study_reset");
+			if (tutorialPresentationLoad != null)
+			{
+				tutorialPresentationLoad.allowSceneActivation = true;
+				tutorialPresentationLoad = null;
+				tutorialPresentationScene = null;
+			}
 			Application.quitting -= OnQuit;
 			Study = null;
 			studyDecks = null;

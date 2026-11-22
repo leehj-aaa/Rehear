@@ -900,6 +900,7 @@ public class TutorialManager : MonoBehaviour
 		}
 		presentationManager.ShowPracticeSlide(AudienceExperiment.StudyTutorialSlide(1));
 		controlGuide.ShowSpeechPractice("발표 연습", "마이크를 확인하고 있어요.");
+		AudienceExperiment.PreloadStudyPresentationFromTutorial();
 		speechPermission = new CancellationTokenSource();
 		Task<bool> permission = AudioSegmentCapture.RequestMicrophonePermissionAsync(speechPermission.Token);
 		float readyBy = Time.unscaledTime + 8f;
