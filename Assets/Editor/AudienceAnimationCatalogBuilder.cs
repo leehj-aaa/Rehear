@@ -1,4 +1,4 @@
-﻿#if UNITY_EDITOR
+#if UNITY_EDITOR
 
 using System;
 using System.Collections.Generic;
@@ -75,6 +75,7 @@ public static class AudienceAnimationCatalogBuilder
 
         AddSharedActClips(entries);
         AddFaceClips(entries);
+        AddStrongReactionFaces(entries);
 
         foreach (var previous in catalog.Entries)
         {
@@ -134,6 +135,43 @@ public static class AudienceAnimationCatalogBuilder
 
         Selection.activeObject = catalog;
         EditorGUIUtility.PingObject(catalog);
+    }
+
+    private static void AddStrongReactionFaces(Dictionary<string, AudienceAnimationCatalog.Entry> entries)
+    {
+        foreach (var entry in entries.Values)
+        {
+            if (!AudienceAnimationCatalog.IsStrongBodyReaction(entry.variationId) &&
+                !AudienceAnimationCatalog.IsStrongFaceReaction(entry.variationId)) continue;
+            if (entry.maleClip) entry.maleFace = ReadFaceCurves(entry.maleClip, expressionOnly: true);
+            if (entry.femaleClip) entry.femaleFace = ReadFaceCurves(entry.femaleClip, expressionOnly: true);
+        }
+    }
+
+    internal static AudienceAnimationCatalog.FaceCurve[] ReadFaceCurves(AnimationClip clip, bool expressionOnly = false)
+    {
+        var channels = AnimationUtility.GetCurveBindings(clip)
+            .Where(binding => binding.type == typeof(SkinnedMeshRenderer) &&
+                binding.propertyName.StartsWith("blendShape.", StringComparison.Ordinal))
+            .GroupBy(binding => AudienceAnimationCatalog.BlendShapeKey(binding.propertyName),
+                StringComparer.OrdinalIgnoreCase)
+            .Select(group => new AudienceAnimationCatalog.FaceCurve
+            {
+                shape = group.Key,
+                weight = group.Select(binding => AnimationUtility.GetEditorCurve(clip, binding))
+                    .FirstOrDefault(curve => curve != null && curve.keys.Any(key => key.value != 0f))
+            })
+            .Where(channel => channel.weight != null).ToArray();
+        if (!expressionOnly) return channels;
+        // Add only the authored expression change to the actor's live facial pose.
+        foreach (var channel in channels)
+        {
+            var keys = channel.weight.keys;
+            float neutral = keys[0].value;
+            for (int i = 0; i < keys.Length; i++) keys[i].value -= neutral;
+            channel.weight = new AnimationCurve(keys);
+        }
+        return channels.Where(channel => channel.weight.keys.Any(key => Mathf.Abs(key.value) > .25f)).ToArray();
     }
 
     private static void AddFaceClips(Dictionary<string, AudienceAnimationCatalog.Entry> entries)
