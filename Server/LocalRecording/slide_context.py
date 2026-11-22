@@ -153,7 +153,7 @@ def has_composed_visual(page, image_info, text, line_count):
     """Recognize split diagrams and product photos without counting page templates."""
     from pymupdf import Matrix, Rect, csRGB
 
-    if len(text) > 300 or line_count > 14:
+    if len(text) > 300 or line_count > 26:
         return False
     bounds = page.rect
     page_area = bounds.get_area()
@@ -187,13 +187,21 @@ def has_composed_visual(page, image_info, text, line_count):
         vivid = sum(max(color) - min(color) >= 28 for color in rgb) / len(rgb)
         textured = contrast >= 64 and dominance <= .68 and edges >= .03
         vivid_subject = vivid >= .14 and contrast >= 37 and edges >= .016
-        if area >= .28 and (textured or vivid_subject):
+        if line_count <= 14 and area >= .28 and (textured or vivid_subject):
             return True
         if textured:
             panels.append(box)
             coverage = sum(panel.get_area() for panel in panels) / page_area
-            if (len(panels) >= 2 and coverage >= .24) or (len(panels) >= 3 and coverage >= .17):
+            if line_count <= 14 and ((len(panels) >= 2 and coverage >= .24) or
+                                     (len(panels) >= 3 and coverage >= .17)):
                 return True
+            # Tall, aligned screenshots can be small individually but form the slide's main workflow.
+            if box.height >= .34 * bounds.height and box.height >= 1.45 * box.width:
+                screens = [panel for panel in panels if panel.height >= 1.45 * panel.width and
+                           .78 <= panel.height / box.height <= 1.28 and
+                           abs(panel.y0 - box.y0) <= .08 * bounds.height]
+                if len(screens) >= 3 and sum(panel.get_area() for panel in screens) >= .14 * page_area:
+                    return True
     return False
 
 

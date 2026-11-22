@@ -524,6 +524,10 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 
 	private bool noteAudioStarted;
 
+	private bool noteAudioOutputPending;
+
+	private string noteAudioRequestId;
+
 	private bool noteAudioInGesture;
 
 	private float noteAudioTargetVolume;
@@ -2609,7 +2613,9 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 			noteAudio.Play();
 			noteAudioStarted = true;
 			playingNoteAudio.Add(this);
-			RecordAudienceAudio(noteClip, "ACT_09.note_taking", target.studyRequestId, 0.08f);
+			noteAudioRequestId = target.studyRequestId;
+			noteAudioOutputPending = study != null;
+			RecordAudienceAudio(noteClip, "ACT_09.note_taking", noteAudioRequestId, 0.08f);
 		}
 		if (noteAudioStarted && (bool)noteAudio)
 		{
@@ -2635,6 +2641,17 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		float num3 = ((num2 > noteAudio.volume) ? 0.14f : 0.09f);
 		float t = 1f - Mathf.Exp(-4.6f * deltaTime / num3);
 		noteAudio.volume = Mathf.Lerp(noteAudio.volume, num2, t);
+		if (noteAudioOutputPending && noteAudio.isPlaying && !AudioListener.pause &&
+		    AudioListener.volume > 0.001f && noteAudio.volume > 0.003f)
+		{
+			noteAudio.GetOutputData(vocalOutput, 0);
+			float peak = OutputPeak();
+			if (peak > 0.001f)
+			{
+				noteAudioOutputPending = false;
+				RecordAudienceAudio(noteClip, "ACT_09.note_taking", noteAudioRequestId, peak, "audio_output");
+			}
+		}
 		if (!noteAudioInGesture && num2 == 0f && noteAudio.volume < 0.0001f)
 		{
 			noteAudio.volume = 0f;

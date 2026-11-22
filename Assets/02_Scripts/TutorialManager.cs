@@ -303,17 +303,22 @@ public class TutorialManager : MonoBehaviour
 		}
 		if (RehearUiLocalization.Language == "zh")
 		{
-			controllerGuideTts = ChineseNarration("ControllerGuide");
-			tutorial1Tts = ChineseNarration("PracticeIntro");
-			tutorial2Tts = ChineseNarration("Trigger");
-			tutorial3Tts = ChineseNarration("FrontSlides");
-			tutorial3RearTts = ChineseNarration("RearSlides");
-			laserPracticeTts = ChineseNarration("Laser");
-			rearLaserConfirmationTts = ChineseNarration("RearLaser");
-			tutorial4Tts = ChineseNarration("Script");
-			tutorial5Tts = ChineseNarration("Pause");
-			tutorial5_1Tts = ChineseNarration("Resume");
-			tutorial6Tts = ChineseNarration("Complete");
+			controllerGuideTts = TutorialNarration("ControllerGuide");
+			tutorial1Tts = TutorialNarration("PracticeIntro");
+			tutorial2Tts = TutorialNarration("Trigger");
+			tutorial3Tts = TutorialNarration("FrontSlides");
+			tutorial3RearTts = TutorialNarration("RearSlides");
+			laserPracticeTts = TutorialNarration("Laser");
+			rearLaserConfirmationTts = TutorialNarration("RearLaser");
+			tutorial4Tts = TutorialNarration("Script");
+			tutorial5Tts = TutorialNarration("Pause");
+			tutorial5_1Tts = TutorialNarration("Resume");
+			tutorial6Tts = TutorialNarration("Complete");
+		}
+		else
+		{
+			if (!laserPracticeTts) laserPracticeTts = TutorialNarration("Laser");
+			if (!rearLaserConfirmationTts) rearLaserConfirmationTts = TutorialNarration("RearLaser");
 		}
 		stickAction = new InputAction("Tutorial Stick", InputActionType.Value, null, null, null, "Vector2");
 		stickAction.AddBinding("<XRController>{RightHand}/primary2DAxis");
@@ -445,7 +450,7 @@ public class TutorialManager : MonoBehaviour
 
 	private void PlayTutorialTts(AudioClip clip)
 	{
-		if (!(tutorialTtsAudioSource == null) && !(clip == null) && !(tutorialTtsAudioSource.clip == clip))
+		if (tutorialTtsAudioSource && clip && (tutorialTtsAudioSource.clip != clip || !tutorialTtsAudioSource.isPlaying))
 		{
 			tutorialTtsAudioSource.Stop();
 			tutorialTtsAudioSource.clip = clip;
@@ -453,9 +458,10 @@ public class TutorialManager : MonoBehaviour
 		}
 	}
 
-	private static AudioClip ChineseNarration(string key)
+	private static AudioClip TutorialNarration(string key)
 	{
-		return Resources.Load<AudioClip>("Study/Audio/zh-CN/" + key);
+		string language = RehearUiLocalization.Language == "zh" ? "zh-CN" : "ko-KR";
+		return Resources.Load<AudioClip>($"Study/Audio/{language}/{key}");
 	}
 
 	private void Update()
@@ -936,14 +942,11 @@ public class TutorialManager : MonoBehaviour
 			TutorialSpeechInput tutorialSpeechInput = speechInput;
 			tutorialManager.speechContinueAvailable = tutorialSpeechInput == null || !tutorialSpeechInput.IsRecording;
 			controlGuide.ShowSpeechPractice(title, speechContinueAvailable ? (prompt + manualHint) : prompt, speechContinueAvailable);
-			if (RehearUiLocalization.Language == "zh")
+			AudioClip narration = TutorialNarration(number == 1 ? "SpeechFirst" : "SpeechSecond");
+			PlayTutorialTts(narration);
+			while (IsTutorialNarrationPlaying(narration) && !speechContinuePressed)
 			{
-				AudioClip narration = ChineseNarration((number == 1) ? "SpeechFirst" : "SpeechSecond");
-				PlayTutorialTts(narration);
-				while (IsTutorialNarrationPlaying(narration) && !speechContinuePressed)
-				{
-					yield return null;
-				}
+				yield return null;
 			}
 			speechInput?.BeginUtterance();
 			float offerButtonAt = Time.unscaledTime + 12f;

@@ -629,7 +629,7 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 
 	private const double AppraisalActorWait = 0.3;
 
-	private const double LiveReplyGestureLead = 0.18;
+	private const double LiveReplyGestureLead = 0.10;
 
 	private const double LiveReplyMinimumGestureLead = 0.07;
 
@@ -1315,12 +1315,12 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 		}
 		double num = ((slide == 0) ? 8.0 : 3.0);
 		double slideVisibleSeconds = presentationFlow.SlideVisibleSeconds;
-		bool imageLed = elapsedSeconds >= slidePhotoUntil && presentationFlow.CanStartImageLedPhoto && slideVisibleSeconds >= num && slideVisibleSeconds < num + 6.0;
+		bool imageLed = elapsedSeconds >= slidePhotoUntil && presentationFlow.CanStartImageLedPhoto && slideVisibleSeconds >= num && slideVisibleSeconds < num + 9.0;
 		if (elapsedSeconds >= slidePhotoUntil && !imageLed)
 		{
 			return;
 		}
-		double val = (imageLed ? (elapsedSeconds + num + 6.0 - slideVisibleSeconds) : slidePhotoUntil);
+		double val = (imageLed ? (elapsedSeconds + num + 9.0 - slideVisibleSeconds) : slidePhotoUntil);
 		foreach (AudienceAnimationPlayer presentationPlayer in presentationPlayers)
 		{
 			if ((bool)presentationPlayer && presentationPlayer.HasSlidePhoto)
@@ -2968,10 +2968,10 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 			}
 			return;
 		}
-		double num = (liveReply.IsClarification ? 0.4 : 0.18);
+		double num = liveReply.IsClarification ? 0.4 : LiveReplyGestureLead;
 		if (!liveReply.IsClarification)
 		{
-			num = Math.Clamp(liveReply.SpeechEnd + liveReply.Deadline - liveReply.GestureStartedAt - 0.06, 0.07, 0.18);
+			num = Math.Clamp(liveReply.SpeechEnd + liveReply.Deadline - liveReply.GestureStartedAt - 0.06, LiveReplyMinimumGestureLead, LiveReplyGestureLead);
 		}
 		if (liveReply.Animation.IsReadyForQuestionSpeech || !(elapsedSeconds - liveReply.GestureStartedAt < num))
 		{
