@@ -1,0 +1,380 @@
+"""Schedule typing and handwritten notes from fresh speech evidence in the PC study."""
+
+from uuid import uuid4
+from functools import wraps
+from hashlib import blake2s
+import json
+from pathlib import Path
+import re
+from jev_provider import (BASES_TO_REVIEW_CUE, CHALLENGE_FOLLOWUP_CUE, COMPREHENSION_EFFORT_CUE, DIMENSIONS, EVALUATION_UNAVAILABLE, LOGICAL_CONTRADICTION_CUE, SLIDE_ATTENTION_CUE,
+                          SLIDE_CONFUSION_PREFIX, SLIDE_EVIDENCE_REVIEW_CUE, STITCHED_CONTENT_CUE, SUPPORT_FOLLOWUP_CUE, speech_anchor)
+from live_appraisal import CONCRETE_REVIEW_BASES
+from live_pace import hesitation_bridge, hesitation_only, unfinished_preface
+from qwen_provider import CONTENT_SCORE_FIELDS, DELIVERY_SCORE_FIELDS
+from segment_transcription import speech_audio_path, voiced_audio_features
+
+_CONFIG_PATH = Path(__file__).resolve().parents[2] / 'Assets/Resources/Study/AudienceDeskProps.json'
+NOTEBOOK_RATIO = max(0.0, min(1.0, json.loads(_CONFIG_PATH.read_text(encoding='utf-8'))['notebookRatio']))
+
+
+STRUCTURE_RECORDING = 'list_structure'
+RECORDING_CUES = frozenset(('definition', 'key_claim', 'key_evidence', 'result', 'summary', STRUCTURE_RECORDING))
+PROMPT_RECORDING_CUES = frozenset(('definition', 'key_evidence', 'result', STRUCTURE_RECORDING))
+FOLLOWED_EXPLANATION = 'followed_explanation'
+CRITICAL_RECORDING = 'critical_recording'
+OPENING_RECORDING_CUES = frozenset(('key_evidence', 'result', STRUCTURE_RECORDING))
+OPENING_RECORDING_SECONDS = 20.0
+TYPING_CLARITY_MIN = -.05
+TYPING_ENGAGEMENT_MIN = -.10
+HANDWRITING_CLARITY_MIN = -.10
+FOLLOWED_EXPLANATION_CLARITY_MIN = -.05
+ENGAGEMENT_MIN = .0
+ROOM_GAP = 8.0
+LISTENER_GAP = 42.0
+FOLLOWED_EXPLANATION_MIN_TIME = 20.0
+FOLLOWED_EXPLANATION_ROOM_GAP = 40.0
+MAX_EVIDENCE_AGE = 5.0
+MAX_RECORDERS_PER_POINT = 4
+
+_KO_LIST_ITEMS = r'(?:스터디(?!룸)|연구|실험|조건|단계|방법|접근법|요인|기준|결과|사례|가설|질문|항목)'
+_EN_LIST_ITEMS = r'(?:stud(?:y|ies)|experiments?|conditions?|stages?|steps?|methods?|approaches?|factors?|criteria|results?|cases?|hypothes(?:is|es)|questions?|items?)'
+_LIST_STRUCTURE = re.compile(
+    rf'(?:[2-9]|두|세|네|다섯|여섯|일곱|여덟|아홉)\s*가지(?:가)?\s*{_KO_LIST_ITEMS}'
+    rf'|(?:[1-9]\s*번\s*째|첫\s*번\s*째|두\s*번\s*째|세\s*번\s*째|네\s*번\s*째)\s*(?:로\s*)?{_KO_LIST_ITEMS}'
+    rf'|\b(?:[2-9]|two|three|four|five|six|seven|eight|nine|first|second|third|fourth|fifth|[1-9](?:st|nd|rd|th))'
+    rf'\s+(?:(?:main|separate|different|experimental|control)\s+){{0,2}}{_EN_LIST_ITEMS}\b',
+    re.IGNORECASE,
+)
+
+_METHOD_ACCURACY_CLAIM = re.compile(
+    r'정확한\s*(?:데이터|측정값|수치)(?:를|을)?\s*(?:얻|구하|산출하|수집하|측정하).{0,18}수\s*있(?:다|습니다|어요)'
+    r'|\b(?:gives?|produces?|yields?|provides?|can\s+(?:produce|yield|provide))\s+(?:more\s+)?accurate\s+(?:data|measurements|estimates)\b', re.I)
+_VALIDATION_CONTEXT = re.compile(
+    r'기준값|오차\s*(?:율|범위)|교정|검증|정확도\s*(?:비교|측정)|\b(?:ground truth|error margin|calibrat\w*|validat\w*|benchmark\w*)\b', re.I)
+_HYPOTHETICAL_ACCURACY = re.compile(
+    r'목표|가설|기대|예상|계획|얻고자|\b(?:aim|hope|plan|hypothesi[sz]e|expect)\w*\b', re.I)
+
+
+def has_list_structure(transcript):
+    return _LIST_STRUCTURE.search(transcript or '') is not None
+
+
+def recording_cue(evaluation):
+    reason = evaluation.short_reason.split('|', 1)[0]
+    cue = reason.removeprefix('recording_cue:')
+    return cue if reason.startswith('recording_cue:') and cue in RECORDING_CUES else ''
+
+
+def install_recording_evidence(pipeline, *, use_scored_points=False):
+    """Carry the existing evaluation's cue into scheduler evidence, without another API call."""
+    original = pipeline.evaluate_presentation_segment
+    if getattr(original, '_recording_evidence', None) == use_scored_points:
+        return
+    if hasattr(original, '_recording_evidence'):
+        original = original.__wrapped__
+    from odi.EVC.evaluation import EvaluationProviderError, assemble_mt_dt, compute_speech_metrics
+    from odi.EVC.schema import SegmentEvaluation, SpeechMetrics
+    from live_appraisal import scored_verdict, VERDICT_CUES
+
+    class RecordingSpeechMetrics(SpeechMetrics):
+        recording_cue: str = ''
+        recording_intelligible: bool = False
+        semantic_confusion: bool = False
+        comprehension_effort: bool = False
+        logical_contradiction: bool = False
+        critical_content: bool = False
+        critical_speech_anchor: str = ''
+        support_followup_anchor: str = ''
+        challenge_followup_anchor: str = ''
+        slide_confusion: str = ''
+        slide_attention: bool = False
+        slide_evidence_review: bool = False
+        assessable_speech: bool = False
+        speech_point: str = ''
+        understood_point: bool = False
+        supported_point: bool = False
+        argument_strength: float | None = None
+        argument_relation: str = ''
+        scored_verdict: str = ''
+        critical_issue: bool = False
+        analytical_review: bool = False
+        proposal_review: str = ''
+        basis_review: str = ''
+        validation_gap: bool = False
+        voice_level_dbfs: float | None = None
+        pitch_center_st: float | None = None
+        pitch_spread_st: float | None = None
+        hesitation_only: bool = False
+        hesitation_bridge: bool = False
+        unfinished_preface: bool = False
+        separate_response: bool = False
+
+    @wraps(original)
+    async def evaluate(*args, **kwargs):
+        try:
+            evaluation, metrics, warnings = await original(*args, **kwargs)
+        except EvaluationProviderError:
+            if not use_scored_points:
+                raise
+            # Keep the Azure transcript and measured delivery after Jev exhausts its retry.
+            stt_result = kwargs['stt_result']
+            metrics = compute_speech_metrics(stt_result)
+            unavailable = SegmentEvaluation(
+                move='Unknown', confidence=0.0,
+                content={field: 0.0 for field in CONTENT_SCORE_FIELDS},
+                delivery={field: 0.0 for field in DELIVERY_SCORE_FIELDS},
+                missing_inputs=[*DIMENSIONS, EVALUATION_UNAVAILABLE],
+                segment_note=stt_result.transcript.strip()[:240], short_reason=EVALUATION_UNAVAILABLE,
+            )
+            evaluation, warnings = assemble_mt_dt(unavailable, metrics, kwargs['context'], has_slides=bool(kwargs['slides']))
+            warnings.append(EVALUATION_UNAVAILABLE)
+        stt_result = kwargs.get('stt_result')
+        evaluation_tags = evaluation.short_reason.split('|')
+        stitched_judgement = STITCHED_CONTENT_CUE in evaluation_tags and any(
+            tag.startswith((BASES_TO_REVIEW_CUE, 'critical_issue:', SLIDE_CONFUSION_PREFIX, 'confusion_cue:')) or
+            tag == COMPREHENSION_EFFORT_CUE for tag in evaluation_tags)
+        preface = use_scored_points and not stitched_judgement and unfinished_preface(getattr(stt_result, 'transcript', ''))
+        intelligible = use_scored_points and metrics.avg_confidence >= .55 and metrics.word_count > 0
+        hesitation = intelligible and hesitation_only(stt_result)
+        unscored_fragment = preface or hesitation
+        tags = [] if unscored_fragment else evaluation_tags
+        cue = recording_cue(evaluation) if use_scored_points or evaluation.confidence >= .7 else ''
+        if unscored_fragment:
+            cue = ''
+        transcript = getattr(stt_result, 'transcript', '').strip()
+        if (not cue and intelligible and not unscored_fragment and EVALUATION_UNAVAILABLE not in warnings and
+                metrics.avg_confidence >= .75 and
+                not any(tag.startswith(('live_question:', 'confusion_cue:', SLIDE_CONFUSION_PREFIX)) or
+                        tag == 'deliberate_humor' for tag in tags) and
+                has_list_structure(transcript) and not transcript.endswith(('?', '？')) and
+                not any(transcript.casefold().rstrip('.') == note.strip().casefold().rstrip('.')
+                        for note in kwargs.get('segment_notes', ())[-4:])):
+            cue = STRUCTURE_RECORDING
+            evaluation = evaluation.model_copy(update={
+                'short_reason': '|'.join((f'recording_cue:{cue}', *filter(None, tags))),
+            })
+        point = ''
+        understood = supported = False
+        if use_scored_points and not any(tag.startswith('live_question:') for tag in tags):
+            supported = 'speech_point:approval' in tags
+            understood = supported or 'speech_point:understood' in tags
+            point = ('recording' if cue else 'approval' if supported else
+                     'understood' if understood else '')
+        first_tag = tags[0] if tags else ''
+        separate_response = any(tag.startswith('live_question:') or tag == 'deliberate_humor' for tag in tags)
+        # Drafting a clarification can fail or be cancelled; the visible reaction has its own path.
+        blocks_visible_confusion = any(tag == 'deliberate_humor' or
+            (tag.startswith('live_question:') and tag != 'live_question:clarify') for tag in tags)
+        sufficient_context = metrics.word_count >= 3 or STITCHED_CONTENT_CUE in tags
+        contradiction = intelligible and not blocks_visible_confusion and sufficient_context and first_tag == LOGICAL_CONTRADICTION_CUE
+        grounded_contradiction = contradiction and metrics.avg_confidence >= .80
+        slide_confusion = first_tag.removeprefix(SLIDE_CONFUSION_PREFIX) if (
+            intelligible and not blocks_visible_confusion and sufficient_context and first_tag.startswith(SLIDE_CONFUSION_PREFIX)
+        ) else ''
+        if slide_confusion == 'topic_mismatch' and metrics.avg_confidence < .70:
+            slide_confusion = ''
+        assessable = use_scored_points and not unscored_fragment and ((intelligible and bool(point)) or
+            'language_clarity' not in evaluation.missing_inputs)
+        # A listener can follow an argument and still find its evidence unconvincing.
+        # These scores come from the existing completed-point evaluation.
+        content = getattr(evaluation, 'content', None)
+        argument_scores = [score for field in ('cer_validity', 'supporting_material')
+                           if (score := getattr(content, field, None)) is not None and field not in evaluation.missing_inputs]
+        argument_relation = next((tag.removeprefix('argument_relation:') for tag in tags
+                                  if tag.startswith('argument_relation:')), '')
+        grounded_argument = (intelligible and not unscored_fragment and
+                             not blocks_visible_confusion and not first_tag.startswith(
+                                 ('confusion_cue:', SLIDE_CONFUSION_PREFIX)))
+        argument_strength = min(argument_scores) if grounded_argument and argument_relation and argument_scores else None
+        unsupported_inference = (argument_relation == 'unsupported' and argument_strength is not None and
+                                 argument_strength <= -.20)
+        critical_issue = (grounded_argument and metrics.avg_confidence >= .70 and
+                          (unsupported_inference or any(tag.startswith('critical_issue:') for tag in tags)))
+        proposal_review = ''
+        basis_review = ''
+        if grounded_argument and not separate_response and metrics.avg_confidence >= .64:
+            proposal_review = next((tag.removeprefix('proposal_review:') for tag in tags
+                                    if tag.startswith('proposal_review:')), '')
+        if grounded_argument and not separate_response:
+            basis_review = next((tag.removeprefix(BASES_TO_REVIEW_CUE) for tag in tags
+                                 if tag.startswith(BASES_TO_REVIEW_CUE)
+                                 and (metrics.avg_confidence >= .64 or
+                                      tag == BASES_TO_REVIEW_CUE + 'method_assumption' and metrics.avg_confidence >= .58)), '')
+        recent_speech = ' '.join((*kwargs.get('segment_notes', ())[-6:], transcript))
+        validation_gap = (grounded_argument and understood and not supported and not separate_response and
+                          proposal_review == 'rationale' and metrics.avg_confidence >= .76 and
+                          argument_relation != 'grounded' and bool(_METHOD_ACCURACY_CLAIM.search(transcript)) and
+                          not (_HYPOTHETICAL_ACCURACY.search(transcript) or _VALIDATION_CONTEXT.search(recent_speech)))
+        # Two evaluated dimensions and an understood point justify weighing a tentative inference.
+        # Small negative scores alone cannot turn into a skeptical look.
+        analytical_review = (grounded_argument and not separate_response and
+                             (understood or bool(cue)) and len(argument_scores) == 2 and argument_strength is None and
+                             min(argument_scores) <= -.12 and max(argument_scores) <= .10)
+        critical_content = (grounded_argument and not separate_response and metrics.avg_confidence >= .75 and
+                            sufficient_context and (understood or bool(cue)) and
+                            (metrics.word_count >= 4 or bool(argument_relation) or critical_issue) and
+                            'cer_validity' not in evaluation.missing_inputs and
+                            getattr(content, 'cer_validity', 0.) <= -.40)
+        support_followup = next((tag.removeprefix(SUPPORT_FOLLOWUP_CUE) for tag in tags
+                                 if tag.startswith(SUPPORT_FOLLOWUP_CUE)), '')
+        challenge_followup = next((tag.removeprefix(CHALLENGE_FOLLOWUP_CUE) for tag in tags
+                                   if tag.startswith(CHALLENGE_FOLLOWUP_CUE)), '')
+        verdict = ''
+        if (grounded_argument and not separate_response and
+                (sufficient_context or bool(argument_relation) or supported) and metrics.avg_confidence >= .66 and
+                (understood or cue in VERDICT_CUES or bool(argument_relation))):
+            verdict = scored_verdict(
+                *(None if field in evaluation.missing_inputs else getattr(content, field, None)
+                  for field in ('cer_validity', 'supporting_material')),
+                relation=argument_relation, basis=basis_review, cue=cue,
+                supported=supported and (cue in VERDICT_CUES or not basis_review))
+        open_appraisal = (grounded_argument and understood and not supported and not separate_response and
+                          bool(proposal_review or basis_review or SLIDE_EVIDENCE_REVIEW_CUE in tags))
+        level, pitch, spread = (voiced_audio_features(speech_audio_path.get(), getattr(stt_result, 'words', ()),
+                                                     include_pitch=not separate_response)
+                                if intelligible and not unscored_fragment else (None, None, None))
+        metrics = RecordingSpeechMetrics(**metrics.model_dump(), recording_cue=cue,
+            recording_intelligible=intelligible, speech_point=point, understood_point=understood, supported_point=supported,
+            argument_strength=argument_strength, argument_relation=argument_relation, scored_verdict=verdict,
+            critical_issue=critical_issue, analytical_review=analytical_review, proposal_review=proposal_review,
+            basis_review=basis_review, validation_gap=validation_gap,
+            voice_level_dbfs=level, pitch_center_st=pitch, pitch_spread_st=spread,
+            slide_confusion=slide_confusion, slide_attention=intelligible and SLIDE_ATTENTION_CUE in tags,
+            slide_evidence_review=intelligible and not separate_response and SLIDE_EVIDENCE_REVIEW_CUE in tags,
+            comprehension_effort=intelligible and not separate_response and COMPREHENSION_EFFORT_CUE in tags,
+            semantic_confusion=bool(slide_confusion) or (contradiction and not grounded_contradiction) or (
+                intelligible and not blocks_visible_confusion and sufficient_context and
+                first_tag == 'confusion_cue:concrete_confusion'),
+            logical_contradiction=grounded_contradiction, critical_content=critical_content,
+            critical_speech_anchor=speech_anchor(getattr(evaluation, 'segment_note', ''))
+                if critical_content or critical_issue or validation_gap or open_appraisal or verdict == 'doubt' else '',
+            support_followup_anchor=support_followup if intelligible and not blocks_visible_confusion else '',
+            challenge_followup_anchor=challenge_followup if intelligible and not blocks_visible_confusion else '',
+            assessable_speech=assessable, unfinished_preface=preface,
+            # A question to the room or a joke has its own response; it is not routine listening.
+            separate_response=separate_response,
+            hesitation_only=hesitation,
+            hesitation_bridge=intelligible and not separate_response and
+                hesitation_bridge(getattr(stt_result, 'transcript', '')))
+        return evaluation, metrics, warnings
+
+    evaluate._recording_evidence = use_scored_points
+    pipeline.evaluate_presentation_segment = evaluate
+
+
+def recorders_on_point(scheduler, evidence):
+    step = getattr(evidence, 'step', None)
+    return (getattr(scheduler, 'recorders_on_last_point', 0)
+            if step is not None and step == getattr(scheduler, 'last_recording_step', None) else 0)
+
+
+def recording_target(scheduler, listener, evidence, now, *, cue=None):
+    """Find the usable prop and thresholds without consuming a note-taking turn."""
+    agent = listener.agent
+    state = agent.state
+    context = evidence.context
+    cue = cue or getattr(evidence.metrics, 'recording_cue', '')
+    typing = agent.profile.has_laptop
+    behavior = 'ACT_01' if typing else 'ACT_09'
+    variation = 'ACT_01.laptoptyping' if typing else 'ACT_09.note_taking'
+    linked = getattr(scheduler, 'WEIGHT_STUDY_EVIDENCE_BY_DURATION', True)
+    if (linked and context.client_time_s < OPENING_RECORDING_SECONDS and cue not in OPENING_RECORDING_CUES):
+        return None
+    followed = cue == FOLLOWED_EXPLANATION
+    if followed and (not linked or now < FOLLOWED_EXPLANATION_MIN_TIME or
+                     not getattr(evidence.metrics, 'understood_point', False) or
+                     not getattr(evidence.metrics, 'recording_intelligible', False) or
+                     getattr(evidence.metrics, 'basis_review', '') in CONCRETE_REVIEW_BASES or
+                     getattr(evidence.metrics, 'critical_content', False) or
+                     getattr(evidence.metrics, 'semantic_confusion', False) or
+                     getattr(evidence.metrics, 'separate_response', False)):
+        return None
+    if not linked:
+        clarity_min = .34
+    elif typing:
+        clarity_min = TYPING_CLARITY_MIN
+    else:
+        # Jotting down a marked datum can help someone whose overall clarity is still near neutral.
+        clarity_min = FOLLOWED_EXPLANATION_CLARITY_MIN if followed else HANDWRITING_CLARITY_MIN
+    engagement_min = (TYPING_ENGAGEMENT_MIN if typing else ENGAGEMENT_MIN) if linked else .34
+    room_gap, listener_gap = (ROOM_GAP, LISTENER_GAP) if linked else (35.0, 65.0)
+    if followed:
+        room_gap = FOLLOWED_EXPLANATION_ROOM_GAP
+    on_point = recorders_on_point(scheduler, evidence)
+    can_join = linked and cue in RECORDING_CUES and cue != STRUCTURE_RECORDING and 0 < on_point < MAX_RECORDERS_PER_POINT
+    if not typing:
+        listeners = scheduler.listeners.values() if isinstance(scheduler.listeners, dict) else scheduler.listeners
+        count = round(len(scheduler.listeners) * NOTEBOOK_RATIO)
+        if not linked:
+            count = min(count, 1)
+        notebook_ids = sorted(item.agent.agent_id for item in listeners if not item.agent.profile.has_laptop)[:count]
+        if agent.agent_id not in notebook_ids:
+            return None
+    if (len(scheduler.listeners) != 10 or evidence.is_quiet or getattr(evidence.metrics, 'separate_response', False) or
+            not (evidence.clear_speech or getattr(evidence.metrics, 'recording_intelligible', False)) or
+            (cue not in RECORDING_CUES and cue not in (FOLLOWED_EXPLANATION, CRITICAL_RECORDING)) or
+            (context.utterance_position == 'silence_or_pause' and
+             not (linked and getattr(evidence.metrics, 'recording_intelligible', False))) or
+            state.C < clarity_min or state.E < engagement_min or
+            not 0 <= now - context.client_time_s <= MAX_EVIDENCE_AGE or
+            (not can_join and (on_point > 0 or now - scheduler.last_note_time < room_gap)) or
+            now - agent.cooldowns.get(behavior, -1000.0) < listener_gap or
+            listener.action_until > now or now < listener.last_recovery + scheduler.RECOVERY_DURATION):
+        return None
+
+    return behavior, variation, clarity_min, engagement_min, room_gap, listener_gap
+
+
+def preferred_recorder(scheduler, evidence, now, *, cue=FOLLOWED_EXPLANATION):
+    """Give the other recording medium the first turn when both are available."""
+    last_was_typing = getattr(scheduler, 'last_recording_was_typing', False)
+    eligible = (listener for listener in scheduler.listeners.values()
+                if recording_target(scheduler, listener, evidence, now, cue=cue) is not None)
+    return min(eligible, default=None, key=lambda listener: (
+        listener.agent.profile.has_laptop == last_was_typing, listener.next_at))
+
+
+def add_note_taking(scheduler, listener, evidence, now, result, command_type, choice_type, *, cue=None):
+    decision, commands, study_decision = result
+    target = None if commands else recording_target(scheduler, listener, evidence, now, cue=cue)
+    if target is None:
+        return result
+    behavior, variation, clarity_min, engagement_min, room_gap, listener_gap = target
+    agent = listener.agent
+    cue = cue or evidence.metrics.recording_cue
+    typing = behavior == 'ACT_01'
+
+    duration = 3.5 if typing else 4.0
+    if getattr(scheduler, 'WEIGHT_STUDY_EVIDENCE_BY_DURATION', True):
+        personal_pace = int.from_bytes(blake2s(agent.agent_id.encode(), digest_size=2).digest(), 'big') / 65535
+        detail = min(1.0, max(0, getattr(evidence.metrics, 'word_count', 0)) / 18)
+        engagement = max(0.0, min(1.0, agent.state.E))
+        clarity = max(0.0, min(1.0, agent.state.C))
+        appraisal = min(1.0, abs(getattr(agent.state, 'V', 0.0)))
+        duration = (4.8 + 2.2 * personal_pace + 2.2 * detail +
+                    1.5 * engagement + 1.2 * clarity + .9 * appraisal if typing else
+                    6.0 + 2.5 * personal_pace + 2.5 * detail +
+                    1.6 * engagement + 1.1 * clarity + .8 * appraisal)
+        duration = round(min(12.0 if typing else 15.0, max(5.0 if typing else 6.0, duration)), 2)
+    command = command_type(agent_id=agent.agent_id, start_time=now, layer='Body',
+                           action_id='body.laptop_typing' if typing else 'body.note_taking',
+                           duration=duration, sync_group=uuid4(), selected_behavior_id=behavior,
+                           selected_variation_id=variation, priority=100, blend_mode='override', intensity=1.0)
+    choice = choice_type(behavior_id=behavior, variation_id=variation, probability=1.0)
+    scheduler.last_note_time = now
+    scheduler.last_recording_was_typing = typing
+    scheduler.recorders_on_last_point = recorders_on_point(scheduler, evidence) + 1
+    scheduler.last_recording_step = getattr(evidence, 'step', None)
+    agent.cooldowns[behavior] = now
+    agent.last_body_command_time = now
+    listener.action, listener.action_until = behavior, now + duration
+    decision.action_overlay = choice
+    decision.no_op_reason = None
+    study_decision.input_feature_code = 'speech_recording_cue'
+    study_decision.intended_trigger = cue
+    study_decision.mapping_rule_id = [variation]
+    study_decision.trigger_threshold.update(recording_clarity_min=clarity_min,
+        recording_engagement_min=engagement_min, recording_room_gap_sec=room_gap,
+        recording_listener_gap_sec=listener_gap, recording_max_evidence_age_sec=MAX_EVIDENCE_AGE,
+        recording_duration_sec=duration)
+    return decision, [command], study_decision

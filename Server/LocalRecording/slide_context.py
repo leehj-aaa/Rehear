@@ -1,12 +1,206 @@
-"""Use local Windows OCR for PDF pages without a text layer."""
+"""Use local Windows OCR for PDF pages without a readable text layer."""
 
 import base64
+from collections import Counter
+from itertools import combinations
 import json
 import logging
 import os
 from pathlib import Path
+import re
 import subprocess
 from tempfile import TemporaryDirectory
+from statistics import median
+import unicodedata
+
+
+def raster_slide_has_figure(page):
+    """Flattened PDF pages have one full-page image, even when they contain only text."""
+    from pymupdf import Matrix, csRGB
+
+    scale = 240 / max(page.rect.width, page.rect.height)
+    raster = page.get_pixmap(matrix=Matrix(scale, scale), colorspace=csRGB, alpha=False)
+    pixels = raster.samples_mv
+    width, height = raster.width, raster.height
+
+    def rgb(x, y):
+        start = (y * width + x) * 3
+        return pixels[start], pixels[start + 1], pixels[start + 2]
+
+    edge = [rgb(x, y) for x in range(0, width, 4) for y in (0, height - 1)]
+    edge.extend(rgb(x, y) for x in (0, width - 1) for y in range(0, height, 4))
+    background = Counter(edge).most_common(1)[0][0]
+    columns, rows, samples = 20, 12, 5
+    filled = 0
+    for row in range(rows):
+        for column in range(columns):
+            count = 0
+            for sy in range(samples):
+                y = int((row + (sy + .5) / samples) * height / rows)
+                for sx in range(samples):
+                    x = int((column + (sx + .5) / samples) * width / columns)
+                    color = rgb(x, y)
+                    if max(abs(channel - base) for channel, base in zip(color, background)) >= 24:
+                        count += 1
+            if count >= 18:
+                filled += 1
+    return filled >= 10
+
+
+def has_bar_chart(page, paths):
+    """Recognize filled bars with a common baseline and a nearby numeric scale."""
+    bounds = page.rect
+    width, height = bounds.width, bounds.height
+    labels = [((x0 + x1) / (2 * width), (y0 + y1) / (2 * height))
+              for x0, y0, x1, y1, word, *_ in page.get_text('words')
+              if re.fullmatch(r'[-−]?\d+(?:[.,]\d+)?%?', word)]
+    if len(labels) < 3:
+        return False
+    rectangles = [(box.x0 / width, box.y0 / height, box.x1 / width, box.y1 / height)
+                  for path in paths if path.get('fill') is not None
+                  and .006 <= (box := path['rect'] & bounds).get_area() / bounds.get_area() <= .28]
+    for horizontal in (True, False):
+        bars = rectangles if horizontal else [(1 - y1, x0, 1 - y0, x1) for x0, y0, x1, y1 in rectangles]
+        ticks = labels if horizontal else [(1 - y, x) for x, y in labels]
+        bars = [bar for bar in bars if .09 <= bar[2] - bar[0] <= .72 and .025 <= bar[3] - bar[1] <= .23]
+        for first, second in combinations(bars, 2):
+            if (abs(first[0] - second[0]) > .018 or abs(first[2] - second[2]) < .04 or
+                    abs((first[3] - first[1]) - (second[3] - second[1])) > .035 or
+                    max(first[1], second[1]) < min(first[3], second[3])):
+                continue
+            baseline, extent = min(first[0], second[0]), max(first[2], second[2])
+            outer_min, outer_max = min(first[1], second[1]), max(first[3], second[3])
+            nearby = [(x, y) for x, y in ticks if baseline - .05 <= x <= extent + .24
+                      and (0 <= outer_min - y <= .15 or 0 <= y - outer_max <= .15)]
+            for _, row in nearby:
+                positions = sorted({round(x, 2) for x, y in nearby if abs(y - row) <= .022})
+                if len(positions) >= 3 and positions[0] <= baseline + .05 and positions[-1] - positions[0] >= .18:
+                    return True
+    return False
+
+
+def has_slide_figure(page, image_info=None):
+    """Identify a prominent picture or drawing while ignoring page backgrounds and small logos."""
+    from pymupdf import Rect
+
+    bounds = page.rect
+    area = bounds.get_area()
+    if area <= 0:
+        return False
+    if image_info is None:
+        image_info = page.get_image_info()
+    image_fractions = [(Rect(image['bbox']) & bounds).get_area() / area for image in image_info]
+    if any(.14 <= fraction <= .96 for fraction in image_fractions):
+        return True
+    if any(fraction > .96 for fraction in image_fractions) and raster_slide_has_figure(page):
+        return True
+
+    paths = page.get_drawings()
+    if has_bar_chart(page, paths):
+        return True
+    drawings = []
+    for path in paths:
+        box = path['rect'] & bounds
+        fraction = box.get_area() / area
+        if not .004 <= fraction <= .70 or not path['items']:
+            continue
+        if len(path['items']) == 1 and path['items'][0][0] == 're':
+            continue
+        drawings.append(box)
+    if not drawings:
+        return False
+    # Sample the union so nested paths of the same figure cannot inflate its coverage.
+    columns, rows = 20, 12
+    covered = sum(any(box.x0 <= x <= box.x1 and box.y0 <= y <= box.y1 for box in drawings)
+        for x in (bounds.x0 + (col + .5) * bounds.width / columns for col in range(columns))
+        for y in (bounds.y0 + (row + .5) * bounds.height / rows for row in range(rows)))
+    return covered >= .18 * columns * rows
+
+
+def is_image_led_slide(page, image_info, text, line_count):
+    """Identify large, detailed images that can draw attention on their own."""
+    from pymupdf import Matrix, Rect, csRGB
+
+    if len(text) > 220 or line_count > 8:
+        return False
+    bounds = page.rect
+    area = bounds.get_area()
+    if area <= 0:
+        return False
+    image = max(((Rect(item['bbox']) & bounds) for item in image_info),
+                key=lambda box: box.get_area(), default=None)
+    if image is None or image.get_area() < .46 * area:
+        return False
+    scale = 120 / max(image.width, image.height)
+    raster = page.get_pixmap(matrix=Matrix(scale, scale), clip=image, colorspace=csRGB, alpha=False)
+    pixels = raster.samples_mv
+    colors = Counter()
+    levels = []
+    for start in range(0, len(pixels), 12):
+        r, g, b = pixels[start:start + 3]
+        colors[r // 32, g // 32, b // 32] += 1
+        levels.append((r * 3 + g * 6 + b) // 10)
+    if not levels:
+        return False
+    levels.sort()
+    trim = len(levels) // 10
+    contrast = levels[-1 - trim] - levels[trim]
+    varied_colors = sum(count >= max(2, .009 * len(levels)) for count in colors.values())
+    return contrast >= 53 and varied_colors >= 7 and colors.most_common(1)[0][1] <= .55 * len(levels)
+
+
+def has_composed_visual(page, image_info, text, line_count):
+    """Recognize split diagrams and product photos without counting page templates."""
+    from pymupdf import Matrix, Rect, csRGB
+
+    if len(text) > 300 or line_count > 14:
+        return False
+    bounds = page.rect
+    page_area = bounds.get_area()
+    if not page_area:
+        return False
+    crops = {tuple(Rect(item['bbox']) & bounds) for item in image_info}
+    crops = sorted((Rect(box) for box in crops), key=lambda box: -box.get_area())
+    display = None
+    panels = []
+    for box in crops:
+        area = box.get_area() / page_area
+        if not .038 <= area <= .51 or any(
+                (box & panel).get_area() > .20 * min(box.get_area(), panel.get_area()) for panel in panels):
+            continue
+        if display is None:
+            display = page.get_displaylist()
+        scale = 60 / max(box.width, box.height)
+        raster = display.get_pixmap(matrix=Matrix(scale, scale), clip=box, colorspace=csRGB, alpha=False)
+        pixels = raster.samples
+        rgb = [tuple(pixels[i:i + 3]) for i in range(0, len(pixels), 3)]
+        if not rgb:
+            continue
+        levels = [(r * 3 + g * 6 + b) // 10 for r, g, b in rgb]
+        ordered = sorted(levels)
+        trim = len(ordered) // 10
+        contrast = ordered[-1 - trim] - ordered[trim]
+        tones = Counter(tuple(channel // 32 for channel in color) for color in rgb)
+        dominance = max(tones.values()) / len(rgb)
+        edges = sum(abs(level - levels[i - 1]) >= 24 for i, level in enumerate(levels)
+                    if i % raster.width) / len(rgb)
+        vivid = sum(max(color) - min(color) >= 28 for color in rgb) / len(rgb)
+        textured = contrast >= 64 and dominance <= .68 and edges >= .03
+        vivid_subject = vivid >= .14 and contrast >= 37 and edges >= .016
+        if area >= .28 and (textured or vivid_subject):
+            return True
+        if textured:
+            panels.append(box)
+            coverage = sum(panel.get_area() for panel in panels) / page_area
+            if (len(panels) >= 2 and coverage >= .24) or (len(panels) >= 3 and coverage >= .17):
+                return True
+    return False
+
+
+def has_corrupt_text(text):
+    invalid = sum(character == '\ufffd' or unicodedata.category(character) in ('Cc', 'Cs', 'Co')
+                  for character in text)
+    return invalid >= 2 and invalid / max(1, len(text)) >= .015
 
 
 def with_pdf_ocr(extract_slides):
@@ -39,14 +233,39 @@ def extract_local_pdf(path):
     import pymupdf
     from odi.EVC.schema import SlideInfo
 
+    class StudySlide(SlideInfo):
+        layout_observations: dict
+
     with pymupdf.open(path) as pdf:
         if not pdf.is_pdf or pdf.needs_pass or not 0 < len(pdf) <= 100:
             raise ValueError('Expected an unlocked PDF of 1 to 100 pages')
         slides = []
         for index, page in enumerate(pdf):
             text = ' '.join(page.get_text().split())
-            slides.append(SlideInfo(index=index, title=text[:50] if text else f'Slide {index + 1}',
-                                    text=text[:2500], summary=text[:300]))
+            layout = page.get_text('dict', flags=pymupdf.TEXTFLAGS_DICT & ~pymupdf.TEXT_PRESERVE_IMAGES)
+            lines = [line for block in layout['blocks'] for line in block.get('lines', [])]
+            spans = [span for line in lines for span in line['spans'] if span['text'].strip()]
+            corrupt = has_corrupt_text(text)
+            images = page.get_image_info()
+            figure = has_slide_figure(page, images)
+            image_led = (figure and is_image_led_slide(page, images, text, len(lines))) or \
+                has_composed_visual(page, images, text, len(lines))
+            observations = {'text_layer_available': bool(spans) and not corrupt, 'prominent_figure': figure or image_led,
+                            'image_led_visual': image_led}
+            if spans:
+                relative_size = median(span['size'] for span in spans) / page.rect.height
+                small_text = sum(len(span['text'].strip()) for span in spans
+                                 if span['size'] / page.rect.height < .023)
+                observations.update(text_characters=len(text), text_lines=len(lines),
+                    median_font_percent_of_page_height=round(relative_size * 100, 2),
+                    raster_images=len(page.get_images()),
+                    dense_running_text=len(text) >= 420 and len(lines) >= 12,
+                    small_text_for_projection=relative_size < .025 and len(text) >= 200,
+                    small_detail_text_for_projection=small_text >= max(65, .28 * len(text)))
+            if corrupt:
+                text = ''
+            slides.append(StudySlide(index=index, title=text[:50] if text else f'Slide {index + 1}',
+                text=text[:2500], summary=text[:300], layout_observations=observations))
         return slides
 
 

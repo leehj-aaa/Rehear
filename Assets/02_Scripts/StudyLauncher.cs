@@ -14,7 +14,7 @@ using UnityEngine;
 
 public sealed class StudyLauncher : MonoBehaviour
 {
-	private const string LinkedReactionPolicyVersion = "jev-content-backchannel-v113";
+	private const string LinkedReactionPolicyVersion = "jev-content-backchannel-v114";
 
 	private const string TestDeckDisplayName = "ReHear-Test-Slides.pdf";
 
@@ -864,7 +864,7 @@ public sealed class StudyLauncher : MonoBehaviour
 			catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException)
 			{
 			}
-			if (IsValidControlTrace(trace) && trace.mapping_rule_version == mappingRuleVersion && trace.animation_set_version == animationSetVersion && trace.reaction_policy_version == "jev-content-backchannel-v113" && list.All((StudyTrace item) => item.source_session_id != trace.source_session_id))
+			if (IsValidControlTrace(trace) && trace.mapping_rule_version == mappingRuleVersion && trace.animation_set_version == animationSetVersion && trace.reaction_policy_version == LinkedReactionPolicyVersion && list.All((StudyTrace item) => item.source_session_id != trace.source_session_id))
 			{
 				list.Add(trace);
 			}
