@@ -1953,7 +1953,7 @@ class RecordingServerTests(unittest.TestCase):
               patch('live_audience_reply.typecast_key', return_value='')):
             server.create_app(server.ROOT / 'Builds/ServerReview/sushisite/sushi-fast', live_evaluator='jev')
         for engaged, valence, clarity, concrete, expected in (
-            (-.10, .10, .10, True, 'CT_05.head_tilt_recheck'),
+            (-.10, .10, .10, True, 'RX_15.puzzled_tilt'),
             (.35, -.40, -.15, True, 'CT_06.furrowed_head_tilt'),
             (-.65, .10, .10, True, None),
             (-.10, .10, .10, False, None),
@@ -1971,14 +1971,22 @@ class RecordingServerTests(unittest.TestCase):
                 scheduler.publish(Evidence(1, AudienceState(E=0, V=0, C=0), context, metrics, ''))
                 session_id = uuid4()
                 choices = []
+                puzzled_faces = []
                 for tick in range(17):
                     reply = scheduler.tick(session_id,
                         ReactionRequest(request_id=uuid4(), client_time_s=26 + tick * .12))
-                    choices.extend(c for c in reply.commands if c.selected_behavior_id in ('CT_05', 'CT_06'))
+                    if reply.study_decision and reply.study_decision.intended_trigger == 'semantic_confusion':
+                        choices.extend(c for c in reply.commands if c.layer == 'Body' and
+                                       c.selected_behavior_id in ('CT_05', 'CT_06', 'RX_15'))
+                        puzzled_faces.extend(c for c in reply.commands if c.selected_behavior_id == 'FX_14')
                 self.assertEqual(bool(choices), expected is not None)
+                self.assertEqual(bool(puzzled_faces), expected is not None)
                 if expected:
                     self.assertEqual({c.selected_variation_id for c in choices}, {expected})
                     self.assertEqual(len({c.agent_id for c in choices}), 1)
+                    self.assertEqual({c.agent_id for c in puzzled_faces}, {choices[0].agent_id})
+                    if expected == 'RX_15.puzzled_tilt':
+                        self.assertLess(puzzled_faces[0].start_time, choices[0].start_time)
 
     def test_rejected_semantic_reactions_expose_the_gate_in_wire_trace(self):
         from types import SimpleNamespace
