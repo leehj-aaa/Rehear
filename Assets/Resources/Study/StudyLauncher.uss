@@ -75,13 +75,19 @@
     margin: 0 -5px 18px -5px;
 }
 
-.study-deck {
-    flex-direction: column;
+.study-deck-column {
     flex-grow: 1;
     flex-basis: 0;
     min-width: 0;
-    height: 88px;
     margin: 0 5px;
+}
+
+.study-deck {
+    flex-direction: column;
+    flex-shrink: 0;
+    min-width: 0;
+    height: 88px;
+    margin: 0;
     padding: 6px 10px;
     justify-content: center;
     align-items: center;
@@ -101,6 +107,7 @@
 .study-upload-icon {
     width: 30px;
     height: 30px;
+    flex-shrink: 0;
     background-image: url("upload.svg");
     background-size: contain;
 }
@@ -128,6 +135,36 @@
 .study-deck--test .study-deck-status {
     -unity-text-align: middle-center;
     white-space: normal;
+}
+
+.study-deck-language {
+    margin: 8px 0 0 0;
+    align-items: center;
+    font-size: 15px;
+}
+
+.study-deck-language .unity-base-field__label {
+    min-width: 0;
+    flex-shrink: 0;
+    margin-right: 8px;
+    color: var(--secondary-ink);
+}
+
+.study-deck-language .unity-base-field__input {
+    min-width: 0;
+    min-height: 36px;
+    flex-grow: 1;
+    padding: 0 10px;
+    border-width: 1px;
+    border-color: var(--outline);
+    border-radius: var(--radius-control);
+    background-color: var(--white);
+    color: var(--ink);
+}
+
+.study-deck-language .unity-base-field__input:hover,
+.study-deck-language .unity-base-field__input:focus {
+    border-color: var(--indigo);
 }
 
 .study-field {
