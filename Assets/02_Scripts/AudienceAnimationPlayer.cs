@@ -678,6 +678,10 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 
 	private Voice target;
 
+	private Voice pendingComprehensionVoice;
+
+	private double pendingComprehensionUntil;
+
 	private Voice core;
 
 	private Voice deferredPoseTarget;
@@ -2748,6 +2752,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 
 	private void UpdateReactionAudio()
 	{
+		UpdatePendingComprehension();
 		if (!Application.isPlaying || !presentationMotionLimits || questionTurn || questionPaused || audienceSpeechTurn || (studyClock != null && (!studyClock.IsRunning || studyClock.IsPaused)))
 		{
 			return;
@@ -2964,20 +2969,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		case BackchannelVocalCue.KeyPointComprehension:
 		case BackchannelVocalCue.FollowingComprehension:
 		{
-			float volume;
-			if (study != null)
-			{
-				volume = 0.085f;
-			}
-			else
-			{
-				volume = ((target.recoveryAudioCueTime > 0f) ? 0.016f : 0.026f);
-			}
-			if (vocalCue == BackchannelVocalCue.FollowingComprehension)
-			{
-				volume = 0.068f;
-			}
-			PlayQuietBackchannel(comprehensionClip, volume, ref nextComprehensionAudioTime, variation, vocalRequestId, vocalCue);
+			PlayComprehensionVocal(target);
 			break;
 		}
 		case BackchannelVocalCue.Confusion:
@@ -3026,6 +3018,50 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		case BackchannelVocalCue.Laugh:
 			break;
 		}
+	}
+
+	private void PlayComprehensionVocal(Voice voice)
+	{
+		float volume = study != null ? .085f : voice.recoveryAudioCueTime > 0f ? .016f : .026f;
+		if (voice.vocalCue == BackchannelVocalCue.FollowingComprehension)
+			volume = .068f;
+		PlayQuietBackchannel(comprehensionClip, volume, ref nextComprehensionAudioTime,
+			voice.variation, voice.vocalRequestId, voice.vocalCue);
+	}
+
+	private void UpdatePendingComprehension()
+	{
+		if (pendingComprehensionVoice == null) return;
+		if (study?.Condition != "A" || studyClock == null || !studyClock.IsRunning || studyClock.IsPaused ||
+			questionTurn || questionPaused || audienceSpeechTurn)
+		{
+			ClearPendingComprehension("audience_speech_or_pause");
+			return;
+		}
+		string block = ComprehensionVocalBlock(pendingComprehensionVoice.vocalRequestId, studyClock.ElapsedSeconds);
+		if (Time.unscaledTimeAsDouble > pendingComprehensionUntil)
+		{
+			ClearPendingComprehension(block ?? "speech_backchannel_expired");
+			return;
+		}
+		if (block == null)
+		{
+			var voice = pendingComprehensionVoice;
+			pendingComprehensionVoice = null;
+			PlayComprehensionVocal(voice);
+		}
+		else if (block != "presenter_resumed_or_mic_unavailable" && block != "speech_boundary_unconfirmed")
+		{
+			ClearPendingComprehension(block);
+		}
+	}
+
+	private void ClearPendingComprehension(string reason)
+	{
+		if (pendingComprehensionVoice == null) return;
+		var voice = pendingComprehensionVoice;
+		pendingComprehensionVoice = null;
+		RecordAudienceAudio(null, voice.variation, voice.vocalRequestId, 0f, "audio_suppressed", reason);
 	}
 
 	private bool RecoveryAudioCueReached()
@@ -5162,6 +5198,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 
 	public void ConfigureStudy(StudyRecorder recorder, IPresentationClock clock, string agentId)
 	{
+		pendingComprehensionVoice = null;
 		study = recorder;
 		studyClock = clock;
 		studyAgentId = agentId;
@@ -5199,6 +5236,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 
 	public void CloseStudyPlayback(string reason)
 	{
+		ClearPendingComprehension(reason);
 		StopNoteAudio();
 		EndQuietConversation();
 		engagementLeanTarget = 0f;
@@ -6207,10 +6245,22 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 			next.poseExiting = false;
 		}
 		bool flag3 = AudienceAnimationCatalog.IsClarityRecovery(target?.variation);
+		if (target != next && next != core)
+			ClearPendingComprehension("superseded_by_new_motion");
 		if (target != null && target != next && !target.reactionAudioConsidered)
 		{
 			BackchannelVocalCue vocalCue = target.vocalCue;
-			if (vocalCue == BackchannelVocalCue.Comprehension || vocalCue == BackchannelVocalCue.KeyPointComprehension || vocalCue == BackchannelVocalCue.FollowingComprehension || vocalCue == BackchannelVocalCue.Confusion || vocalCue == BackchannelVocalCue.RecheckHum || vocalCue == BackchannelVocalCue.RecheckBreath || vocalCue == BackchannelVocalCue.SkepticalHum || vocalCue == BackchannelVocalCue.ThinkingHum || vocalCue == BackchannelVocalCue.QuietCheck || vocalCue == BackchannelVocalCue.BoredSigh)
+			// Keep a brief vocal window during the natural return from a completed nod.
+			if (target.returningFromOneShot && study?.Condition == "A" && IsComprehensionVocal(vocalCue) &&
+				target.vocalRequestId != null && studyClock != null &&
+				!study.IsSpeechBackchannelExpired(target.vocalRequestId, studyClock.ElapsedSeconds, 2.1))
+			{
+				ClearPendingComprehension("superseded_by_new_motion");
+				pendingComprehensionVoice = target;
+				pendingComprehensionUntil = Time.unscaledTimeAsDouble + .25;
+				target.reactionAudioConsidered = true;
+			}
+			else if (IsComprehensionVocal(vocalCue) || vocalCue == BackchannelVocalCue.Confusion || vocalCue == BackchannelVocalCue.RecheckHum || vocalCue == BackchannelVocalCue.RecheckBreath || vocalCue == BackchannelVocalCue.SkepticalHum || vocalCue == BackchannelVocalCue.ThinkingHum || vocalCue == BackchannelVocalCue.QuietCheck || vocalCue == BackchannelVocalCue.BoredSigh)
 			{
 				RecordAudienceAudio(null, target.variation, target.vocalRequestId, 0f, "audio_suppressed", "motion_ended_before_audio");
 				target.reactionAudioConsidered = true;
