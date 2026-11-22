@@ -58,7 +58,8 @@ public sealed class AudienceSeatAssignment : MonoBehaviour
 		{
 			return TryGetConversationVariation(out variation);
 		}
-		if (text == "rx_09.neighbor_glance_l" || text == "rx_09.neighbor_glance_r")
+		if (text is "rx_09.neighbor_glance_l" or "rx_09.neighbor_glance_r" or
+			"rx_18.puzzled_neighbor_l" or "rx_18.puzzled_neighbor_r")
 		{
 			return TryGetConversationVariation(out variation);
 		}

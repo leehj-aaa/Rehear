@@ -108,6 +108,7 @@ def install_recording_evidence(pipeline, *, use_scored_points=False):
         hesitation_bridge: bool = False
         unfinished_preface: bool = False
         separate_response: bool = False
+        clarification_appraisal: bool = False
 
     @wraps(original)
     async def evaluate(*args, **kwargs):
@@ -188,6 +189,9 @@ def install_recording_evidence(pipeline, *, use_scored_points=False):
         argument_strength = min(argument_scores) if grounded_argument and argument_relation and argument_scores else None
         unsupported_inference = (argument_relation == 'unsupported' and argument_strength is not None and
                                  argument_strength <= -.20)
+        clarification_appraisal = ('live_question:clarify' in tags and not blocks_visible_confusion and
+                                   grounded_argument and unsupported_inference and sufficient_context and
+                                   metrics.avg_confidence >= .75)
         critical_issue = (grounded_argument and metrics.avg_confidence >= .70 and
                           (unsupported_inference or any(tag.startswith('critical_issue:') for tag in tags)))
         proposal_review = ''
@@ -220,7 +224,7 @@ def install_recording_evidence(pipeline, *, use_scored_points=False):
         challenge_followup = next((tag.removeprefix(CHALLENGE_FOLLOWUP_CUE) for tag in tags
                                    if tag.startswith(CHALLENGE_FOLLOWUP_CUE)), '')
         verdict = ''
-        if (grounded_argument and not separate_response and
+        if (grounded_argument and (not separate_response or clarification_appraisal) and
                 (sufficient_context or bool(argument_relation) or supported) and metrics.avg_confidence >= .66 and
                 (understood or cue in VERDICT_CUES or bool(argument_relation))):
             verdict = scored_verdict(
@@ -253,7 +257,7 @@ def install_recording_evidence(pipeline, *, use_scored_points=False):
             challenge_followup_anchor=challenge_followup if intelligible and not blocks_visible_confusion else '',
             assessable_speech=assessable, unfinished_preface=preface,
             # A question to the room or a joke has its own response; it is not routine listening.
-            separate_response=separate_response,
+            separate_response=separate_response, clarification_appraisal=clarification_appraisal,
             hesitation_only=hesitation,
             hesitation_bridge=intelligible and not separate_response and
                 hesitation_bridge(getattr(stt_result, 'transcript', '')))

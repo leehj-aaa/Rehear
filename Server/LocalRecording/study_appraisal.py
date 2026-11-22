@@ -22,7 +22,8 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
         content = result.content
         valence = content.V
         verdict = getattr(metrics, 'scored_verdict', '')
-        if getattr(metrics, 'recording_intelligible', False) and not getattr(metrics, 'separate_response', False):
+        if (getattr(metrics, 'recording_intelligible', False) and
+                (not getattr(metrics, 'separate_response', False) or getattr(metrics, 'clarification_appraisal', False))):
             if getattr(metrics, 'logical_contradiction', False):
                 valence = min(-.80, valence)
             elif verdict == 'doubt':
@@ -44,7 +45,9 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
         evidence = options.get('content_valence', 0.)
         seconds = options.get('speech_duration_s')
         if study_population and seconds and seconds > 0:
-            # Rate depends on spoken duration so splitting a sentence cannot multiply its effect.
+            # A completed, strongly supported verdict should register even in a short capture.
+            if abs(evidence) >= .38:
+                seconds = max(seconds, 2.5)
             standard = 1.15 * (agent.profile.critical_bias - .34)
             retain, target = ((.60 ** (seconds / 2.5), max(-1., min(1., evidence - standard * abs(evidence))))
                               if abs(evidence) >= .08 else (.5 ** (seconds / 60.), 0.))

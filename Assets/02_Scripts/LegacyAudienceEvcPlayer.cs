@@ -157,10 +157,13 @@ public class LegacyAudienceEvcPlayer : MonoBehaviour, IIntegratedCommandPlayer, 
 			}
 		}
 		string text = command.selected_variation_id;
-		if (command.layer == "Body" && (text == "RX_09.neighbor_glance_l" || text == "RX_09.neighbor_glance_r") && animationPlayer.TryGetComponent<AudienceSeatAssignment>(out var component) && component.TryGetConversationVariation(out var variation))
+		if (command.layer == "Body" &&
+			(text is "RX_09.neighbor_glance_l" or "RX_09.neighbor_glance_r" or
+				"RX_18.puzzled_neighbor_l" or "RX_18.puzzled_neighbor_r") &&
+			animationPlayer.TryGetComponent<AudienceSeatAssignment>(out var component) &&
+			component.TryGetConversationVariation(out var variation))
 		{
-			string text2 = variation;
-			text = "RX_09.neighbor_glance_" + text2[text2.Length - 1];
+			text = text.Substring(0, text.Length - 1) + variation[variation.Length - 1];
 		}
 		if (string.IsNullOrWhiteSpace(text))
 		{

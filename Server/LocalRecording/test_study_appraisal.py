@@ -58,6 +58,43 @@ class StudyAppraisalTests(unittest.TestCase):
             study_population=True, speech_duration_s=15, content_valence=0)
         self.assertAlmostEqual(after_neutral.V, .4 * .5 ** .25)
 
+    def test_a_short_explicit_verdict_moves_valence_and_preserves_personal_standards(self):
+        from odi.EVC.schema import AudienceState, SmartStartOptions
+        from odi.EVC.state_engine import initialize_audiences, update_audience_state
+
+        zero = AudienceState(E=0., V=0., C=0.)
+        default = initialize_audiences(SmartStartOptions(presentation_title='Evidence', audience_count=10), 18)[0]
+        neutral = default.model_copy(update={'state': zero,
+            'profile': default.profile.model_copy(update={'critical_bias': .34})})
+        for verdict, limit in ((.60, .22), (-.50, -.18)):
+            short, _ = update_audience_state(neutral, zero, .5, .5, study_population=True,
+                                              speech_duration_s=1.2, content_valence=verdict)
+            normal, _ = update_audience_state(neutral, zero, .5, .5, study_population=True,
+                                               speech_duration_s=2.5, content_valence=verdict)
+            self.assertEqual(short.V, normal.V)
+            self.assertGreaterEqual(short.V * (1 if verdict > 0 else -1), abs(limit))
+
+    def test_supported_evidence_can_earn_an_approval_without_an_explicit_approval_label(self):
+        from odi.EVC import pipeline
+        from odi.EVC.reaction_scheduler import Evidence
+        from odi.EVC.schema import AudienceState, SegmentContext, SmartStartOptions
+        from odi.EVC.state_engine import initialize_audiences
+
+        options = SmartStartOptions(presentation_title='Evidence', audience_count=10)
+        for relation, allowed in (('grounded', True), ('limited', False), ('unsupported', False)):
+            with self.subTest(relation=relation):
+                scheduler = pipeline.AudienceReactionScheduler(initialize_audiences(options, 17), 17, .5, .5)
+                listener = next(iter(scheduler.listeners.values()))
+                listener.agent.state = AudienceState(E=.35, V=.20, C=.25)
+                metrics = SimpleNamespace(scored_verdict='', supported_point=True, avg_confidence=.91,
+                                          argument_relation=relation, speech_point='understood')
+                context = SegmentContext(client_time_s=26., utterance_position='utterance_boundary')
+                current = Evidence(1, AudienceState(E=0., V=0., C=0.), context, metrics, '', is_quiet=False)
+                scheduler.last_publish_step = 1
+                decision, commands, trace = scheduler._add_scored_approval(listener, current, 26.1,
+                                                                             (SimpleNamespace(), [], SimpleNamespace()))
+                self.assertEqual(any(c.selected_variation_id == 'FX_06.faint_smile' for c in commands), allowed)
+
     def test_reserved_listener_only_concludes_on_matching_fresh_evidence(self):
         from odi.EVC import pipeline
         from odi.EVC.schema import AudienceState, SegmentContext, SmartStartOptions
@@ -67,7 +104,7 @@ class StudyAppraisalTests(unittest.TestCase):
         options = SmartStartOptions(presentation_title='Open claim', audience_count=10)
         for position, doubt, expected in (
             ('utterance_boundary', False, [('Body', 'RX_11.approving_nod'), ('Face', 'FX_06.faint_smile')]),
-            ('during_speech', True, [('Face', 'FX_11.corner_doubt')]),
+            ('during_speech', True, [('Body', 'RX_06.small_head_shake'), ('Face', 'FX_11.corner_doubt')]),
         ):
             with self.subTest(position=position):
                 scheduler = pipeline.AudienceReactionScheduler(initialize_audiences(options, 7), 7, .5, .5)
@@ -78,6 +115,7 @@ class StudyAppraisalTests(unittest.TestCase):
                 appraisal = scheduler.pending_critical_appraisals[listener.agent.agent_id]
                 context = SegmentContext(client_time_s=57.5, utterance_position=position)
                 metrics = SimpleNamespace(scored_verdict='doubt' if doubt else 'approval',
+                    separate_response=doubt, clarification_appraisal=doubt,
                     support_followup_anchor='' if doubt else 'claim-12',
                     challenge_followup_anchor='claim-12' if doubt else '')
                 update = SimpleNamespace(step=16, context=context, is_quiet=False, metrics=metrics)
@@ -87,9 +125,55 @@ class StudyAppraisalTests(unittest.TestCase):
                 self.assertFalse(scheduler._can_acknowledge_appraisal(listener, update, 57.7, other_anchor))
                 self.assertTrue(scheduler._can_acknowledge_appraisal(listener, update, 57.7, appraisal))
                 trace = SimpleNamespace(evidence_steps=[16])
+                if doubt:
+                    metrics.clarification_appraisal = False
+                    blocked = (SimpleNamespace(), [], trace)
+                    self.assertIs(scheduler._add_critical_followup(listener, update, 57.7, appraisal, blocked), blocked)
+                    metrics.clarification_appraisal = True
                 _, commands, trace = scheduler._add_critical_followup(listener, update, 57.7, appraisal,
                     (SimpleNamespace(), [], trace))
                 self.assertEqual([(c.layer, c.selected_variation_id) for c in commands if c.layer != 'GazeHead'], expected)
                 self.assertEqual({c.agent_id for c in commands}, {listener.agent.agent_id})
                 self.assertEqual(trace.evidence_steps, [12, 16])
                 self.assertNotIn(listener.agent.agent_id, scheduler.pending_critical_appraisals)
+
+    def test_unresolved_review_finishes_for_the_original_listener_without_a_verdict(self):
+        from odi.EVC import pipeline
+        from odi.EVC.schema import AudienceState, SmartStartOptions
+        from odi.EVC.state_engine import initialize_audiences
+
+        options = SmartStartOptions(presentation_title='Pending review', audience_count=10)
+        scheduler = pipeline.AudienceReactionScheduler(initialize_audiences(options, 7), 7, .5, .5)
+        listener = next(iter(scheduler.listeners.values()))
+        listener.agent.state = AudienceState(E=.3, V=.1, C=.3)
+        pending = (5, 30., 'claim', True)
+        scheduler.pending_critical_appraisals[listener.agent.agent_id] = pending
+        evidence = SimpleNamespace(step=6, metrics=SimpleNamespace())
+        result = (SimpleNamespace(), [], SimpleNamespace())
+        self.assertIs(scheduler._finish_unresolved_review(listener, evidence, 39., pending, result), result)
+        evidence.metrics.scored_verdict = 'approval'
+        self.assertIs(scheduler._finish_unresolved_review(listener, evidence, 41., pending, result), result)
+        evidence.metrics.scored_verdict = ''
+        _, commands, trace = scheduler._finish_unresolved_review(listener, evidence, 41., pending, result)
+        self.assertEqual([(c.agent_id, c.layer, c.selected_variation_id) for c in commands],
+                         [(listener.agent.agent_id, 'Face', 'face.withheld_approval')])
+        self.assertEqual(trace.intended_trigger, 'support_followup_withheld')
+        self.assertEqual(trace.selected_valence, 'reserved')
+        self.assertEqual(trace.evidence_steps, [5])
+        self.assertNotIn(listener.agent.agent_id, scheduler.pending_critical_appraisals)
+
+    def test_prior_doubt_does_not_trigger_a_verdict_on_the_next_neutral_point(self):
+        from odi.EVC import pipeline
+        from odi.EVC.schema import AudienceState, SegmentContext, SmartStartOptions
+        from odi.EVC.state_engine import initialize_audiences
+
+        options = SmartStartOptions(presentation_title='Next evidence', audience_count=10)
+        scheduler = pipeline.AudienceReactionScheduler(initialize_audiences(options, 7), 7, .5, .5)
+        listener = next(iter(scheduler.listeners.values()))
+        listener.agent.state = AudienceState(E=.5, V=-.4, C=.5)
+        metrics = SimpleNamespace(recording_intelligible=True, assessable_speech=True, understood_point=True)
+        evidence = SimpleNamespace(step=4, metrics=metrics, is_quiet=False,
+            context=SegmentContext(client_time_s=42, utterance_position='utterance_boundary'))
+        scheduler.last_publish_step = evidence.step
+        result = (SimpleNamespace(previous_state=listener.agent.state), [], SimpleNamespace())
+        self.assertIs(scheduler._add_critical_appraisal(listener, evidence, 42.2, result), result)

@@ -20,7 +20,7 @@ import types
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
-LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v121'
+LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v123'
 APPROVAL_MOTIONS = ('RX_11.approving_nod', 'RX_12.slide_to_speaker_nod', 'EM_01.soft_approval_nod', 'AL_01.agreement_nod')
 RECORDING_APPROVAL_MOTIONS = {'ACT_09': 'RX_13.note_nod', 'ACT_01': 'RX_14.typing_nod'}
 AUTHORED_APPROVAL_SECONDS = {'RX_11.approving_nod': 4.6, 'RX_12.slide_to_speaker_nod': 5.4,
@@ -207,6 +207,9 @@ def create_app(backend, *, live_evaluator=None):
             self.last_critical_step = 0
             self.last_critical_time = float('-inf')
             self.last_critical_look = None
+            self.last_authored_appraisal = float('-inf')
+            self.last_unresolved_review = float('-inf')
+            self.last_confusion_tilt = ''
             self.last_scored_approval = (0, float('-inf'))
             self.pending_critical_appraisals = {}
             self.last_appraisal_followup_step = -1
@@ -350,7 +353,9 @@ def create_app(backend, *, live_evaluator=None):
                                  (self._references_slide(metrics) or listener.action == 'ACT_09')), None)
                 if recorder is not None:
                     return recorder
-            if not (confused or effort or analytical or weigh_claim or show_approval) or (getattr(metrics, 'separate_response', False) and not confused):
+            if (not (confused or effort or analytical or weigh_claim or show_approval) or
+                    (getattr(metrics, 'separate_response', False) and not confused and
+                     not getattr(metrics, 'clarification_appraisal', False))):
                 return None
             available = (listener for listener in self.listeners.values()
                          if listener.action_until <= now and now >= listener.last_recovery + self.RECOVERY_DURATION
@@ -375,6 +380,7 @@ def create_app(backend, *, live_evaluator=None):
             if any(command.layer == 'Body' and (command.selected_behavior_id or '').startswith('BL_')
                    for command in result[1]):
                 self.last_background_pose = now
+            result = self._apply_authored_appraisal(listener, evidence, now, result)
             return add_contextual_face(self, listener, evidence, now, result)
 
         def quiet_state_delta(self, seconds):
@@ -385,7 +391,8 @@ def create_app(backend, *, live_evaluator=None):
             evidence = listener.pending[-1]
             catalog = self.catalog
             appraisal = self.pending_critical_appraisals.get(listener.agent.agent_id)
-            if appraisal and now - appraisal[1] > self.CRITICAL_FOLLOWUP_MAX_AGE:
+            if appraisal and now - appraisal[1] > (
+                    self.RESERVED_FOLLOWUP_MAX_AGE + 3.5 if appraisal[3] else self.CRITICAL_FOLLOWUP_MAX_AGE):
                 self.pending_critical_appraisals.pop(listener.agent.agent_id)
                 appraisal = None
             follows_appraisal = appraisal is not None and self._can_acknowledge_appraisal(listener, evidence, now, appraisal)
@@ -464,6 +471,9 @@ def create_app(backend, *, live_evaluator=None):
                 recognized = self._add_scored_approval(listener, evidence, now, result)
                 if recognized is not result:
                     return recognized
+                withheld = self._finish_unresolved_review(listener, evidence, now, appraisal, result)
+                if withheld is not result:
+                    return withheld
                 diagnostics = [entry for entry in result[2].mapping_rule_id
                                if entry.startswith('critical_content:blocked:')]
                 # Analytically inclined listeners get the first chance to weigh this claim.
@@ -565,6 +575,84 @@ def create_app(backend, *, live_evaluator=None):
             return body.model_copy(update={'layer': 'Face', 'start_time': body.start_time,
                 'action_id': action, 'duration': duration, 'sync_group': uuid4(),
                 'intensity': .92, 'priority': 65, 'blend_mode': 'additive'})
+
+        def _apply_authored_appraisal(self, listener, evidence, now, result):
+            decision, commands, trace = result
+            trigger = trace.intended_trigger
+            if trigger not in ('semantic_confusion', 'logical_contradiction', 'critical_content',
+                               'support_followup_doubted'):
+                return result
+            if now - self.last_authored_appraisal < 8.0:
+                return result
+            agent = listener.agent
+            metrics = evidence.metrics
+            boundary = evidence.context.utterance_position == 'utterance_boundary'
+            body = next((c for c in commands if c.layer == 'Body' and c.agent_id == agent.agent_id), None)
+            if body is None:
+                return result
+
+            used = []
+            variation, duration = '', 0.
+            if now - agent.cooldowns.get('authored_appraisal_body', float('-inf')) >= 20.0:
+                if trigger in ('logical_contradiction', 'critical_content') and agent.state.E < 0:
+                    variation, duration = 'RX_16.double_take', 5.6
+                elif (boundary and agent.state.V <= 0 and trigger != 'semantic_confusion' and
+                      (getattr(metrics, 'scored_verdict', '') == 'doubt' or
+                       getattr(metrics, 'argument_relation', '') == 'unsupported')):
+                    variation, duration = 'RX_17.lean_back_doubt', 6.4
+                elif (boundary and trigger == 'semantic_confusion' and agent.state.V > -.12 and
+                      self.last_confusion_tilt != 'RX_15.puzzled_tilt' and
+                      body.selected_variation_id == 'CT_05.head_tilt_recheck'):
+                    variation, duration = 'RX_15.puzzled_tilt', 5.0
+
+            if variation:
+                behavior, name = variation.split('.', 1)
+                replacement = body.model_copy(update={'selected_behavior_id': behavior,
+                    'selected_variation_id': variation, 'action_id': 'body.' + name,
+                    'duration': duration, 'intensity': .95})
+                commands[commands.index(body)] = replacement
+                body = replacement
+                decision.core_behavior = BehaviorChoice(behavior_id=behavior, variation_id=variation, probability=1.)
+                listener.action, listener.action_until = behavior, body.start_time + duration
+                agent.cooldowns['authored_appraisal_body'] = now
+                used.append(body)
+
+            if boundary and trigger == 'semantic_confusion':
+                self.last_confusion_tilt = body.selected_variation_id
+
+            face_variant, face_action, face_duration = '', '', 0.
+            if (not boundary and now - agent.cooldowns.get('FX_14', float('-inf')) >= 20.0 and
+                    (trigger != 'support_followup_doubted' or agent.state.C < .10)):
+                face_variant, face_action, face_duration = 'FX_14.puzzled_frown', 'face.puzzled_frown', 3.4
+            elif (boundary and trigger == 'semantic_confusion' and agent.state.C <= -.10 and
+                  now - agent.cooldowns.get('FX_02', float('-inf')) >= 20.0):
+                face_variant, face_action, face_duration = 'FX_02.one_brow_doubt', 'face.questioning_brow', 2.0
+
+            if face_variant:
+                face_behavior = face_variant.split('.', 1)[0]
+                face = self._verdict_expression(body.model_copy(update={'start_time': now}), face_action, face_duration)
+                face = face.model_copy(update={'selected_behavior_id': face_behavior, 'selected_variation_id': face_variant})
+                prior = next((c for c in commands if c.layer == 'Face' and c.agent_id == agent.agent_id), None)
+                if prior is None:
+                    commands.append(face)
+                else:
+                    commands[commands.index(prior)] = face
+                agent.cooldowns[face_behavior] = now
+                used.append(face)
+
+            if (trigger in ('semantic_confusion', 'logical_contradiction') and boundary and
+                    not getattr(metrics, 'separate_response', False) and not any(c.selected_behavior_id == 'RX_09' for c in commands)):
+                peer = self._neighbor_glance(listener, now, body, puzzled=True)
+                if peer is not None:
+                    commands.append(peer)
+                    used.append(peer)
+            if used:
+                self.last_authored_appraisal = now
+                self.last_evaluation_end = max(self.last_evaluation_end,
+                    max(c.start_time + c.duration for c in used))
+                trace.mapping_rule_id = [c.selected_variation_id for c in commands]
+                commit_command_times(agent, [c for c in used if c.agent_id == agent.agent_id])
+            return decision, commands, trace
 
         def _approval_motion(self, agent, choice, context, at):
             duration = AUTHORED_APPROVAL_SECONDS.get(choice.variation_id)
@@ -683,16 +771,16 @@ def create_app(backend, *, live_evaluator=None):
                 return result
             weak_reasoning = (concrete_issue or validation_gap or scored_doubt or stance == 'critical' or
                               (stance is None and getattr(metrics, 'critical_content', False)))
-            sustained_valence = stance is None and decision.previous_state.V <= -.10 and getattr(metrics, 'assessable_speech', False)
-            if not (weak_reasoning or sustained_valence):
+            # A prior impression adjusts the listener's standard, but current evidence triggers the objection.
+            if not weak_reasoning:
                 return result
             deliberate_review = analytical and (concrete_issue or validation_gap or scored_doubt or stance == 'critical')
-            min_engagement = -.27 if scored_doubt else -.08 if deliberate_review else .02 if weak_reasoning else .10
-            min_clarity = -.24 if scored_doubt else -.12 if deliberate_review else -.05 if weak_reasoning else .05
+            min_engagement = -.27 if scored_doubt else -.08 if deliberate_review else .02
+            min_clarity = -.24 if scored_doubt else -.12 if deliberate_review else -.05
             block = (
                 'competing_motion' if commands else
                 'ineligible_speech' if (evidence.is_quiet or not getattr(metrics, 'recording_intelligible', False) or
-                    (stance is None and not concrete_issue and getattr(metrics, 'separate_response', False)) or
+                    (getattr(metrics, 'separate_response', False) and not getattr(metrics, 'clarification_appraisal', False)) or
                     getattr(metrics, 'semantic_confusion', False) or
                     (stance is None and not concrete_issue and getattr(metrics, 'speech_point', '') == 'approval')) else
                 'stale_evidence' if evidence.step != self.last_publish_step or
@@ -700,15 +788,13 @@ def create_app(backend, *, live_evaluator=None):
                 'already_answered' if evidence.step <= self.last_critical_step else
                 'utterance_position' if context.utterance_position not in ('during_speech', 'utterance_boundary') else
                 'listener_state' if state.E < min_engagement or state.C < min_clarity or
-                    (stance is None and not (concrete_issue or validation_gap or scored_doubt) and state.V > (.00 if weak_reasoning else -.10)) else
+                    (stance is None and not (concrete_issue or validation_gap or scored_doubt) and state.V > 0) else
                 'listener_busy' if listener.action_until > now or now < listener.last_recovery + self.RECOVERY_DURATION else
                 'room_cooldown' if now - self.last_critical_time < (7.0 if concrete_issue else 9.0) else
                 'listener_cooldown' if now - agent.cooldowns.get(self.CRITICAL_LOOK, float('-inf')) < 22.0 else None
             )
             if block:
-                if weak_reasoning:
-                    self._record_blocked_reaction(result, 'critical_content', block)
-                return result
+                return self._record_blocked_reaction(result, 'critical_content', block)
 
             recording_cue = getattr(metrics, 'recording_cue', '')
             if recording_cue and not deliberate_review:
@@ -775,6 +861,32 @@ def create_app(backend, *, live_evaluator=None):
                     now >= listener.last_recovery + self.RECOVERY_DURATION and
                     listener.agent.state.E >= (-.34 if from_review else -.10) and listener.agent.state.C >= -.15)
 
+        def _finish_unresolved_review(self, listener, evidence, now, appraisal, result):
+            decision, commands, trace = result
+            agent = listener.agent
+            if (not appraisal or not appraisal[3] or commands or
+                    not self.RESERVED_FOLLOWUP_MAX_AGE < now - appraisal[1] <= self.RESERVED_FOLLOWUP_MAX_AGE + 3.5 or
+                    now - self.last_unresolved_review < 8.0 or agent.state.E < -.28 or
+                    listener.action_until > now and listener.action != RESERVED_EVALUATION or
+                    evidence.step < appraisal[0] or
+                    any(getattr(evidence.metrics, flag, False) for flag in ('separate_response', 'scored_verdict',
+                        'semantic_confusion', 'logical_contradiction', 'supported_point'))):
+                return result
+            command = UnityCommand(agent_id=agent.agent_id, start_time=now, layer='Face',
+                action_id='face.withheld_approval', selected_behavior_id=RESERVED_EVALUATION,
+                selected_variation_id='face.withheld_approval', sync_group=uuid4(), priority=58,
+                duration=2.0, intensity=.85, blend_mode='additive')
+            self.pending_critical_appraisals.pop(agent.agent_id)
+            self.last_unresolved_review = now
+            commit_command_times(agent, [command])
+            decision.no_op_reason = None
+            trace.evidence_steps = [appraisal[0]]
+            trace.input_feature_code = 'critical_followup'
+            trace.intended_trigger = 'support_followup_withheld'
+            trace.mapping_rule_id = [command.action_id]
+            trace.selected_valence = 'reserved'
+            return decision, [command], trace
+
         def _add_critical_followup(self, listener, evidence, now, appraisal, result):
             earlier_step, _, anchor, from_review = appraisal
             decision, commands, trace = result
@@ -785,7 +897,8 @@ def create_app(backend, *, live_evaluator=None):
             recognized = not doubt and (getattr(metrics, 'scored_verdict', '') == 'approval' or
                                         getattr(metrics, 'supported_point', False))
             if (commands or evidence.is_quiet or (from_review and not (recognized or doubt)) or
-                    getattr(metrics, 'separate_response', False) or
+                    (getattr(metrics, 'separate_response', False) and not (doubt and
+                        getattr(metrics, 'clarification_appraisal', False))) or
                     (getattr(metrics, 'critical_content', False) and not doubt) or
                     getattr(metrics, 'semantic_confusion', False) or
                     evidence.step != self.last_publish_step or not 0 <= now - context.client_time_s <= 3.5 or
@@ -809,20 +922,19 @@ def create_app(backend, *, live_evaluator=None):
                 expression = expression.model_copy(update={'selected_variation_id': variation,
                     'selected_behavior_id': variation.split('.')[0], 'action_id': 'face.' + variation.split('.')[1],
                     'duration': 2.4})
-            face_only = from_review and context.utterance_position == 'during_speech'
-            commands = [expression] if face_only else [release, expression]
-            if not face_only:
-                if not doubt:
-                    commands.append(release.model_copy(update={'layer': 'GazeHead', 'action_id': APPRAISAL_EYE_CONTACT,
-                        'duration': 2.15, 'intensity': .85}))
-                listener.action, listener.action_until = choice.behavior_id, release.start_time + release.duration
+            commands = [release, expression]
+            if not doubt:
+                commands.append(release.model_copy(update={'layer': 'GazeHead', 'action_id': APPRAISAL_EYE_CONTACT,
+                    'duration': 2.15, 'intensity': .85}))
+            listener.action, listener.action_until = choice.behavior_id, release.start_time + release.duration
             self.pending_critical_appraisals.pop(agent.agent_id)
             self.last_appraisal_followup_step = evidence.step
             direction = 'negative' if doubt else 'positive' if recognized else None
             axis = 'V' if direction else 'C'
-            if not face_only:
-                commit_selection(agent, SelectionResult(axis, direction, choice, None, None, {}), now)
-                decision.core_behavior = choice
+            if doubt:
+                self.last_critical_step, self.last_critical_time = evidence.step, now
+            commit_selection(agent, SelectionResult(axis, direction, choice, None, None, {}), now)
+            decision.core_behavior = choice
             commit_command_times(agent, commands)
             decision.dominant_axis, decision.direction = axis, direction
             decision.no_op_reason = None
@@ -880,7 +992,7 @@ def create_app(backend, *, live_evaluator=None):
             trace.input_feature_code = 'logical_contradiction'
             trace.intended_trigger = 'logical_contradiction'
             trace.mapping_rule_id = [variation]
-            if not getattr(evidence.metrics, 'separate_response', False):
+            if not getattr(evidence.metrics, 'separate_response', False) and context.utterance_position != 'utterance_boundary':
                 peer = self._neighbor_glance(listener, now, commands[0])
                 if peer is not None:
                     commands.append(peer)
@@ -888,25 +1000,26 @@ def create_app(backend, *, live_evaluator=None):
             trace.selected_valence = 'negative'
             return decision, commands, trace
 
-        def _neighbor_glance(self, listener, now, primary):
+        def _neighbor_glance(self, listener, now, primary, *, puzzled=False):
             pair = [member for member in self.listeners.values() if member.agent.profile.row == 'rear']
             if (len(pair) != 2 or pair[0].agent.profile.seat == pair[1].agent.profile.seat or
                     any(member.action_until > now and member is not listener for member in pair) or
-                    any(member.agent.state.E < .08 for member in pair)):
+                    not any(member.agent.state.E >= 0 for member in pair)):
                 return None
             candidates = [member for member in pair if member is not listener and
                           member.agent.state.C >= -.08 and now >= member.last_recovery + self.RECOVERY_DURATION and
-                          now - member.agent.cooldowns.get('RX_09', float('-inf')) >= 45.0]
+                          now - member.agent.cooldowns.get('neighbor_appraisal', float('-inf')) >= 22.0]
             if not candidates:
                 return None
             peer = max(candidates, key=lambda member: member.agent.profile.critical_bias)
             side = 'r' if peer.agent.profile.seat == 'left' else 'l'
-            variation = f'RX_09.neighbor_glance_{side}'
+            behavior = 'RX_18' if puzzled else 'RX_09'
+            variation = f'{behavior}.{"puzzled_neighbor" if puzzled else "neighbor_glance"}_{side}'
             command = primary.model_copy(update={'agent_id': peer.agent.agent_id, 'start_time': now + .45,
-                'sync_group': uuid4(), 'action_id': 'body.neighbor_glance', 'selected_behavior_id': 'RX_09',
-                'selected_variation_id': variation, 'priority': 48, 'duration': 6.4, 'intensity': .72})
-            peer.action, peer.action_until = 'RX_09', command.start_time + command.duration
-            peer.agent.cooldowns['RX_09'] = now
+                'sync_group': uuid4(), 'action_id': 'body.neighbor_glance', 'selected_behavior_id': behavior,
+                'selected_variation_id': variation, 'priority': 48, 'duration': 7.4 if puzzled else 6.4, 'intensity': .72})
+            peer.action, peer.action_until = behavior, command.start_time + command.duration
+            peer.agent.cooldowns['neighbor_appraisal'] = now
             commit_command_times(peer.agent, [command])
             return command
 
@@ -1077,7 +1190,9 @@ def create_app(backend, *, live_evaluator=None):
             if agent.state.V <= -.12 and agent.state.C <= .05:
                 variation = 'CT_06.furrowed_head_tilt' if boundary else 'CT_06.confused_skeptical'
             else:
-                variation = 'CT_05.head_tilt_recheck' if boundary else 'CT_05.trying_to_understand'
+                variation = ('CT_05.confused_glance' if boundary and agent.state.C <= -.10 and
+                             self.last_confusion_tilt == 'CT_05.head_tilt_recheck' else
+                             'CT_05.head_tilt_recheck' if boundary else 'CT_05.trying_to_understand')
             if now - agent.cooldowns.get(variation, float('-inf')) < 22.0:
                 return self._record_blocked_reaction(result, 'semantic_confusion', 'listener_cooldown')
             choice = BehaviorChoice(behavior_id=variation.split('.')[0], variation_id=variation, probability=1.0)
@@ -1085,6 +1200,11 @@ def create_app(backend, *, live_evaluator=None):
                                             context=context, accepted_time_s=now)
             if not commands:
                 return self._record_blocked_reaction(result, 'semantic_confusion', 'missing_clip')
+            if variation == 'CT_05.confused_glance':
+                # The shared catalog only maps this variation to face and eyes. Use its Unity head/body take.
+                gaze = next(command for command in commands if command.layer == 'GazeHead')
+                commands.insert(0, gaze.model_copy(update={'layer': 'Body', 'action_id': 'body.confused_glance',
+                    'sync_group': uuid4(), 'duration': 2.4, 'intensity': .95}))
             commit_selection(agent, SelectionResult('C', 'negative', choice, None, None, {}), now)
             commit_command_times(agent, commands)
             decision.core_behavior, decision.dominant_axis, decision.direction = choice, 'C', 'negative'

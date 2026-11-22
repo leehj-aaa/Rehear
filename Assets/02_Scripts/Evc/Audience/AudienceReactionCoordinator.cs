@@ -366,6 +366,7 @@ namespace Rehear.Evc.Audience
 				case "recording_compares_slide":
 				case "support_followup_acknowledged":
 				case "support_followup_doubted":
+				case "support_followup_withheld":
 					num2 = 1;
 					break;
 				}
@@ -375,6 +376,8 @@ namespace Rehear.Evc.Audience
 				num2 = 1;
 			}
 			bool flag8 = (byte)num2 != 0 || deliveryCue;
+			bool alignVerdict = text is "speech_point_approval" or "critical_content" or
+				"support_followup_acknowledged" or "support_followup_doubted" or "semantic_confusion" or "logical_contradiction";
 			string request_id = response.request_id;
 			UnityCommandDto[] commands = response.commands;
 			int sustainedQuiet;
@@ -412,7 +415,7 @@ namespace Rehear.Evc.Audience
 			{
 				speechPoint = 1;
 			}
-			HandleCommands(request_id, commands, independent: true, (byte)sustainedQuiet != 0, (byte)speechPoint != 0 || deliveryCue, text == "sustained_quiet_check" || text == "sustained_quiet_disengagement" || text == "sustained_quiet_rear_conversation", flag, flag2, flag4, flag8 || text == "sustained_quiet_check" || text == "sustained_quiet_rear_conversation", isCurrent, immediateLocalResponse: false, flag3);
+			HandleCommands(request_id, commands, independent: true, (byte)sustainedQuiet != 0, (byte)speechPoint != 0 || deliveryCue, text == "sustained_quiet_check" || text == "sustained_quiet_disengagement" || text == "sustained_quiet_rear_conversation", flag, flag2, flag4, flag8 || text == "sustained_quiet_check" || text == "sustained_quiet_rear_conversation", isCurrent, immediateLocalResponse: false, flag3, alignVerdict);
 		}
 
 		internal static bool IsRecordingPoint(string trigger)
@@ -718,7 +721,7 @@ namespace Rehear.Evc.Audience
 				agent.YieldBackgroundGesture();
 		}
 
-		private void HandleCommands(string requestId, IReadOnlyList<UnityCommandDto> commands, bool independent, bool sustainedQuiet = false, bool speechPoint = false, bool sustainedSilence = false, bool recordingPoint = false, bool logicalContradiction = false, bool keyPoint = false, bool immediateSpeechPoint = false, Func<bool> isCurrent = null, bool immediateLocalResponse = false, bool groundedCriticalAppraisal = false)
+		private void HandleCommands(string requestId, IReadOnlyList<UnityCommandDto> commands, bool independent, bool sustainedQuiet = false, bool speechPoint = false, bool sustainedSilence = false, bool recordingPoint = false, bool logicalContradiction = false, bool keyPoint = false, bool immediateSpeechPoint = false, Func<bool> isCurrent = null, bool immediateLocalResponse = false, bool groundedCriticalAppraisal = false, bool alignVerdict = false)
 		{
 			if (!serverMode || commands == null || commands.Count == 0)
 			{
@@ -861,7 +864,7 @@ namespace Rehear.Evc.Audience
 			foreach (KeyValuePair<string, List<UnityCommandDto>> item6 in list2)
 			{
 				recentlyExecuted[item6.Key] = Time.realtimeSinceStartup;
-				StartCoroutine(ExecuteGroupAtAbsoluteTime(requestId, item6.Value, num, num3 + (double)dictionary2[item6.Value[0].agent_id], independent, recordingPoint, keyPoint, immediateSpeechPoint, logicalContradiction, hashSet.Contains(item6.Value[0].agent_id), isCurrent, immediateLocalResponse));
+				StartCoroutine(ExecuteGroupAtAbsoluteTime(requestId, item6.Value, num, num3 + (double)dictionary2[item6.Value[0].agent_id], independent, recordingPoint, keyPoint, immediateSpeechPoint, logicalContradiction, hashSet.Contains(item6.Value[0].agent_id), isCurrent, immediateLocalResponse, alignVerdict));
 			}
 		}
 
@@ -919,7 +922,7 @@ namespace Rehear.Evc.Audience
 			return list;
 		}
 
-		private IEnumerator ExecuteGroupAtAbsoluteTime(string requestId, List<UnityCommandDto> commands, int version, double offset, bool independent, bool recordingPoint, bool keyPoint, bool immediateSpeechPoint, bool logicalContradiction, bool synchronizedConversation, Func<bool> isCurrent, bool immediateLocalResponse)
+		private IEnumerator ExecuteGroupAtAbsoluteTime(string requestId, List<UnityCommandDto> commands, int version, double offset, bool independent, bool recordingPoint, bool keyPoint, bool immediateSpeechPoint, bool logicalContradiction, bool synchronizedConversation, Func<bool> isCurrent, bool immediateLocalResponse, bool alignVerdict)
 		{
 			float earliestStart = float.MaxValue;
 			for (int index = 0; index < commands.Count; index++)
@@ -928,8 +931,12 @@ namespace Rehear.Evc.Audience
 			}
 			double scheduledStart = (double)earliestStart + offset;
 			string actor = commands[0].agent_id;
+			bool waitsForBoundary = alignVerdict && study?.NeedsVerdictSpeechBoundary(requestId) == true &&
+				commands.Exists(command => command.layer == "Body" && !IsBodyAction(command));
+			const double verdictBodyMaxAge = 2.5;
+			bool WaitingForBoundary() => waitsForBoundary && !study.IsSpeechBackchannelExpired(requestId, clock.ElapsedSeconds, verdictBodyMaxAge) && !study.IsPresenterInLiveSpeechPause;
 			bool paceStudyMotion = study != null && !recordingPoint && !keyPoint && !immediateSpeechPoint && !logicalContradiction && !synchronizedConversation && !immediateLocalResponse && commands.Exists((UnityCommandDto command8) => IsVisibleMotion(command8) && !IsContextualFace(command8));
-			while (clock != null && clock.IsRunning && (clock.IsPaused || clock.ElapsedSeconds < scheduledStart || (independent && !recordingPoint && !immediateSpeechPoint && (lastIndependentActor != actor || lastIndependentVersion != version) && clock.ElapsedSeconds < lastIndependentStart + 0.35) || (paceStudyMotion && clock.ElapsedSeconds < EarliestStudyMotionStart(actor, version))))
+			while (clock != null && clock.IsRunning && (clock.IsPaused || clock.ElapsedSeconds < scheduledStart || (independent && !recordingPoint && !immediateSpeechPoint && (lastIndependentActor != actor || lastIndependentVersion != version) && clock.ElapsedSeconds < lastIndependentStart + 0.35) || (paceStudyMotion && clock.ElapsedSeconds < EarliestStudyMotionStart(actor, version)) || WaitingForBoundary()))
 			{
 				if (isCurrent != null && !isCurrent())
 				{
@@ -964,6 +971,13 @@ namespace Rehear.Evc.Audience
 				{
 					RecordCommand(requestId, command2, "superseded");
 				}
+				yield break;
+			}
+			if (waitsForBoundary && (!study.IsPresenterInLiveSpeechPause ||
+				study.IsSpeechBackchannelExpired(requestId, clock.ElapsedSeconds, verdictBodyMaxAge)))
+			{
+				foreach (UnityCommandDto command in commands)
+					RecordCommand(requestId, command, "verdict_boundary_expired");
 				yield break;
 			}
 			if (keyPoint && (study?.IsSpeechBackchannelExpired(requestId, clock.ElapsedSeconds, 2.4) ?? false))

@@ -1249,6 +1249,9 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 				case "RX_06.small_head_shake":
 				case "RX_09.neighbor_glance_l":
 				case "RX_09.neighbor_glance_r":
+				case "RX_18.puzzled_neighbor_l":
+				case "RX_18.puzzled_neighbor_r":
+				case "RX_16.double_take":
 				case "RX_10.encouraging_wait":
 				case "RX_11.approving_nod":
 					num = 0;
@@ -4102,12 +4105,14 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		default:
 			result = ((variation == "FX_13.absorbed_focus") ? 1 : 0);
 			break;
+		case "FX_02.one_brow_doubt":
 		case "FX_05.brow_flash":
 		case "FX_06.faint_smile":
 		case "FX_07.lip_purse_think":
 		case "FX_08.brow_knit_focus":
 		case "FX_09.assess_squint":
 		case "FX_11.corner_doubt":
+		case "FX_14.puzzled_frown":
 			result = 1;
 			break;
 		}
@@ -4371,6 +4376,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		case "FX_10.lip_roll":
 		case "FX_11.corner_doubt":
 		case "FX_12.glance_blink":
+		case "FX_14.puzzled_frown":
 			num = 1;
 			break;
 		}
@@ -4489,7 +4495,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		{
 			max = (flag2 ? 4.8f : 1.6f);
 		}
-		faceDuration = (flag ? 2.4f : Mathf.Clamp(duration, 0.75f, max));
+		faceDuration = flag ? (text2 == "FX_14.puzzled_frown" ? 3.4f : 2.4f) : Mathf.Clamp(duration, 0.75f, max);
 		faceSegmentStart = (flag ? 0f : FaceSegmentStart(array, faceDuration));
 		faceIntensity = Mathf.Clamp01(intensity);
 		faceRequestId = requestId;
