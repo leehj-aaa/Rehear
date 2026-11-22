@@ -43,6 +43,7 @@ LOW_ENGAGEMENT_FOLLOWING = 'CT_03.understood_low_engagement'
 DELAYED_GAZE_RETURN = 'CT_03.delayed_gaze_return'
 RESERVED_CHECK = 'CT_02.understood_but_reserved'
 LIMITED_CHECK = 'CT_02.limited_nod_reserved'
+RECHECK_EXPLANATION = 'CT_05.head_tilt_recheck'
 # Showing that a point was followed does not take an interested listener. With the earlier limits
 # (E >= .05, C >= -.15) three rear listeners of ten could ever nod in a rehearsal; the profiles start
 # between E -.36 and +.36. Approval keeps the stricter limits.
@@ -98,7 +99,7 @@ def add_understanding_check(scheduler, listener, evidence, now, result):
             listener.action_until > now or now < listener.last_recovery + scheduler.RECOVERY_DURATION or
             now - agent.last_body_command_time < 2.8 or
             now - getattr(scheduler, 'last_understanding_check_at', float('-inf')) < 5.5 or
-            now - max(agent.cooldowns.get(clip, float('-inf')) for clip in (RESERVED_CHECK, LIMITED_CHECK)) < 14.0 or
+            now - max(agent.cooldowns.get(clip, float('-inf')) for clip in (RESERVED_CHECK, LIMITED_CHECK, RECHECK_EXPLANATION)) < 14.0 or
             evidence.step == getattr(scheduler, 'last_understanding_check_step', None)):
         return result
     if recording and recording_target(scheduler, listener, evidence, now, cue=recording) is not None:
@@ -107,8 +108,11 @@ def add_understanding_check(scheduler, listener, evidence, now, result):
     # Unity gives each actor a 22–28 s nod interval. Use the steady check when
     # this actor nodded recently instead of sending a second nod that cannot play.
     recent_nod = any('nod' in variation and now - at < 28.0 for variation, at in agent.cooldowns.items())
-    variation = RESERVED_CHECK if slide or recent_nod or context.utterance_position == 'during_speech' else LIMITED_CHECK
-    choice = BehaviorChoice(behavior_id='CT_02', variation_id=variation, probability=1.0)
+    if not slide and agent.state.E >= -.16 and agent.state.C <= -.15:
+        variation = RECHECK_EXPLANATION
+    else:
+        variation = RESERVED_CHECK if slide or recent_nod or context.utterance_position == 'during_speech' else LIMITED_CHECK
+    choice = BehaviorChoice(behavior_id=variation.split('.')[0], variation_id=variation, probability=1.0)
     commands = build_unity_commands(agent=agent, core=choice, action=None, catalog=scheduler.catalog,
                                     context=context, accepted_time_s=now)
     if slide:

@@ -593,6 +593,11 @@ namespace Rehear.Evc.Audience
 			{
 				return BackchannelVocalCue.ThinkingHum;
 			}
+			if (trigger == "understanding_check_explanation" && command.layer == "Body" &&
+				selected_variation_id == "CT_05.head_tilt_recheck")
+			{
+				return BackchannelVocalCue.Confusion;
+			}
 			if (trigger == "reserved_evaluation" && command.layer == "Body" && evcStateDto.E >= 0.1f)
 			{
 				switch (selected_variation_id)

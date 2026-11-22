@@ -53,6 +53,8 @@ def listener_face(candidate, agent, metrics, important):
         return candidate if plain or V <= DOUBT_MAX_VALENCE else None
     if face == THINKING:
         return candidate if C < THINKING_MAX_CLARITY else None
+    if signal == 'claim_to_review' and E >= .22 and C >= .10 and ABSORBED_VALENCE[0] <= V < .10:
+        return ABSORBED, 'absorbed_while_reviewing', 'neutral'
     if signal in ('concrete_evidence_or_result', 'focused_on_important_point') and absorbed:
         # The exacting listeners keep their knitted brow until the point has started to win them over.
         if not (face == SCRUTINY and V < .10):
