@@ -247,7 +247,8 @@ def install_recording_evidence(pipeline, *, use_scored_points=False):
                 first_tag == 'confusion_cue:concrete_confusion'),
             logical_contradiction=grounded_contradiction, critical_content=critical_content,
             critical_speech_anchor=speech_anchor(getattr(evaluation, 'segment_note', ''))
-                if critical_content or critical_issue or validation_gap or open_appraisal or verdict == 'doubt' else '',
+                if critical_content or critical_issue or validation_gap or open_appraisal or verdict == 'doubt' or
+                (grounded_argument and not separate_response and cue in VERDICT_CUES and not supported) else '',
             support_followup_anchor=support_followup if intelligible and not blocks_visible_confusion else '',
             challenge_followup_anchor=challenge_followup if intelligible and not blocks_visible_confusion else '',
             assessable_speech=assessable, unfinished_preface=preface,

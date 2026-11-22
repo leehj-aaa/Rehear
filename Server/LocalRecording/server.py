@@ -20,7 +20,7 @@ import types
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
-LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v119'
+LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v120'
 APPROVAL_MOTIONS = ('RX_11.approving_nod', 'RX_12.slide_to_speaker_nod', 'EM_01.soft_approval_nod', 'AL_01.agreement_nod')
 RECORDING_APPROVAL_MOTIONS = {'ACT_09': 'RX_13.note_nod', 'ACT_01': 'RX_14.typing_nod'}
 AUTHORED_APPROVAL_SECONDS = {'RX_11.approving_nod': 4.6, 'RX_12.slide_to_speaker_nod': 5.4,
@@ -150,6 +150,7 @@ def create_app(backend, *, live_evaluator=None):
         CRITICAL_LOOK = 'EM_05.cold_monitoring'
         SKEPTICAL_LOOK = 'EM_05.skeptical_monitoring'
         CRITICAL_FOLLOWUP_MAX_AGE = 15.0
+        RESERVED_FOLLOWUP_MAX_AGE = 10.0
         APPRAISAL_MIN_VISIBLE_TIME = 1.1
         REAR_CONVERSATION = 'ACT_08.side_conversation'
         REAR_CONVERSATION_QUIET_SECONDS = 14.0
@@ -444,7 +445,7 @@ def create_app(backend, *, live_evaluator=None):
                     if delivery is not result:
                         return delivery
                 if follows_appraisal:
-                    followup = self._add_critical_followup(listener, evidence, now, appraisal[0], result)
+                    followup = self._add_critical_followup(listener, evidence, now, appraisal, result)
                     if followup is not result:
                         return followup
                 critical = self._add_critical_appraisal(listener, evidence, now, result)
@@ -742,7 +743,7 @@ def create_app(backend, *, live_evaluator=None):
             self.last_critical_look = variation
             anchor = getattr(metrics, 'critical_speech_anchor', '')
             if anchor:
-                self.pending_critical_appraisals[agent.agent_id] = (evidence.step, now, anchor)
+                self.pending_critical_appraisals[agent.agent_id] = (evidence.step, now, anchor, False)
             self.last_transient = now
             self.last_evaluation_end = max(self.last_evaluation_end,
                 max(command.start_time + command.duration for command in commands))
@@ -751,45 +752,64 @@ def create_app(backend, *, live_evaluator=None):
             return decision, commands, trace
 
         def _can_acknowledge_appraisal(self, listener, evidence, now, appraisal):
-            step, at, anchor = appraisal
+            step, at, anchor, from_review = appraisal
+            max_age = self.RESERVED_FOLLOWUP_MAX_AGE if from_review else self.CRITICAL_FOLLOWUP_MAX_AGE
             return (bool(anchor) and anchor in (getattr(evidence.metrics, 'support_followup_anchor', ''),
                                                 getattr(evidence.metrics, 'challenge_followup_anchor', '')) and
-                    step < evidence.step and self.APPRAISAL_MIN_VISIBLE_TIME <= now - at <= self.CRITICAL_FOLLOWUP_MAX_AGE and
+                    step < evidence.step and self.APPRAISAL_MIN_VISIBLE_TIME <= now - at <= max_age and
                     (listener.action_until <= now or listener.action == RESERVED_EVALUATION) and
                     now >= listener.last_recovery + self.RECOVERY_DURATION and
                     listener.agent.state.E >= -.10 and listener.agent.state.C >= -.15)
 
-        def _add_critical_followup(self, listener, evidence, now, earlier_step, result):
+        def _add_critical_followup(self, listener, evidence, now, appraisal, result):
+            earlier_step, _, anchor, from_review = appraisal
             decision, commands, trace = result
             agent = listener.agent
             context = evidence.context
             metrics = evidence.metrics
-            doubt = bool(getattr(metrics, 'challenge_followup_anchor', ''))
+            doubt = getattr(metrics, 'challenge_followup_anchor', '') == anchor
             recognized = not doubt and (getattr(metrics, 'scored_verdict', '') == 'approval' or
                                         getattr(metrics, 'supported_point', False))
-            if (commands or evidence.is_quiet or (getattr(metrics, 'critical_content', False) and not doubt) or
+            if (commands or evidence.is_quiet or (from_review and not (recognized or doubt)) or
+                    getattr(metrics, 'separate_response', False) or
+                    (getattr(metrics, 'critical_content', False) and not doubt) or
                     getattr(metrics, 'semantic_confusion', False) or
                     evidence.step != self.last_publish_step or not 0 <= now - context.client_time_s <= 3.5 or
                     context.utterance_position not in ('during_speech', 'utterance_boundary')):
                 return result
-            behavior, motion, duration = ('RX_06', 'small_head_shake', 5.) if doubt else ('RX_04', 'tension_release', 5.8)
+            if from_review and recognized:
+                approval = APPROVAL_MOTIONS[1 if self._references_slide(metrics) else 0]
+                behavior, motion = approval.split('.', 1)
+                duration = AUTHORED_APPROVAL_SECONDS[approval]
+            else:
+                behavior, motion, duration = ('RX_06', 'small_head_shake', 5.) if doubt else ('RX_04', 'tension_release', 5.8)
             choice = BehaviorChoice(behavior_id=behavior, variation_id=f'{behavior}.{motion}', probability=1.0)
             release = UnityCommand(agent_id=agent.agent_id, start_time=now + (.24 if doubt or recognized else .0), layer='Body',
                 action_id=f'body.{motion}', selected_behavior_id=choice.behavior_id,
                 selected_variation_id=choice.variation_id, sync_group=uuid4(), priority=65, duration=duration,
                 intensity=1, blend_mode='override')
             face = 'face.questioning_brow' if doubt else 'face.impressed' if recognized else 'face.review_release'
-            commands = [release, self._verdict_expression(release.model_copy(update={'start_time': now}), face, 1.55)]
-            if not doubt:
-                commands.append(release.model_copy(update={'layer': 'GazeHead', 'action_id': APPRAISAL_EYE_CONTACT,
-                    'duration': 2.15, 'intensity': .85}))
-            listener.action, listener.action_until = choice.behavior_id, release.start_time + release.duration
+            expression = self._verdict_expression(release.model_copy(update={'start_time': now}), face, 1.55)
+            if from_review and (recognized or doubt):
+                variation = 'FX_11.corner_doubt' if doubt else 'FX_06.faint_smile'
+                expression = expression.model_copy(update={'selected_variation_id': variation,
+                    'selected_behavior_id': variation.split('.')[0], 'action_id': 'face.' + variation.split('.')[1],
+                    'duration': 2.4})
+            face_only = from_review and context.utterance_position == 'during_speech'
+            commands = [expression] if face_only else [release, expression]
+            if not face_only:
+                if not doubt:
+                    commands.append(release.model_copy(update={'layer': 'GazeHead', 'action_id': APPRAISAL_EYE_CONTACT,
+                        'duration': 2.15, 'intensity': .85}))
+                listener.action, listener.action_until = choice.behavior_id, release.start_time + release.duration
             self.pending_critical_appraisals.pop(agent.agent_id)
             direction = 'negative' if doubt else 'positive' if recognized else None
             axis = 'V' if direction else 'C'
-            commit_selection(agent, SelectionResult(axis, direction, choice, None, None, {}), now)
+            if not face_only:
+                commit_selection(agent, SelectionResult(axis, direction, choice, None, None, {}), now)
+                decision.core_behavior = choice
             commit_command_times(agent, commands)
-            decision.core_behavior, decision.dominant_axis, decision.direction = choice, axis, direction
+            decision.dominant_axis, decision.direction = axis, direction
             decision.no_op_reason = None
             listener.last_transient_state = agent.state.model_copy()
             self.last_transient = now
@@ -798,7 +818,8 @@ def create_app(backend, *, live_evaluator=None):
             trace.evidence_steps.insert(0, earlier_step)
             trace.input_feature_code = 'critical_followup'
             trace.intended_trigger = 'support_followup_doubted' if doubt else 'support_followup_acknowledged'
-            trace.mapping_rule_id = [choice.variation_id, *(command.action_id for command in commands[1:])]
+            trace.mapping_rule_id = [command.selected_variation_id if command.layer == 'Body' else command.action_id
+                                     for command in commands]
             trace.selected_valence = 'mild_negative' if doubt else 'positive' if recognized else 'neutral'
             return decision, commands, trace
 

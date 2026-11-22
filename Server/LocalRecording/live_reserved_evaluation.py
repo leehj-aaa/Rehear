@@ -189,7 +189,9 @@ def _remember_open_appraisal(scheduler, evidence, agent, now):
     pending = getattr(scheduler, 'pending_critical_appraisals', None)
     anchor = getattr(evidence.metrics, 'critical_speech_anchor', '')
     if pending is not None and anchor and not getattr(evidence.metrics, 'supported_point', False):
-        pending[agent.agent_id] = (evidence.step, now, anchor)
+        previous = pending.get(agent.agent_id)
+        if previous is None or previous[2] != anchor:
+            pending[agent.agent_id] = (evidence.step, now, anchor, True)
 
 
 def add_reserved_evaluation(scheduler, listener, evidence, now, result):
@@ -417,7 +419,7 @@ def add_reserved_evaluation(scheduler, listener, evidence, now, result):
             commands.append(command.model_copy(update={'layer': 'GazeHead'}))
         commands[1:] = _review_current_slide(commands[1:], evidence, trace)
         trace.mapping_rule_id = [variation, *(item.action_id for item in commands[1:])]
-    if not joining and (tagged_review or evidence_review or slide_review):
+    if behavior == BEHAVIOR and not head_shake:
         _remember_open_appraisal(scheduler, evidence, agent, now)
     # Numbers only (the log schema): levels as their bounds, the posture direction as -1 / 0 / +1.
     trace.trigger_threshold.update(

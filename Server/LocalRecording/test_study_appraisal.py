@@ -52,3 +52,39 @@ class StudyAppraisalTests(unittest.TestCase):
         self.assertGreater(update(warm, 2).V, update(critical, 2).V)
         after_one = warm.model_copy(update={'state': update(warm, 1)})
         self.assertAlmostEqual(update(after_one, 1).V, update(warm, 2).V)
+
+    def test_reserved_listener_only_concludes_on_matching_fresh_evidence(self):
+        from odi.EVC import pipeline
+        from odi.EVC.schema import AudienceState, SegmentContext, SmartStartOptions
+        from odi.EVC.state_engine import initialize_audiences
+        from live_reserved_evaluation import _remember_open_appraisal
+
+        options = SmartStartOptions(presentation_title='Open claim', audience_count=10)
+        for position, doubt, expected in (
+            ('utterance_boundary', False, [('Body', 'RX_11.approving_nod'), ('Face', 'FX_06.faint_smile')]),
+            ('during_speech', True, [('Face', 'FX_11.corner_doubt')]),
+        ):
+            with self.subTest(position=position):
+                scheduler = pipeline.AudienceReactionScheduler(initialize_audiences(options, 7), 7, .5, .5)
+                listener = next(iter(scheduler.listeners.values()))
+                listener.agent.state = AudienceState(E=.5, V=.05, C=.5)
+                _remember_open_appraisal(scheduler, SimpleNamespace(step=12,
+                    metrics=SimpleNamespace(critical_speech_anchor='claim-12')), listener.agent, 51.)
+                appraisal = scheduler.pending_critical_appraisals[listener.agent.agent_id]
+                context = SegmentContext(client_time_s=57.5, utterance_position=position)
+                metrics = SimpleNamespace(scored_verdict='doubt' if doubt else 'approval',
+                    support_followup_anchor='' if doubt else 'claim-12',
+                    challenge_followup_anchor='claim-12' if doubt else '')
+                update = SimpleNamespace(step=16, context=context, is_quiet=False, metrics=metrics)
+                scheduler.last_publish_step = 16
+                self.assertFalse(scheduler._can_acknowledge_appraisal(listener, update, 61.1, appraisal))
+                other_anchor = (*appraisal[:2], 'different-claim', True)
+                self.assertFalse(scheduler._can_acknowledge_appraisal(listener, update, 57.7, other_anchor))
+                self.assertTrue(scheduler._can_acknowledge_appraisal(listener, update, 57.7, appraisal))
+                trace = SimpleNamespace(evidence_steps=[16])
+                _, commands, trace = scheduler._add_critical_followup(listener, update, 57.7, appraisal,
+                    (SimpleNamespace(), [], trace))
+                self.assertEqual([(c.layer, c.selected_variation_id) for c in commands if c.layer != 'GazeHead'], expected)
+                self.assertEqual({c.agent_id for c in commands}, {listener.agent.agent_id})
+                self.assertEqual(trace.evidence_steps, [12, 16])
+                self.assertNotIn(listener.agent.agent_id, scheduler.pending_critical_appraisals)
