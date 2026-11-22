@@ -3079,7 +3079,9 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 
 	private string ComprehensionVocalBlock(string requestId, double now)
 	{
-		return study.ContentVocalBlock(requestId, now, 1.8, allowLivePause: true);
+		string block = study.ContentVocalBlock(requestId, now, 1.8, allowLivePause: true);
+		// A second breath can still belong to the same point. The recorder has already checked freshness.
+		return block == "presenter_resumed_or_mic_unavailable" && study.IsPresenterInLiveSpeechPause ? null : block;
 	}
 
 	private bool WaitingForAppraisalPause(BackchannelVocalCue cue, string variation, string requestId)
