@@ -322,6 +322,10 @@ class StudyAppraisalTests(unittest.TestCase):
             return scheduler._add_slide_attention(writer, point, 24.2, (SimpleNamespace(), [], trace))
 
         self.assertFalse(select()[1])
+        metrics.basis_review = 'mechanism_to_outcome'
+        self.assertEqual(scheduler._pen_comparison_basis(point, 24.2), 'mechanism_to_outcome')
+        self.assertIs(scheduler._preferred_content_listener(point), writer)
+        metrics.basis_review = ''
         metrics.recording_slide_basis = 'displayed_measurement'
         for flag in ('semantic_confusion', 'supported_point'):
             setattr(metrics, flag, True)

@@ -20,7 +20,7 @@ import types
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
-LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v139'
+LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v140'
 SHARED_POINT_REACTIONS = frozenset((
     'speech_point_approval', 'speech_point_key_understood', 'speech_point_key_follow',
     'support_followup_acknowledged', 'support_followup_doubted', 'critical_content',
@@ -110,7 +110,8 @@ def create_app(backend, *, live_evaluator=None):
     from live_continuer import add_listening_continuer
     from live_contextual_face import add_contextual_face
     from live_thinking import add_thinking_pose
-    from live_appraisal import ANALYTICAL_BIAS_MIN, CONCRETE_REVIEW_BASES, SCRUTINY_BIAS_MIN, appraisal_stance
+    from live_appraisal import (ANALYTICAL_BIAS_MIN, CONCRETE_REVIEW_BASES, SCORED_REVIEW_BASES,
+                                SCRUTINY_BIAS_MIN, appraisal_stance)
     from live_reserved_evaluation import (APPRAISAL_EYE_CONTACT, BEHAVIOR as RESERVED_EVALUATION,
                                          add_reserved_evaluation, _desk_is_free)
     from live_reengage import add_reengagement
@@ -1263,7 +1264,7 @@ def create_app(backend, *, live_evaluator=None):
             basis = getattr(metrics, 'basis_review', '')
             return (getattr(metrics, 'recording_slide_basis', '') or
                     ('slide_evidence_review' if getattr(metrics, 'slide_evidence_review', False) else '') or
-                    (basis if basis in CONCRETE_REVIEW_BASES or basis == 'comparison_design' else ''))
+                    (basis if basis in SCORED_REVIEW_BASES else ''))
 
         def _typing_comparison_basis(self, evidence, now):
             metrics = evidence.metrics
