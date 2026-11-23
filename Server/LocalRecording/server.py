@@ -20,7 +20,7 @@ import types
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
-LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v141'
+LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v142'
 SHARED_POINT_REACTIONS = frozenset((
     'speech_point_approval', 'speech_point_key_understood', 'speech_point_key_follow',
     'support_followup_acknowledged', 'support_followup_doubted', 'critical_content',
@@ -1567,11 +1567,12 @@ def create_app(backend, *, live_evaluator=None):
                     return result
                 start, last, samples, slide = routine
                 baseline = 2.0 * interest - 1.0
+                weak_passage_seconds = 6.5 + 13.0 * interest
                 if (slide != evidence.context.current_slide_index or now - last > 3.5 or samples < 4 or
-                        last - start < 9.0 + 9.0 * interest or
+                        last - start < weak_passage_seconds or
                         agent.state.E > min(.16, max(-.12, baseline - .04)) or self.ordinary_weak_samples < 3):
                     return result
-                duration = 1.6 + .9 * listener.choice_rng.random()
+                duration = 1.35 + 1.15 * (1.0 - interest) + .65 * listener.choice_rng.random()
                 action = 'gaze_head.presenter_attention_drift'
                 reason = 'sustained_low_attention_gaze'
                 self.attention_away_until[actor] = now + duration

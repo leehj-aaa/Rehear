@@ -3,7 +3,9 @@
 from functools import wraps
 
 
-STUDY_STATE_VERSION = 'persona-weighted-speech-v3'
+STUDY_STATE_VERSION = 'persona-weighted-speech-v4'
+STUDY_INTEREST_OFFSETS = (-.28, -.20, -.12, -.065, -.02, .02, .065, .12, .20, .28)
+STUDY_KNOWLEDGE_OFFSETS = (-.24, -.17, -.11, -.06, -.02, .02, .06, .11, .17, .24)
 
 OPEN_EVIDENCE_GAPS = {
     'open_grounds': -.27,
@@ -70,6 +72,14 @@ def initial_appraisal(critical_bias):
     return max(-.06, min(.06, .26 * (.40 - critical_bias)))
 
 
+def spread_trait(agents, field, center, offsets):
+    # Keep the room's selected mean and the seeded, independently assigned ranks.
+    ranked = sorted(agents, key=lambda agent: getattr(agent.profile, field))
+    scale = 2. * min(center, 1. - center)
+    for agent, offset in zip(ranked, offsets):
+        setattr(agent.profile, field, center + scale * offset)
+
+
 def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
     from odi.EVC import session_store
     from odi.EVC.schema import AudienceState, StateSensitivity, clamp
@@ -89,8 +99,13 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
     def initialize(options, seed, rngs=None):
         agents = base_initialize(options, seed, rngs=rngs)
         if len(agents) == 10:
+            spread_trait(agents, 'topic_interest', options.topic_interest, STUDY_INTEREST_OFFSETS)
+            spread_trait(agents, 'prior_knowledge', options.prior_knowledge, STUDY_KNOWLEDGE_OFFSETS)
             for agent in agents:
-                agent.state = agent.state.model_copy(update={'V': initial_appraisal(agent.profile.critical_bias)})
+                profile = agent.profile
+                agent.state = AudienceState(E=2. * profile.topic_interest - 1.,
+                                            V=initial_appraisal(profile.critical_bias),
+                                            C=2. * profile.prior_knowledge - 1.)
         return agents
 
     @wraps(base_delta)

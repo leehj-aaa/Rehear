@@ -128,6 +128,21 @@ class StudyAppraisalTests(unittest.TestCase):
         self.assertEqual(len({round(a.state.C, 3) for a in agents}), 10)
         self.assertLess(min(a.state.V for a in agents), 0)
         self.assertGreater(max(a.state.V for a in agents), 0)
+        interest = sorted(a.profile.topic_interest for a in agents)
+        knowledge = sorted(a.profile.prior_knowledge for a in agents)
+        self.assertLessEqual(interest[0], .25)
+        self.assertGreaterEqual(interest[-1], .75)
+        self.assertGreaterEqual(max(a.profile.critical_bias for a in agents), .70)
+        self.assertAlmostEqual(sum(interest) / len(agents), .50)
+        self.assertAlmostEqual(sum(knowledge) / len(agents), .50)
+        biased_options = SmartStartOptions(presentation_title='Mixed room', audience_count=10,
+                                          topic_interest=.25, prior_knowledge=.75)
+        biased_agents = session_store.initialize_audiences(biased_options, 18)
+        for field, center in (('topic_interest', .25), ('prior_knowledge', .75)):
+            trait = [getattr(a.profile, field) for a in biased_agents]
+            self.assertTrue(all(0 < value < 1 for value in trait))
+            self.assertEqual(len(set(trait)), 10)
+            self.assertAlmostEqual(sum(trait) / len(trait), center)
 
         original = agents[0]
         state = AudienceState(E=0, C=0, V=0)
