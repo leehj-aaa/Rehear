@@ -717,7 +717,7 @@ class RecordingServerTests(unittest.TestCase):
                     self.assertEqual(glance.selected_behavior_id, 'RX_09')
                     self.assertNotEqual(glance.agent_id, main.agent_id)
                     self.assertEqual(scheduler.listeners[glance.agent_id].agent.profile.row, 'rear')
-                    self.assertTrue(.50 <= glance.start_time - main.start_time <= .65)
+                    self.assertAlmostEqual(glance.start_time - main.start_time, .45)
 
     def test_critical_listening_requires_current_evidence_and_can_accompany_note_taking(self):
         from types import SimpleNamespace

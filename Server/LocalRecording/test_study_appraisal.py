@@ -67,6 +67,16 @@ class StudyAppraisalTests(unittest.TestCase):
         self.assertAlmostEqual(spaced[0].start_time, 25.62)
         self.assertAlmostEqual(spaced[1].start_time - spaced[0].start_time, .10)
 
+        scheduler.last_content_reaction = (float('-inf'), None, None)
+        evidence.metrics = SimpleNamespace(recording_intelligible=True, avg_confidence=.92,
+                                           understood_point=True, recording_cue='key_claim')
+        main = SimpleNamespace(intended_trigger='speech_point_key_understood', evidence_steps=[1])
+        peer = SimpleNamespace(intended_trigger='reserved_evaluation', evidence_steps=[1])
+        scheduler._pace_content_reactions(evidence, 25., (SimpleNamespace(), first, main))
+        _, shared, _ = scheduler._pace_content_reactions(evidence, 25.2, (SimpleNamespace(), second, peer))
+        self.assertAlmostEqual(shared[0].start_time, 25.3)
+        self.assertAlmostEqual(shared[1].start_time, 25.4)
+
     def test_gaze_changes_engagement_without_changing_the_content_verdict(self):
         from odi.EVC.schema import MtDtEvaluation
         from odi.EVC.state_engine import compute_study_speech_delta

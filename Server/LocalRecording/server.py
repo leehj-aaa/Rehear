@@ -20,7 +20,13 @@ import types
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
-LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v131'
+LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v132'
+SHARED_POINT_REACTIONS = frozenset((
+    'speech_point_approval', 'speech_point_key_understood', 'speech_point_key_follow',
+    'support_followup_acknowledged', 'support_followup_doubted', 'critical_content',
+    'logical_contradiction', 'deliberate_humor', 'speech_context_expression',
+    'reserved_evaluation', 'key_claim', 'key_evidence', 'result',
+))
 APPROVAL_MOTIONS = ('RX_11.approving_nod', 'RX_12.slide_to_speaker_nod', 'EM_01.soft_approval_nod', 'AL_01.agreement_nod')
 RECORDING_APPROVAL_MOTIONS = {'ACT_09': 'RX_13.note_nod', 'ACT_01': 'RX_14.typing_nod'}
 AUTHORED_APPROVAL_SECONDS = {'RX_11.approving_nod': 4.6, 'RX_12.slide_to_speaker_nod': 5.4,
@@ -215,7 +221,7 @@ def create_app(backend, *, live_evaluator=None):
             self.last_unresolved_review = float('-inf')
             self.last_confusion_tilt = ''
             self.last_scored_approval = (0, float('-inf'))
-            self.last_content_reaction = (float('-inf'), None)
+            self.last_content_reaction = (float('-inf'), None, None)
             self.pending_critical_appraisals = {}
             self.last_appraisal_followup_step = -1
             self.speech_since_quiet = 0.0
@@ -422,11 +428,19 @@ def create_app(backend, *, live_evaluator=None):
                     visible.setdefault(command.agent_id, []).append(command)
             if not visible:
                 return result
+            metrics = evidence.metrics if trace else None
+            shared_point = (evidence.step if trace and trace.intended_trigger in SHARED_POINT_REACTIONS and
+                            evidence.step in trace.evidence_steps and
+                            (salient_followed_point(metrics) or supported_evidence(metrics) or
+                             getattr(metrics, 'scored_verdict', '') in ('approval', 'doubt') or
+                             getattr(metrics, 'logical_contradiction', False) or
+                             getattr(metrics, 'deliberate_humor', False)) else None)
             offsets = {}
             for actor, motions in sorted(visible.items(), key=lambda item: min(c.start_time for c in item[1])):
                 requested = min(c.start_time for c in motions)
-                last_at, previous_actor = self.last_content_reaction
-                start = max(requested, last_at + .52) if actor != previous_actor else requested
+                last_at, previous_actor, previous_point = self.last_content_reaction
+                spacing = .18 if shared_point is not None and shared_point == previous_point else .52
+                start = max(requested, last_at + spacing) if actor != previous_actor else requested
                 # Keep supporting expressions close to the phrase. Preserve the main body response.
                 if start - now > 1.35:
                     if all(c.layer != 'Body' for c in motions):
@@ -435,7 +449,7 @@ def create_app(backend, *, live_evaluator=None):
                     start = max(requested, now + 1.35)
                 offsets[actor] = start - requested
                 if start >= last_at:
-                    self.last_content_reaction = start, actor
+                    self.last_content_reaction = start, actor, shared_point
                 member = self.listeners[actor]
                 for motion in motions:
                     if motion.layer == 'Body' and offsets[actor] > 0:
