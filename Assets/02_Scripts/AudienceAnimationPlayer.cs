@@ -360,7 +360,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 
 	private const float QuietCheckBlendOut = 0.7f;
 
-	private const float QuietDiscomfortVolume = 0.22f;
+	private const float QuietDiscomfortVolume = 0.10f;
 
 	private const float BoredSighVolume = 0.054f;
 
@@ -2875,7 +2875,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 				}
 				else
 				{
-					PlayQuietBackchannel(quietDiscomfortClip, 0.22f, ref nextDiscomfortAudioTime, target.variation, target.quietDiscomfortRequestId);
+					PlayQuietBackchannel(quietDiscomfortClip, QuietDiscomfortVolume, ref nextDiscomfortAudioTime, target.variation, target.quietDiscomfortRequestId);
 				}
 			}
 			else if (flag5 && (flag2 || study?.Condition == "B" || engagedButConfused))
@@ -2997,7 +2997,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 			break;
 		}
 		case BackchannelVocalCue.QuietCheck:
-			PlayQuietBackchannel(quietDiscomfortClip, 0.22f, ref nextDiscomfortAudioTime, variation, vocalRequestId, vocalCue);
+			PlayQuietBackchannel(quietDiscomfortClip, QuietDiscomfortVolume, ref nextDiscomfortAudioTime, variation, vocalRequestId, vocalCue);
 			break;
 		case BackchannelVocalCue.BoredSigh:
 			PlayBoredSigh(vocalRequestId);

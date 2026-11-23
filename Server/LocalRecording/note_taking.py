@@ -275,7 +275,9 @@ def install_recording_evidence(pipeline, *, use_scored_points=False):
                   for field in ('cer_validity', 'supporting_material')),
                 relation=argument_relation, basis=basis_review, cue=cue,
                 supported=supported and (cue in VERDICT_CUES or not basis_review))
-            if verdict == 'approval' and design_appraisal == 'specific_concern':
+            if (verdict == 'approval' and design_appraisal == 'specific_concern' or
+                    verdict == 'doubt' and evaluation.confidence < .40 and
+                    not (argument_relation or basis_review or critical_issue)):
                 verdict = ''
         open_appraisal = (grounded_argument and understood and not supported and not separate_response and
                           bool(proposal_review or basis_review or SLIDE_EVIDENCE_REVIEW_CUE in tags))

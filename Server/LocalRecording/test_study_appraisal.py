@@ -204,6 +204,23 @@ class StudyAppraisalTests(unittest.TestCase):
             self.assertEqual(short.V, normal.V)
             self.assertGreaterEqual(short.V * (1 if verdict > 0 else -1), abs(limit))
 
+    def test_clear_counterevidence_reaches_strong_motion_without_overshoot(self):
+        from odi.EVC.schema import AudienceState, SmartStartOptions
+        from odi.EVC.state_engine import initialize_audiences, update_audience_state
+
+        agent = initialize_audiences(SmartStartOptions(presentation_title='Review', audience_count=10), 18)[0]
+        agent.profile = agent.profile.model_copy(update={'critical_bias': .50})
+
+        def observe(prior, content_valence):
+            agent.state = AudienceState(E=.20, V=prior, C=.15)
+            return update_audience_state(agent, AudienceState(E=.37, V=content_valence, C=0),
+                                         .5, .5, study_population=True, speech_duration_s=1.2,
+                                         content_valence=content_valence)[0].V
+
+        self.assertGreater(observe(0, -.44), -.34)
+        self.assertLess(observe(0, -.80), -.45)
+        self.assertGreater(observe(.20, -.80), observe(0, -.80))
+
     def test_scored_weak_effect_is_a_validation_gap_and_a_hope_is_not(self):
         from note_taking import install_recording_evidence
         from odi.EVC.schema import MtDtEvaluation, SegmentContext, SpeechMetrics, SpeechTextResult

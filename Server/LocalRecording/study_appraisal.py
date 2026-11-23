@@ -19,6 +19,17 @@ def supported_evidence(metrics):
                     'critical_content', 'semantic_confusion', 'logical_contradiction', 'separate_response')))
 
 
+def clear_rebuttal(metrics):
+    """Strong negative evidence requires a specific unsupported inference or an explicit contradiction."""
+    if getattr(metrics, 'avg_confidence', 0.) < .80:
+        return False
+    if getattr(metrics, 'logical_contradiction', False):
+        return True
+    strength = getattr(metrics, 'argument_strength', None)
+    return (getattr(metrics, 'scored_verdict', '') == 'doubt' and
+            getattr(metrics, 'critical_issue', False) and strength is not None and strength <= -.48)
+
+
 def salient_followed_point(metrics):
     return (getattr(metrics, 'recording_intelligible', False)
             and getattr(metrics, 'avg_confidence', 0.) >= .72
@@ -71,6 +82,8 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
                 (not getattr(metrics, 'separate_response', False) or getattr(metrics, 'clarification_appraisal', False))):
             if getattr(metrics, 'logical_contradiction', False):
                 valence = min(-.80, valence)
+            elif clear_rebuttal(metrics):
+                valence = min(-.72, valence)
             elif (verdict == 'doubt' or getattr(metrics, 'critical_issue', False) or
                   getattr(metrics, 'critical_content', False)):
                 valence = min(-.60, valence)
@@ -92,6 +105,10 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
                 else:
                     if abs(valence) < .08 or (valence * preliminary >= 0 and abs(preliminary) > abs(valence)):
                         valence = preliminary or valence
+            if (valence < -.20 and evaluation.confidence < .40 and not verdict and preliminary >= 0 and
+                    not any(getattr(metrics, flag, False) for flag in (
+                        'logical_contradiction', 'critical_issue', 'critical_content', 'validation_gap'))):
+                valence = -.20
             followed = salient_followed_point(metrics)
             if followed or preliminary or verdict:
                 # Understanding is independent of agreeing, and an objection can also keep a listener engaged.
@@ -125,10 +142,10 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
             if abs(evidence) >= .38:
                 seconds = max(seconds, 2.5)
             standard = 1.15 * (agent.profile.critical_bias - .34)
-            # Clear counterevidence updates the same listener's earlier impression promptly.
-            reversing = abs(evidence) >= .38 and evidence * agent.state.V < 0
-            base_retention = (.22 if reversing and abs(evidence) >= .42 else
-                              .40 if reversing else .52 if evidence >= .50 else .55 if abs(evidence) >= .23 else .60)
+            # Evidence strength sets revision speed. The earlier impression affects the
+            # starting point, without making an initially favorable reviewer overshoot a neutral one.
+            base_retention = (.30 if evidence <= -.68 else .40 if evidence <= -.38 else
+                              .22 if evidence >= .42 else .55 if abs(evidence) >= .23 else .60)
             retain, target = ((base_retention ** (seconds / 2.5), max(-1., min(1., evidence - standard * abs(evidence))))
                               if abs(evidence) >= .08 else (.5 ** (seconds / 60.), 0.))
             state = state.model_copy(update={**changes, 'V': retain * agent.state.V + (1. - retain) * target})

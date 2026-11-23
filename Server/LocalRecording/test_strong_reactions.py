@@ -85,6 +85,16 @@ class StrongReactionTests(unittest.TestCase):
         self.assertEqual([item[:3] for item in result],
                          [('audience_01', 'Body', SKEPTICAL), ('audience_02', 'Face', SCOWL)])
 
+    def test_complete_contradiction_can_show_strong_objection_while_speech_continues(self):
+        from strong_reactions import SLOW_SHAKE
+
+        metrics = NS(logical_contradiction=True, avg_confidence=.94)
+        for score, expected in ((-.35, DISAGREE), (-.60, SLOW_SHAKE)):
+            with self.subTest(score=score):
+                result = self.apply(StrongReactions(), member(1, valence=score), 'logical_contradiction',
+                                    position='during_speech', metrics=metrics)
+                self.assertEqual(result[0][2], expected)
+
     def test_humor_uses_two_staggered_bodies_and_faces_and_respects_recording(self):
         p = StrongReactions()
         people = [member(i + 1, action='ACT_01' if i == 0 else '') for i in range(6)]

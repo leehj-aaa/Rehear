@@ -3,7 +3,7 @@
 from uuid import uuid4
 
 from odi.EVC.schema import BehaviorChoice, UnityCommand
-from study_appraisal import supported_evidence
+from study_appraisal import clear_rebuttal, supported_evidence
 
 
 DISAGREE = 'RX_19.firm_disagree'
@@ -94,6 +94,7 @@ class StrongReactions:
                     (relation == 'grounded' or strength is not None and strength >= .12))
         assessed_fit = recognition >= .75 and design_fit and state.V >= .19 and state.C >= .02 and state.E >= .15
         explicit_contradiction = getattr(metrics, 'logical_contradiction', False) and recognition >= .80
+        rebuttal = clear_rebuttal(metrics)
         grounded_doubt = (recognition >= .75 and agent.profile.critical_bias >= .40 and
                           (getattr(metrics, 'critical_issue', False) or verdict == 'doubt' and
                            (relation == 'unsupported' or strength is not None and strength <= -.19)))
@@ -110,6 +111,7 @@ class StrongReactions:
             return decision, remaining, trace
         design_response = (context.utterance_position == 'during_speech' and
                            (assessed_concern and trigger == 'critical_content' or
+                            rebuttal and bool(same_actor) and trigger in ('logical_contradiction', 'critical_content') or
                             assessed_fit and trigger in ('key_evidence', 'speech_point_approval')))
         if (context.utterance_position != 'utterance_boundary' and not design_response or evidence.is_quiet or
                 evidence.step != scheduler.last_publish_step or not 0 <= now - context.client_time_s <= 2.5):
@@ -139,7 +141,8 @@ class StrongReactions:
         strong, face = '', ''
         negative_event = trigger in ('logical_contradiction', 'critical_content', 'support_followup_doubted')
         if (trigger == 'logical_contradiction' and (explicit_contradiction or state.V <= -.34) or
-                trigger in ('critical_content', 'support_followup_doubted') and grounded_doubt and state.V <= -.34):
+                trigger in ('critical_content', 'support_followup_doubted') and
+                (grounded_doubt and state.V <= -.34 or rebuttal and state.V <= -.26)):
             strong, face = DISAGREE, SCOWL
         elif (trigger in ('critical_content', 'support_followup_doubted') and
                 (grounded_doubt or assessed_concern or state.V <= -.20 and getattr(metrics, 'validation_gap', False))):
@@ -159,13 +162,10 @@ class StrongReactions:
             return result
 
         variant = strong
-        explicit_rebuttal = (getattr(metrics, 'scored_verdict', '') == 'doubt' and
-                             getattr(metrics, 'critical_issue', False) and strength is not None and strength <= -.50)
         if strong == DISAGREE:
             if evidence.step == self.last_disagreement_step or now < self.last_slow_shake + BODY_SECONDS[SLOW_SHAKE]:
                 variant = ''
-            elif (state.V <= -.45 and getattr(metrics, 'avg_confidence', 0.) >= .80 and
-                  (getattr(metrics, 'logical_contradiction', False) or explicit_rebuttal) and
+            elif (state.V <= -.45 and rebuttal and
                   now - self.last_slow_shake >= 90 and
                   self.body_available(listener, SLOW_SHAKE, now, was_recording)):
                 variant = strong = SLOW_SHAKE
