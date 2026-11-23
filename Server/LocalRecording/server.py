@@ -20,7 +20,7 @@ import types
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
-LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v130'
+LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v131'
 APPROVAL_MOTIONS = ('RX_11.approving_nod', 'RX_12.slide_to_speaker_nod', 'EM_01.soft_approval_nod', 'AL_01.agreement_nod')
 RECORDING_APPROVAL_MOTIONS = {'ACT_09': 'RX_13.note_nod', 'ACT_01': 'RX_14.typing_nod'}
 AUTHORED_APPROVAL_SECONDS = {'RX_11.approving_nod': 4.6, 'RX_12.slide_to_speaker_nod': 5.4,
@@ -215,6 +215,7 @@ def create_app(backend, *, live_evaluator=None):
             self.last_unresolved_review = float('-inf')
             self.last_confusion_tilt = ''
             self.last_scored_approval = (0, float('-inf'))
+            self.last_content_reaction = (float('-inf'), None)
             self.pending_critical_appraisals = {}
             self.last_appraisal_followup_step = -1
             self.speech_since_quiet = 0.0
@@ -406,7 +407,53 @@ def create_app(backend, *, live_evaluator=None):
                 self.last_background_pose = now
             result = self._apply_authored_appraisal(listener, evidence, now, result)
             result = self.strong_reactions.apply(self, listener, evidence, now, result, current_action)
-            return add_contextual_face(self, listener, evidence, now, result)
+            result = add_contextual_face(self, listener, evidence, now, result)
+            return self._pace_content_reactions(evidence, now, result)
+
+        def _pace_content_reactions(self, evidence, now, result):
+            decision, commands, trace = result
+            if (not commands or evidence.is_quiet or evidence.step != self.last_publish_step or
+                    any(command.selected_behavior_id == 'ACT_08' for command in commands)):
+                return result
+            visible = {}
+            for command in commands:
+                if (command.layer in ('Body', 'Face') and
+                        not (command.selected_behavior_id or '').startswith('BL_')):
+                    visible.setdefault(command.agent_id, []).append(command)
+            if not visible:
+                return result
+            offsets = {}
+            for actor, motions in sorted(visible.items(), key=lambda item: min(c.start_time for c in item[1])):
+                requested = min(c.start_time for c in motions)
+                last_at, previous_actor = self.last_content_reaction
+                start = max(requested, last_at + .52) if actor != previous_actor else requested
+                # Keep supporting expressions close to the phrase. Preserve the main body response.
+                if start - now > 1.35:
+                    if all(c.layer != 'Body' for c in motions):
+                        offsets[actor] = None
+                        continue
+                    start = max(requested, now + 1.35)
+                offsets[actor] = start - requested
+                if start >= last_at:
+                    self.last_content_reaction = start, actor
+                member = self.listeners[actor]
+                for motion in motions:
+                    if motion.layer == 'Body' and offsets[actor] > 0:
+                        moved = motion.start_time + offsets[actor]
+                        member.agent.last_body_command_time = max(member.agent.last_body_command_time, moved)
+                        if member.action == motion.selected_behavior_id:
+                            member.action_until = max(member.action_until, moved + motion.duration)
+                        if actor in self.strong_reactions.busy_bodies:
+                            self.strong_reactions.busy_bodies[actor] = max(
+                                self.strong_reactions.busy_bodies[actor], moved + motion.duration)
+                        if motion.selected_variation_id == 'RX_24.slow_head_shake':
+                            self.strong_reactions.last_slow_shake = moved
+            paced = [command.model_copy(update={'start_time': command.start_time + offsets[command.agent_id]})
+                     if offsets.get(command.agent_id, 0.) else command
+                     for command in commands if offsets.get(command.agent_id, 0.) is not None]
+            if not paced:
+                decision.no_op_reason = 'content_reaction_spacing'
+            return decision, paced, trace
 
         def quiet_state_delta(self, seconds):
             delta = super().quiet_state_delta(seconds)
@@ -760,7 +807,7 @@ def create_app(backend, *, live_evaluator=None):
             agent = listener.agent
             direct_approval = getattr(metrics, 'scored_verdict', '') == 'approval'
             if not (direct_approval or context.utterance_position == 'utterance_boundary'
-                    and agent.state.V >= .08 and supported_evidence(metrics)):
+                    and agent.state.V >= -.12 and supported_evidence(metrics)):
                 return result
             step, at = self.last_scored_approval
             if (commands or evidence.is_quiet or getattr(metrics, 'separate_response', False) or

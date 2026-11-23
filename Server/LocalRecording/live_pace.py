@@ -367,7 +367,7 @@ class SpeechPace:
                 getattr(evidence.metrics, 'separate_response', False)):
             return result
         disengaging = delivery == 2 and not low_voice and not hesitating
-        if disengaging and (self.delivery_wps > self.SLOW_MAX or scheduler._closed_posture_full(listener) or
+        if disengaging and (self.delivery_wps > self.SLOW_MAX or scheduler._quiet_closed_posture_unavailable(listener) or
                              listener.agent.agent_id == self.delivery_first_listener):
             return result
         slow_disengaging = slow and (listener.agent.state.E <= -.16 or

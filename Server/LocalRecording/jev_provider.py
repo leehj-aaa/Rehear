@@ -945,7 +945,11 @@ class JevEvaluation:
             if relation == 'grounded_rationale':
                 relation = 'grounded' if rationale else 'none'
             anchored = (not repeated and not deliberate_humor and not complete_question and
-                        relation != 'none' and relation_confidence >= .70)
+                        evidence != 'non_content' and relation != 'none' and relation_confidence >= .70)
+            reconstructed_relation = (anchored and state.get('assembled_from_captures') and
+                                      (understandable or comprehended) and recognition >= .75 and
+                                      relation_confidence >= .72 and
+                                      not _OPEN_CAUSAL_CLAUSE.search(latest))
             for field in DIMENSIONS:
                 choice, probabilities, confidence = _choice(answers[field], SCORE_CRITERIA)
                 direct_score = choice != 'insufficient_evidence' and (evidence == 'completed_content' or
@@ -959,7 +963,7 @@ class JevEvaluation:
                 elif direct_score and (field not in ARGUMENT_FIELDS or not repeated):
                     scores[field] = sum(SCORE_VALUES[level] * weight for level, weight in probabilities.items())
                     confidences.append(confidence)
-                elif anchored and field in ARGUMENT_FIELDS and relation_confidence >= .76:
+                elif anchored and field in ARGUMENT_FIELDS and (relation_confidence >= .76 or reconstructed_relation):
                     # Relation only supplies what its criteria explicitly establish about support and inference.
                     scores[field] = _ARGUMENT_FALLBACK[relation]
                     confidences.append(relation_confidence)

@@ -13,6 +13,60 @@ class StudyAppraisalTests(unittest.TestCase):
               patch.dict('os.environ', {'TYPESAFE_API_KEY': 'study-appraisal-test'})):
             server.create_app(server.ROOT / 'Builds/ServerReview/sushisite/sushi-fast', live_evaluator='jev')
 
+    def test_grounded_verdict_can_use_authored_motion_at_neutral_valence(self):
+        from uuid import uuid4
+        from odi.EVC.schema import AudienceState, UnityCommand
+        from strong_reactions import AGREE, SKEPTICAL, StrongReactions
+
+        for trigger, relation, verdict, strength, expected in (
+            ('speech_point_approval', 'grounded', 'approval', .22, AGREE),
+            ('critical_content', 'unsupported', 'doubt', -.24, SKEPTICAL),
+            ('speech_point_approval', '', '', None, 'AL_01.agreement_nod'),
+        ):
+            with self.subTest(relation=relation):
+                state = AudienceState(E=.35, V=.02, C=.25)
+                agent = SimpleNamespace(agent_id='audience_01', state=state,
+                                        profile=SimpleNamespace(critical_bias=.46))
+                listener = SimpleNamespace(agent=agent, action='', action_until=0)
+                scheduler = SimpleNamespace(listeners={agent.agent_id: listener},
+                                            last_publish_step=1, last_evaluation_end=0.)
+                evidence = SimpleNamespace(step=1, is_quiet=False,
+                    context=SimpleNamespace(utterance_position='utterance_boundary', client_time_s=25.,
+                                            current_slide_index=0),
+                    metrics=SimpleNamespace(scored_verdict=verdict, argument_relation=relation,
+                                            argument_strength=strength, avg_confidence=.91))
+                trace = SimpleNamespace(intended_trigger=trigger)
+                body = UnityCommand(agent_id=agent.agent_id, start_time=25.1, layer='Body',
+                    action_id='body.agreement_nod', duration=1.5, sync_group=uuid4(),
+                    selected_behavior_id='AL_01', selected_variation_id='AL_01.agreement_nod',
+                    priority=60, intensity=.8, blend_mode='override')
+                _, commands, _ = StrongReactions().apply(scheduler, listener, evidence, 25.1,
+                    (SimpleNamespace(), [body], trace), ('', 0))
+                self.assertEqual(commands[0].selected_variation_id, expected)
+
+    def test_nearby_content_reactions_are_staggered_without_splitting_body_and_face(self):
+        from uuid import uuid4
+        from odi.EVC import pipeline
+        from odi.EVC.schema import SmartStartOptions, UnityCommand
+        from odi.EVC.state_engine import initialize_audiences
+
+        options = SmartStartOptions(presentation_title='Timing', audience_count=10)
+        scheduler = pipeline.AudienceReactionScheduler(initialize_audiences(options, 17), 17, .5, .5)
+        scheduler.last_publish_step = 1
+        evidence = SimpleNamespace(is_quiet=False, step=1)
+        a, b, *_ = scheduler.listeners
+        def command(actor, layer, start):
+            return UnityCommand(agent_id=actor, start_time=start, layer=layer,
+                action_id=layer.lower() + '.test', duration=1.5, sync_group=uuid4(), priority=60,
+                intensity=.8, selected_behavior_id='CT_01', selected_variation_id='CT_01.comprehension_nod',
+                blend_mode='override')
+        first = [command(a, 'Body', 25.1)]
+        scheduler._pace_content_reactions(evidence, 25., (SimpleNamespace(), first, None))
+        second = [command(b, 'Face', 25.3), command(b, 'Body', 25.4)]
+        _, spaced, _ = scheduler._pace_content_reactions(evidence, 25.2, (SimpleNamespace(), second, None))
+        self.assertAlmostEqual(spaced[0].start_time, 25.62)
+        self.assertAlmostEqual(spaced[1].start_time - spaced[0].start_time, .10)
+
     def test_gaze_changes_engagement_without_changing_the_content_verdict(self):
         from odi.EVC.schema import MtDtEvaluation
         from odi.EVC.state_engine import compute_study_speech_delta

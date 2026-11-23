@@ -3,6 +3,7 @@
 from uuid import uuid4
 
 from odi.EVC.schema import BehaviorChoice, UnityCommand
+from study_appraisal import supported_evidence
 
 
 DISAGREE = 'RX_19.firm_disagree'
@@ -83,7 +84,17 @@ class StrongReactions:
         if same_actor and trigger in REVIEW_TRIGGERS and state.C <= .10:
             self.reviews[key] = (now, context.current_slide_index, state.C, evidence.step)
         verdict = getattr(metrics, 'scored_verdict', '')
-        if (trigger == 'speech_point_approval' and verdict == 'approval' and state.V >= .34 and
+        recognition = getattr(metrics, 'avg_confidence', 0.)
+        relation = getattr(metrics, 'argument_relation', '')
+        strength = getattr(metrics, 'argument_strength', None)
+        approval = (recognition >= .75 and state.V >= -.12 and
+                    (verdict == 'approval' or supported_evidence(metrics)) and
+                    (relation == 'grounded' or strength is not None and strength >= .12))
+        explicit_contradiction = getattr(metrics, 'logical_contradiction', False) and recognition >= .80
+        grounded_doubt = (recognition >= .75 and agent.profile.critical_bias >= .40 and
+                          (getattr(metrics, 'critical_issue', False) or verdict == 'doubt' and
+                           (relation == 'unsupported' or strength is not None and strength <= -.19)))
+        if (trigger == 'speech_point_approval' and approval and
                 context.utterance_position == 'during_speech' and same_actor and
                 self.body_available(listener, AGREE, now, was_recording) and AGREE not in self.alternate):
             self.pending_approval[key] = (evidence.step, context.current_slide_index, now)
@@ -111,18 +122,17 @@ class StrongReactions:
                 return result
             if getattr(metrics, 'logical_contradiction', False):
                 trigger = 'logical_contradiction'
-            elif state.V <= -.12 and any(getattr(metrics, tag, False) for tag in ('critical_issue', 'validation_gap', 'critical_content')):
+            elif grounded_doubt or state.V <= -.12 and any(getattr(metrics, tag, False) for tag in ('critical_issue', 'validation_gap', 'critical_content')):
                 trigger = 'critical_content'
-            elif (verdict == 'approval' and state.V >= .34) or applies_pending:
+            elif approval or applies_pending:
                 trigger = 'speech_point_approval'
         strong, face = '', ''
         negative_event = trigger in ('logical_contradiction', 'critical_content', 'support_followup_doubted')
-        if (trigger == 'logical_contradiction' or trigger in ('critical_content', 'support_followup_doubted') and
-                (state.V <= -.34 or was_recording and state.V <= -.12)):
+        if (trigger == 'logical_contradiction' and (explicit_contradiction or state.V <= -.34) or
+                trigger in ('critical_content', 'support_followup_doubted') and grounded_doubt and state.V <= -.34):
             strong, face = DISAGREE, SCOWL
-        elif (trigger in ('critical_content', 'support_followup_doubted') and state.V <= -.20 and
-                (verdict == 'doubt' or getattr(metrics, 'argument_relation', '') == 'unsupported' or
-                 getattr(metrics, 'validation_gap', False))):
+        elif (trigger in ('critical_content', 'support_followup_doubted') and
+                (grounded_doubt or state.V <= -.20 and getattr(metrics, 'validation_gap', False))):
             strong, face = SKEPTICAL, SCOWL
         elif trigger in ('speech_point_approval', 'support_followup_acknowledged'):
             if (prior and prior[1] == context.current_slide_index and prior[3] < evidence.step and
@@ -130,13 +140,12 @@ class StrongReactions:
                     (state.C >= -.05 or state.C - prior[2] >= .10) and
                     (getattr(metrics, 'supported_point', False) or verdict == 'approval')):
                 strong, face = REALIZATION, RECOGNITION
-            elif (verdict == 'approval' and state.V >= .34) or applies_pending:
+            elif approval or applies_pending:
                 strong, face = AGREE, RECOGNITION
         if not strong and not (negative_event and same_actor):
             return result
 
         variant = strong
-        strength = getattr(metrics, 'argument_strength', None)
         explicit_rebuttal = (getattr(metrics, 'scored_verdict', '') == 'doubt' and
                              getattr(metrics, 'critical_issue', False) and strength is not None and strength <= -.50)
         if strong == DISAGREE:
