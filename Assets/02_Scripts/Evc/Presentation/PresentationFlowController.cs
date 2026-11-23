@@ -840,6 +840,28 @@ namespace Rehear.Evc.Presentation
 			SetState(PresentationFlowState.Starting, string.Empty);
 			try
 			{
+				updateService?.Dispose();
+				updateService = null;
+				questionService = null;
+				reportService = null;
+				CurrentReport = null;
+				Questions = Array.Empty<GeneratedQuestion>();
+				liveAudienceReply = false;
+				liveHesitationSignal = null;
+				sendQuietEvidence = false;
+				if (study?.Condition == "B")
+				{
+					phase = "control_replay_local";
+					apiClient = null;
+					sessionService = null;
+					// Keep local pause detection for the shared gaze prompt and audio playback.
+					await StartRoundMicrophoneAsync(attempt, startup, cancellationToken);
+					audioCapture.DiscardPendingSamples();
+					RecordAudienceSeats(FindFirstObjectByType<AudienceSeating>());
+					audienceCoordinator?.SetServerMode(enabled: true);
+					StartRoundClock(attempt, startup, "control_replay_local");
+					return;
+				}
 				if (environmentConfig == null)
 				{
 					throw new InvalidOperationException("EVC 환경 설정이 없습니다.");
@@ -869,12 +891,6 @@ namespace Rehear.Evc.Presentation
 						startup_elapsed_sec = startup.Elapsed.TotalSeconds
 					});
 				}
-				updateService?.Dispose();
-				updateService = null;
-				questionService = null;
-				Questions = Array.Empty<GeneratedQuestion>();
-				presentationFinalizedForQuestions = false;
-				liveAudienceReply = false;
 				apiClient = new UnityWebRequestEvcApiClient(environmentConfig);
 				sessionService = new EvcSessionService(apiClient, PresentationSessionContext.Current);
 				updateService = new EvcUpdateService(apiClient, PresentationSessionContext.Current, sessionService, useRandomAudienceReactions ? null : audienceCoordinator, environmentConfig.TransientRetryCount, null, study, clock, (double at) =>
@@ -915,22 +931,8 @@ namespace Rehear.Evc.Presentation
 				});
 				questionService = new PresentationQuestionService(apiClient, PresentationSessionContext.Current, updateService, environmentConfig.TransientRetryCount);
 				reportService = new PresentationReportService(apiClient, PresentationSessionContext.Current, updateService, environmentConfig.TransientRetryCount);
-				CurrentReport = null;
 				phase = "microphone";
-				if (audioCapture == null)
-				{
-					throw new InvalidOperationException("오디오 캡처가 연결되지 않았습니다.");
-				}
-				audioCapture.ConfigureLiveTranscription(null);
-				if (!(await audioCapture.StartCaptureAsync(cancellationToken)))
-				{
-					throw new InvalidOperationException((audioCapture.PermissionState == MicrophonePermissionState.Denied) ? "마이크 권한이 거부되었습니다." : "마이크 입력을 시작하지 못했습니다. 연결과 입력 장치를 확인해 주세요.");
-				}
-				study?.Record(new StudyEvent
-				{
-					event_type = "round_start_ready", startup_phase = phase,
-					start_attempt = attempt, startup_elapsed_sec = startup.Elapsed.TotalSeconds
-				});
+				await StartRoundMicrophoneAsync(attempt, startup, cancellationToken);
 				phase = "smart_start";
 				BinaryFileDto slideFile = ((study == null) ? null : AudienceExperiment.StudySlideFile);
 				int? audienceSeed = AudienceExperiment.SeedFor(gameObject.scene.name);
@@ -1031,25 +1033,7 @@ namespace Rehear.Evc.Presentation
 					server_text_slide_count = textSlides,
 					slide_context_status = ((slideFile == null) ? "no_pdf" : ((textSlides < 0) ? "pdf_text_unverified" : ((textSlides == 0) ? "pdf_no_extractable_text" : ((textSlides < displayedSlides) ? "pdf_partial_text" : "pdf_registered"))))
 				});
-				if (study != null && (bool)seating)
-				{
-					AudienceAgent[] members = seating.members;
-					foreach (AudienceAgent agent in members)
-					{
-						AudienceSeat seat = agent.GetComponent<AudienceSeatAssignment>()?.Seat;
-						study.Record(new StudyEvent
-						{
-							event_type = "audience_seat",
-							agent_id = agent.AgentId,
-							actor_name = agent.name,
-							seat_id = seat?.SeatId,
-							has_laptop = ((bool)seat && seat.HasLaptop),
-							has_notebook = ((bool)seat && seat.HasNotebook),
-							takes_notes = ((bool)seat && seat.TakesNotes),
-							writing_instrument = (((bool)seat && seat.HasNotebook) ? (seat.UsesPencil ? "pencil" : "pen") : "none")
-						});
-					}
-				}
+				RecordAudienceSeats(seating);
 				audienceCoordinator?.SetServerMode(enabled: true);
 				if (study != null)
 				{
@@ -1070,15 +1054,7 @@ namespace Rehear.Evc.Presentation
 					})));
 					audioCapture.ConfigureLiveTranscription((int rate) => streamingClient.OpenTranscriptionStream(context.SessionId, context.SessionToken, rate, speechLanguage, onHesitationChanged, UsesSpeechPauseSegmentation && startResponse.study_settings?.llm_provider == "jev"));
 				}
-				clock.Start();
-				SetState(PresentationFlowState.Running, string.Empty);
-				study?.Record(new StudyEvent
-				{
-					event_type = "round_started",
-					start_attempt = attempt,
-					startup_elapsed_sec = startup.Elapsed.TotalSeconds,
-					audience_pacing_version = AudienceReactionCoordinator.StudyPacingVersion
-				});
+				StartRoundClock(attempt, startup);
 				if (!useRandomAudienceReactions && startResponse.independent_reactions && audienceCoordinator != null)
 				{
 					reactionCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -1156,6 +1132,56 @@ namespace Rehear.Evc.Presentation
 				SetState(PresentationFlowState.Failed, ToUserMessage(ex2));
 				throw;
 			}
+		}
+
+		private async Task StartRoundMicrophoneAsync(int attempt, Stopwatch startup, CancellationToken cancellationToken)
+		{
+			if (!audioCapture)
+				throw new InvalidOperationException("오디오 캡처가 연결되지 않았습니다.");
+			audioCapture.ConfigureLiveTranscription(null);
+			if (!await audioCapture.StartCaptureAsync(cancellationToken))
+				throw new InvalidOperationException(audioCapture.PermissionState == MicrophonePermissionState.Denied
+					? "마이크 권한이 거부되었습니다."
+					: "마이크 입력을 시작하지 못했습니다. 연결과 입력 장치를 확인해 주세요.");
+			study?.Record(new StudyEvent
+			{
+				event_type = "round_start_ready", startup_phase = "microphone",
+				start_attempt = attempt, startup_elapsed_sec = startup.Elapsed.TotalSeconds
+			});
+		}
+
+		private void RecordAudienceSeats(AudienceSeating seating)
+		{
+			if (study == null || !seating) return;
+			foreach (AudienceAgent agent in seating.members)
+			{
+				AudienceSeat seat = agent.GetComponent<AudienceSeatAssignment>()?.Seat;
+				study.Record(new StudyEvent
+				{
+					event_type = "audience_seat",
+					agent_id = agent.AgentId,
+					actor_name = agent.name,
+					seat_id = seat?.SeatId,
+					has_laptop = seat && seat.HasLaptop,
+					has_notebook = seat && seat.HasNotebook,
+					takes_notes = seat && seat.TakesNotes,
+					writing_instrument = seat && seat.HasNotebook ? (seat.UsesPencil ? "pencil" : "pen") : "none"
+				});
+			}
+		}
+
+		private void StartRoundClock(int attempt, Stopwatch startup, string source = null)
+		{
+			clock.Start();
+			SetState(PresentationFlowState.Running, string.Empty);
+			study?.Record(new StudyEvent
+			{
+				event_type = "round_started",
+				source = source,
+				start_attempt = attempt,
+				startup_elapsed_sec = startup.Elapsed.TotalSeconds,
+				audience_pacing_version = AudienceReactionCoordinator.StudyPacingVersion
+			});
 		}
 
 		private Func<bool> FilterStudyReactionCommands(AudienceReactionResponse response)

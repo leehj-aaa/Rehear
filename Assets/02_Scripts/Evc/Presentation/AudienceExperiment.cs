@@ -166,26 +166,23 @@ namespace Rehear.Evc.Presentation
 			    !localServer.IsLoopback)
 				return;
 			studyDeckPreparationStarted = true;
-			_ = PrepareStudyDecksAsync(Study, studySlideFiles, localServer);
+			int linkedDeckIndex = firstScene == "Scene_02_Presentation_Random" ? 1 : 0;
+			_ = PrepareStudyDeckAsync(Study, studySlideFiles[linkedDeckIndex], linkedDeckIndex, localServer);
 #endif
 		}
 
-		private static async Task PrepareStudyDecksAsync(StudyRecorder study, BinaryFileDto[] decks, Uri localServer)
+		private static async Task PrepareStudyDeckAsync(StudyRecorder study, BinaryFileDto deck, int index, Uri localServer)
 		{
-			for (int i = 0; i < decks.Length && ReferenceEquals(Study, study) && !Aborted; i++)
+			if (deck?.IsValid != true || !ReferenceEquals(Study, study) || Aborted) return;
+			try
 			{
-				var deck = decks[i];
-				if (deck?.IsValid != true || (i != 0 && ReferenceEquals(deck, decks[0]))) continue;
-				try
-				{
-					await UnityWebRequestEvcApiClient.PrepareStudyDeckAsync(localServer, deck, System.Threading.CancellationToken.None);
-					if (ReferenceEquals(Study, study) && !Aborted)
-						study.Record(new StudyEvent { event_type = "study_deck_prepared", step = i + 1 });
-				}
-				catch (EvcApiException error)
-				{
-					Debug.LogWarning("[Study] Background slide preparation unavailable: " + error.ErrorCode);
-				}
+				await UnityWebRequestEvcApiClient.PrepareStudyDeckAsync(localServer, deck, System.Threading.CancellationToken.None);
+				if (ReferenceEquals(Study, study) && !Aborted)
+					study.Record(new StudyEvent { event_type = "study_deck_prepared", step = index + 1 });
+			}
+			catch (EvcApiException error)
+			{
+				Debug.LogWarning("[Study] Background slide preparation unavailable: " + error.ErrorCode);
 			}
 		}
 
