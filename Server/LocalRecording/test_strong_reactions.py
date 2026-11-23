@@ -10,7 +10,8 @@ from odi.EVC.schema import AudienceState, SegmentContext, UnityCommand
 
 
 def member(slot, *, valence=0., clarity=.3, action=''):
-    return NS(agent=NS(agent_id=f"audience_{slot:02d}", state=AudienceState(E=.32, V=valence, C=clarity)),
+    return NS(agent=NS(agent_id=f"audience_{slot:02d}", state=AudienceState(E=.32, V=valence, C=clarity),
+                       profile=NS(critical_bias=.50)),
               action=action, action_until=160. if action else 0., next_at=1.)
 
 
@@ -36,7 +37,7 @@ class StrongReactionTests(unittest.TestCase):
         self.assertEqual([item[:3] for item in result], [('audience_01', 'Body', DISAGREE), ('audience_02', 'Face', SCOWL)])
         self.assertEqual((writer.action, writer.action_until), ('ACT_09', 160.))
         result = self.apply(StrongReactions(), writer, 'utterance_boundary', original=False,
-                            metrics=NS(critical_issue=True))
+                            metrics=NS(critical_issue=True, avg_confidence=.90))
         self.assertEqual([item[:3] for item in result], [('audience_02', 'Face', SCOWL)])
 
     def test_skepticism_requires_a_doubt_at_boundary_and_alternates(self):
@@ -46,11 +47,13 @@ class StrongReactionTests(unittest.TestCase):
         self.assertEqual(self.apply(p, member(2, valence=-.28), 'critical_content', position='during_speech',
                                     metrics=NS(scored_verdict='doubt'))[0][2], 'EM_09.still_scrutiny')
         self.assertEqual(self.apply(p, member(3, valence=-.24), 'critical_content',
-                                    metrics=NS(scored_verdict='doubt'))[0][2], SKEPTICAL)
+                                    metrics=NS(scored_verdict='doubt', argument_relation='unsupported',
+                                               avg_confidence=.90))[0][2], SKEPTICAL)
         self.assertEqual(self.apply(p, member(4, valence=-.25), 'critical_content',
                                     metrics=NS(scored_verdict='doubt'), now=107.)[0][2], 'EM_09.still_scrutiny')
         self.assertEqual(self.apply(p, member(3, valence=-.24), 'critical_content',
-                                    metrics=NS(scored_verdict='doubt'), now=130.)[0][2], 'EM_09.still_scrutiny')
+                                    metrics=NS(scored_verdict='doubt', argument_relation='unsupported',
+                                               avg_confidence=.90), now=130.)[0][2], 'EM_09.still_scrutiny')
 
     def test_realization_requires_the_same_listener_to_resolve_recent_difficulty(self):
         p = StrongReactions()
@@ -70,7 +73,8 @@ class StrongReactionTests(unittest.TestCase):
         self.assertEqual(self.apply(StrongReactions(), primary, 'speech_point_approval',
                                     metrics=NS(supported_point=True))[0][2], 'EM_09.still_scrutiny')
         result = self.apply(StrongReactions(), primary, 'speech_point_approval',
-                            metrics=NS(scored_verdict='approval'), others=(typist,))
+                            metrics=NS(scored_verdict='approval', argument_relation='grounded',
+                                       avg_confidence=.90), others=(typist,))
         self.assertEqual([item[:3] for item in result], [('audience_01', 'Body', AGREE), ('audience_02', 'Face', RECOGNITION)])
 
     def test_humor_uses_two_staggered_bodies_and_faces_and_respects_recording(self):
@@ -87,7 +91,8 @@ class StrongReactionTests(unittest.TestCase):
     def test_recognized_approval_waits_for_the_next_clear_boundary(self):
         p, listener = StrongReactions(), member(1, valence=.40)
         self.assertEqual(self.apply(p, listener, 'speech_point_approval', position='during_speech',
-                                    metrics=NS(scored_verdict='approval')), [])
+                                    metrics=NS(scored_verdict='approval', argument_relation='grounded',
+                                               avg_confidence=.90)), [])
         self.assertEqual(self.apply(p, listener, 'utterance_boundary', now=101., step=13, slide=4,
                                     metrics=NS(understood_point=True), original=False), [])
         result = self.apply(p, listener, 'utterance_boundary', now=101., step=13,

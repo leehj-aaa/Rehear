@@ -115,6 +115,20 @@ class ContextualFaceTests(unittest.TestCase):
         reply = add_contextual_face(scheduler, listener, evidence, 22.8, result)
         self.assertEqual(reply[1][-1].selected_behavior_id, 'FX_08')
 
+    def test_two_serious_looks_can_follow_a_method_explanation(self):
+        from live_contextual_face import add_contextual_face
+
+        flags = dict(proposal_review='implementation')
+        listener, scheduler, evidence, first_result = self.fixture(E=.23, **flags)
+        listener.action, listener.action_until = 'EM_09', 24.0
+        first = add_contextual_face(scheduler, listener, evidence, 20.1, first_result)
+        self.assertEqual(first[1][-1].selected_behavior_id, 'FX_08')
+
+        peer, _, _, second_result = self.fixture(E=.26, **flags)
+        peer.agent.agent_id = 'audience_02'
+        second = add_contextual_face(scheduler, peer, evidence, 20.7, second_result)
+        self.assertEqual(second[1][-1].selected_behavior_id, 'FX_13')
+
     @staticmethod
     def fixture(*, critical_bias=.55, E=.1, V=0., C=.2, **flags):
         listener = SimpleNamespace(action_until=0., agent=SimpleNamespace(agent_id='audience_01',

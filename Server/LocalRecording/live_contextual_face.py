@@ -11,8 +11,10 @@ from odi.EVC.schema import UnityCommand
 
 from live_appraisal import VERDICT_CUES, SCRUTINY_BIAS_MIN
 from study_appraisal import preliminary_appraisal
+from strong_reactions import BODY_SECONDS, SCOWL
 
 
+SURPRISE = 'FX_01.brow_surprise'
 INTEREST = 'FX_05.brow_flash'
 ASSENT = 'FX_06.faint_smile'
 THINKING = 'FX_07.lip_purse_think'
@@ -20,10 +22,11 @@ SCRUTINY = 'FX_08.brow_knit_focus'
 CHECKING_NOTES = 'FX_09.assess_squint'
 DOUBT = 'FX_11.corner_doubt'
 ABSORBED = 'FX_13.absorbed_focus'
-REVIEW_FACES = {THINKING, SCRUTINY, CHECKING_NOTES, DOUBT}
+REVIEW_FACES = {THINKING, SCRUTINY, CHECKING_NOTES, DOUBT, ABSORBED, SCOWL}
 POINT_MAX_AGE = 3.2
 ROOM_FACE_GAP = 2.6
 POINT_JOIN_GAP = .45
+SERIOUS_LISTENING_POSES = {'EM_09', 'CT_02', 'CT_05'}
 
 # The speech evidence proposes a look; the listener's own E/V/C decides whether this listener wears it.
 ASSENT_MIN_VALENCE = -.05      # a listener leaning against the talk does not smile at a supported point
@@ -90,11 +93,13 @@ def add_contextual_face(scheduler, listener, evidence, now, result):
     if any(command.layer == 'Face' for command in own):
         return result
     body = next((command for command in own if command.layer == 'Body'), None)
-    if body and body.selected_behavior_id in ('ACT_02', 'ACT_03', 'ACT_04', 'ACT_08', 'ACT_10', 'ACT_12', 'QS_01'):
+    if body and (body.selected_variation_id in BODY_SECONDS or
+                 body.selected_behavior_id in ('ACT_02', 'ACT_03', 'ACT_04', 'ACT_08', 'ACT_10', 'ACT_12', 'QS_01')):
         return result
     writing = (body is not None and body.selected_behavior_id in ('ACT_01', 'ACT_09') or
                body is None and listener.action_until > now and getattr(listener, 'action', '') in ('ACT_01', 'ACT_09'))
-    if body is None and listener.action_until > now and not writing:
+    active_pose = getattr(listener, 'action', '')
+    if body is None and listener.action_until > now and not writing and active_pose not in SERIOUS_LISTENING_POSES:
         return result
 
     cue = getattr(metrics, 'recording_cue', '')
@@ -103,7 +108,9 @@ def add_contextual_face(scheduler, listener, evidence, now, result):
     supported = getattr(metrics, 'supported_point', False)
     verdict = getattr(metrics, 'scored_verdict', '')
     preliminary = preliminary_appraisal(metrics)
-    important = cue in VERDICT_CUES
+    important = cue in VERDICT_CUES or bool(getattr(metrics, 'proposal_review', '') or
+                                           getattr(metrics, 'basis_review', '') or
+                                           getattr(metrics, 'design_appraisal', ''))
     if (verdict == 'doubt' or getattr(metrics, 'logical_contradiction', False) or
             getattr(metrics, 'critical_issue', False) or getattr(metrics, 'critical_content', False) or
             relation == 'unsupported' or (relation == 'limited' and strength is not None and strength <= -.12) or
@@ -124,6 +131,9 @@ def add_contextual_face(scheduler, listener, evidence, now, result):
         face, signal, valence = SCRUTINY, 'focused_on_important_point', 'neutral'
     elif cue in ('key_evidence', 'result'):
         face, signal, valence = INTEREST, 'concrete_evidence_or_result', 'neutral'
+    elif (cue == 'definition' and getattr(metrics, 'understood_point', False) and
+            agent.state.E >= .25 and agent.state.C >= .03):
+        face, signal, valence = ABSORBED, 'following_definition', 'neutral'
     elif (cue == 'key_claim' and relation != 'grounded' or getattr(metrics, 'basis_review', '') or
           getattr(metrics, 'proposal_review', '') or getattr(metrics, 'analytical_review', False)):
         face, signal, valence = SCRUTINY, 'claim_to_review', 'neutral'
@@ -134,18 +144,33 @@ def add_contextual_face(scheduler, listener, evidence, now, result):
     if fitted is None:
         return result
     face, signal, valence = fitted
+    state = agent.state
+    if face == ASSENT and cue == 'result' and verdict == 'approval' and state.V >= .30 and state.E >= .18:
+        face, signal = SURPRISE, 'strongly_supported_result'
+    if (face == SCRUTINY and important and state.E >= .18 and state.C >= -.12 and
+            ABSORBED_VALENCE[0] <= state.V < ABSORBED_VALENCE[1] and
+            (getattr(metrics, 'proposal_review', '') or getattr(metrics, 'basis_review', ''))):
+        face = ABSORBED if SCRUTINY in faces_at_point[1] or state.E >= ABSORBED_MIN_ENGAGEMENT else SCRUTINY
+    strong = getattr(scheduler, 'strong_reactions', None)
+    show_scowl = (strong is not None and face == DOUBT and state.V <= -.30 and
+                  (verdict == 'doubt' or getattr(metrics, 'critical_issue', False) or
+                   getattr(metrics, 'logical_contradiction', False)) and strong.available(listener, SCOWL, now))
+    if show_scowl:
+        face, signal = SCOWL, 'specific_contradiction_or_weak_support'
     if joining and (not important or face == faces_at_point[1][0] or
                     not ({face, faces_at_point[1][0]} & REVIEW_FACES)):
         return result
 
     # Distribute the evaluative looks towards the more analytical listeners.
-    if face in REVIEW_FACES and not writing and agent.profile.critical_bias < (.42 if face == DOUBT else .32):
+    if face in REVIEW_FACES and face != ABSORBED and not writing and agent.profile.critical_bias < (.42 if face in (DOUBT, SCOWL) else .32):
         return result
     command = UnityCommand(agent_id=agent.agent_id, start_time=body.start_time if body else now, layer='Face',
-        action_id='face.' + face.split('.', 1)[1], duration=2.4,
+        action_id='face.' + face.split('.', 1)[1], duration=3.4 if show_scowl else 2.4,
         sync_group=body.sync_group if body else uuid4(), selected_behavior_id=face.split('.')[0],
         selected_variation_id=face, priority=max(63, body.priority + 1) if body else 56,
         blend_mode='additive', intensity=.87 if face in (INTEREST, ASSENT) else .90 if face == ABSORBED else .94)
+    if show_scowl:
+        strong.last_variant[agent.agent_id, SCOWL] = strong.last_strong[agent.agent_id] = now
     scheduler.last_contextual_face = evidence.step, now
     scheduler.contextual_face_by_listener[agent.agent_id] = now
     scheduler.contextual_faces_at_point = (evidence.step, (*faces_at_point[1], face) if joining else (face,))

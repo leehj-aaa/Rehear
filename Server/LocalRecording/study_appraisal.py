@@ -64,6 +64,7 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
         result = base_delta(evaluation.model_copy(update={'delivery': delivery}), metrics)
         content = result.content
         valence = content.V
+        engagement, clarity = result.common.E, result.common.C
         verdict = getattr(metrics, 'scored_verdict', '')
         preliminary = preliminary_appraisal(metrics)
         if (getattr(metrics, 'recording_intelligible', False) and
@@ -91,8 +92,18 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
                 else:
                     if abs(valence) < .08 or (valence * preliminary >= 0 and abs(preliminary) > abs(valence)):
                         valence = preliminary or valence
+            followed = salient_followed_point(metrics)
+            if followed or preliminary or verdict:
+                # Understanding is independent of agreeing, and an objection can also keep a listener engaged.
+                engagement = max(engagement, .37)
+            if getattr(metrics, 'semantic_confusion', False):
+                clarity = min(clarity, -.56)
+            elif getattr(metrics, 'comprehension_effort', False):
+                clarity = min(clarity, -.29)
+            elif followed:
+                clarity = max(clarity, .40)
         return result.model_copy(update={
-            'common': result.common.model_copy(update={'V': .85 * valence}),
+            'common': result.common.model_copy(update={'E': engagement, 'V': .85 * valence, 'C': clarity}),
             'content': content.model_copy(update={'V': valence}),
             'delivery': result.delivery.model_copy(update={'V': 0.0}),
         })
@@ -104,6 +115,12 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
         evidence = options.get('content_valence', 0.)
         seconds = options.get('speech_duration_s')
         if study_population and seconds and seconds > 0:
+            changes = {}
+            for axis, threshold, multiplier in (('E', .30, 1.65), ('C', .28, 1.85)):
+                if abs(getattr(delta, axis)) >= threshold:
+                    prior = getattr(agent.state, axis)
+                    observed = getattr(state, axis)
+                    changes[axis] = min(1., max(-1., prior + multiplier * (observed - prior)))
             # A clear content judgment should register even in a short capture.
             if abs(evidence) >= .38:
                 seconds = max(seconds, 2.5)
@@ -114,7 +131,7 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
                               .40 if reversing else .52 if evidence >= .50 else .55 if abs(evidence) >= .23 else .60)
             retain, target = ((base_retention ** (seconds / 2.5), max(-1., min(1., evidence - standard * abs(evidence))))
                               if abs(evidence) >= .08 else (.5 ** (seconds / 60.), 0.))
-            state = state.model_copy(update={'V': retain * agent.state.V + (1. - retain) * target})
+            state = state.model_copy(update={**changes, 'V': retain * agent.state.V + (1. - retain) * target})
         return state, sensitivity
 
     pipeline.compute_study_speech_delta = state_engine.compute_study_speech_delta = speech_delta if enabled else base_delta
