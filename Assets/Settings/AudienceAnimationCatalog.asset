@@ -142671,3 +142671,17 @@ MonoBehaviour:
         m_PreInfinity: 2
         m_PostInfinity: 2
         m_RotationOrder: 4
+  - variationId: RX_25.pen_check_look_up
+    maleClip: {fileID: -623603649343465320, guid: fef220e1541d40a7a4f5264e6fb30027, type: 3}
+    femaleClip: {fileID: -623603649343465320, guid: 5d289997502d44d287d5e0e1f1362460, type: 3}
+    oneShot: 1
+    blendInSeconds: 0.27
+    blendOutSeconds: 0.34
+    startsNeutral: 0
+    upperBodyOnly: 1
+    malePoseHoldRange: {x: 0, y: 0}
+    femalePoseHoldRange: {x: 0, y: 0}
+    maleComprehensionCueTime: 0
+    femaleComprehensionCueTime: 0
+    maleFace: []
+    femaleFace: []
