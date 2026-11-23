@@ -109,6 +109,38 @@ class StudyAppraisalTests(unittest.TestCase):
         metrics.separate_response = True
         self.assertEqual(compute_study_speech_delta(facing, metrics).content.V, 0.)
 
+    def test_same_listener_changes_valence_with_repair_and_counterevidence(self):
+        from odi.EVC.schema import AudienceState, MtDtEvaluation, SmartStartOptions
+        from odi.EVC.state_engine import compute_study_speech_delta, initialize_audiences, update_audience_state
+
+        assessment = MtDtEvaluation.model_validate({
+            'move': 'Rationale', 'segment_note': 'test', 'short_reason': '',
+            'content': dict(organization=0, supporting_material=0, central_message=0, cer_validity=0),
+            'delivery': dict(language_clarity=.2, vocal_delivery=.2, gaze_delivery=0, slide_speech_alignment=0),
+            'missing_inputs': ['supporting_material', 'cer_validity'],
+        })
+        agent = initialize_audiences(SmartStartOptions(presentation_title='Review', audience_count=10), 18)[0]
+        agent.state = AudienceState(E=0, V=0, C=0)
+        agent.profile = agent.profile.model_copy(update={'critical_bias': .34})
+        metrics = SimpleNamespace(recording_intelligible=True, understood_point=True, avg_confidence=.92,
+                                  word_count=3, scored_verdict='', recording_cue='key_claim', basis_review='')
+        def observe():
+            delta = compute_study_speech_delta(assessment, metrics)
+            agent.state, _ = update_audience_state(agent, delta.common, .5, .5, study_population=True,
+                                                    speech_duration_s=1.2, content_valence=delta.content.V)
+            return agent.state.V
+
+        self.assertEqual(observe(), 0.)
+        metrics.basis_review = 'mechanism_to_outcome'
+        self.assertGreater(observe(), .05)
+        metrics.basis_review = 'unverified_design_effect'
+        self.assertLess(observe(), -.02)
+        metrics.scored_verdict = 'doubt'
+        self.assertLess(observe(), -.2)
+        metrics.basis_review = ''
+        metrics.scored_verdict = 'approval'
+        self.assertGreater(observe(), .2)
+
     def test_judged_content_moves_listeners_differently_and_by_spoken_duration(self):
         from odi.EVC.schema import AudienceState, SmartStartOptions
         from odi.EVC.state_engine import initialize_audiences, update_audience_state

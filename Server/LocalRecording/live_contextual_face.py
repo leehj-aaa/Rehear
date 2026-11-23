@@ -10,6 +10,7 @@ from uuid import uuid4
 from odi.EVC.schema import UnityCommand
 
 from live_appraisal import VERDICT_CUES, SCRUTINY_BIAS_MIN
+from study_appraisal import preliminary_appraisal
 
 
 INTEREST = 'FX_05.brow_flash'
@@ -101,10 +102,12 @@ def add_contextual_face(scheduler, listener, evidence, now, result):
     strength = getattr(metrics, 'argument_strength', None)
     supported = getattr(metrics, 'supported_point', False)
     verdict = getattr(metrics, 'scored_verdict', '')
+    preliminary = preliminary_appraisal(metrics)
     important = cue in VERDICT_CUES
     if (verdict == 'doubt' or getattr(metrics, 'logical_contradiction', False) or
             getattr(metrics, 'critical_issue', False) or getattr(metrics, 'critical_content', False) or
-            relation == 'unsupported' or (relation == 'limited' and strength is not None and strength <= -.12)):
+            relation == 'unsupported' or (relation == 'limited' and strength is not None and strength <= -.12) or
+            preliminary <= -.26 and agent.profile.critical_bias >= SCRUTINY_BIAS_MIN and agent.state.V <= -.06):
         face, signal, valence = DOUBT, 'weak_or_conflicting_support', 'mild_negative'
     elif getattr(metrics, 'semantic_confusion', False) or getattr(metrics, 'comprehension_effort', False):
         face, signal, valence = THINKING, 'unclear_explanation', 'neutral'
@@ -112,6 +115,8 @@ def add_contextual_face(scheduler, listener, evidence, now, result):
         face, signal, valence = CHECKING_NOTES, 'reviewing_recorded_point', 'neutral'
     elif verdict == 'approval' or supported and relation != 'limited' and (strength is None or strength >= 0):
         face, signal, valence = ASSENT, 'supported_claim', 'positive'
+    elif preliminary > 0 and agent.profile.critical_bias < .40 and agent.state.V >= .08:
+        face, signal, valence = INTEREST, 'concrete_explained_mechanism', 'mild_positive'
     elif important and agent.profile.critical_bias >= SCRUTINY_BIAS_MIN:
         face, signal, valence = SCRUTINY, 'focused_on_important_point', 'neutral'
     elif cue in ('key_evidence', 'result'):

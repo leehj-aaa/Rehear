@@ -3,6 +3,15 @@
 from functools import wraps
 
 
+OPEN_EVIDENCE_GAPS = {
+    'open_grounds': -.27,
+    'claim_scope': -.23,
+    'measurement_to_inference': -.30,
+    'method_assumption': -.26,
+    'unverified_design_effect': -.32,
+}
+
+
 def supported_evidence(metrics):
     return (getattr(metrics, 'supported_point', False) and getattr(metrics, 'avg_confidence', 0.) >= .75 and
             getattr(metrics, 'argument_relation', '') not in ('limited', 'unsupported') and
@@ -17,6 +26,24 @@ def salient_followed_point(metrics):
             and getattr(metrics, 'recording_cue', '') in ('key_claim', 'key_evidence', 'result')
             and not any(getattr(metrics, flag, False) for flag in (
                 'hesitation_only', 'unfinished_preface', 'semantic_confusion', 'separate_response')))
+
+
+def preliminary_appraisal(metrics):
+    """A specific mechanism or an identifiable gap can matter before a full verdict."""
+    if (not getattr(metrics, 'recording_intelligible', False) or
+            not getattr(metrics, 'understood_point', False) or getattr(metrics, 'avg_confidence', 0.) < .72 or
+            any(getattr(metrics, flag, False) for flag in (
+                'hesitation_only', 'unfinished_preface', 'semantic_confusion', 'separate_response'))):
+        return 0.
+    basis = getattr(metrics, 'basis_review', '')
+    if basis in OPEN_EVIDENCE_GAPS:
+        return OPEN_EVIDENCE_GAPS[basis]
+    if (basis == 'mechanism_to_outcome' and
+            (getattr(metrics, 'proposal_review', '') == 'implementation' or
+             getattr(metrics, 'recording_cue', '') in ('key_claim', 'key_evidence')) and
+            getattr(metrics, 'argument_relation', '') not in ('unsupported', 'limited')):
+        return .28
+    return 0.
 
 
 def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
@@ -51,6 +78,8 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
                     # A completed, explicitly supported argument can outrank a weak prior.
                     # Generic understanding alone cannot take this path.
                     valence = max(.56, valence)
+                elif abs(valence) < .08:
+                    valence = preliminary_appraisal(metrics) or valence
         return result.model_copy(update={
             'common': result.common.model_copy(update={'V': .85 * valence}),
             'content': content.model_copy(update={'V': valence}),
@@ -68,7 +97,9 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
             if abs(evidence) >= .38:
                 seconds = max(seconds, 2.5)
             standard = 1.15 * (agent.profile.critical_bias - .34)
-            base_retention = .52 if evidence >= .50 else .60
+            # Clear counterevidence updates the same listener's earlier impression promptly.
+            reversing = abs(evidence) >= .38 and evidence * agent.state.V < 0
+            base_retention = .40 if reversing else .52 if evidence >= .50 else .55 if abs(evidence) >= .23 else .60
             retain, target = ((base_retention ** (seconds / 2.5), max(-1., min(1., evidence - standard * abs(evidence))))
                               if abs(evidence) >= .08 else (.5 ** (seconds / 60.), 0.))
             state = state.model_copy(update={'V': retain * agent.state.V + (1. - retain) * target})
