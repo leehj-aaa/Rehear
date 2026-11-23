@@ -115,6 +115,14 @@ class StudyAppraisalTests(unittest.TestCase):
         self.assertAlmostEqual(shared[0].start_time, 25.3)
         self.assertAlmostEqual(shared[1].start_time, 25.4)
 
+        # A previously scheduled review/recording motion must not strand the first
+        # understanding cue outside the current phrase's speaking turn.
+        scheduler.last_content_reaction = (26.1, a, 0)
+        key_nod = [command(b, 'Body', 25.3)]
+        _, prompt, _ = scheduler._pace_content_reactions(evidence, 25.2, (SimpleNamespace(), key_nod, main))
+        self.assertAlmostEqual(prompt[0].start_time, 25.48)
+        self.assertEqual(scheduler.last_content_reaction, (26.1, a, 0))
+
     def test_study_personas_have_distinct_priors_and_content_response_curves(self):
         from odi.EVC import session_store
         from odi.EVC.schema import AudienceState, SmartStartOptions

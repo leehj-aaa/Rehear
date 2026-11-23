@@ -14,7 +14,7 @@ using UnityEngine;
 
 public sealed class StudyLauncher : MonoBehaviour
 {
-	private const string LinkedReactionPolicyVersion = "jev-content-backchannel-v142";
+	private const string LinkedReactionPolicyVersion = "jev-content-backchannel-v143";
 
 	private const string TestDeckDisplayName = "ReHear-Test-Slides.pdf";
 

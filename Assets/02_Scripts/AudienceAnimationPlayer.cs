@@ -391,7 +391,6 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 	private const float StudyComprehensionVolume = 0.085f;
 
 	private const float FollowingComprehensionVolume = 0.068f;
-	private const double ComprehensionMaxDelay = 3.0;
 
 	private const float StudyConfusionVolume = 0.055f;
 
@@ -2911,7 +2910,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 			num = Mathf.Max(num, target.nodGain);
 		}
 		float audibleMotionWeight = IsSynchronizedAppraisalVocal(vocalCue) ? .25f :
-			IsComprehensionVocal(vocalCue) ? .35f : .55f;
+			IsComprehensionVocal(vocalCue) ? (study?.Condition == "A" ? .25f : .35f) : .55f;
 		if (num < audibleMotionWeight * targetWeight)
 		{
 			return;
@@ -2968,8 +2967,8 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		}
 		if (study?.Condition == "A" && IsComprehensionVocal(vocalCue) && studyClock != null)
 		{
-			string block = ComprehensionVocalBlock(target.vocalRequestId, studyClock.ElapsedSeconds);
-			if (block is "presenter_resumed_or_mic_unavailable" or "speech_boundary_unconfirmed")
+			string block = study.ComprehensionVocalBlock(target.vocalRequestId, studyClock.ElapsedSeconds);
+			if (block == "speech_boundary_unconfirmed")
 				return;
 		}
 		target.reactionAudioConsidered = true;
@@ -3051,7 +3050,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 			ClearPendingComprehension("audience_speech_or_pause");
 			return;
 		}
-		string block = ComprehensionVocalBlock(pendingComprehensionVoice.vocalRequestId, studyClock.ElapsedSeconds);
+		string block = study.ComprehensionVocalBlock(pendingComprehensionVoice.vocalRequestId, studyClock.ElapsedSeconds);
 		if (Time.unscaledTimeAsDouble > pendingComprehensionUntil)
 		{
 			ClearPendingComprehension(block ?? "speech_backchannel_expired");
@@ -3063,7 +3062,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 			pendingComprehensionVoice = null;
 			PlayComprehensionVocal(voice);
 		}
-		else if (block != "presenter_resumed_or_mic_unavailable" && block != "speech_boundary_unconfirmed")
+		else if (block != "speech_boundary_unconfirmed")
 		{
 			ClearPendingComprehension(block);
 		}
@@ -3132,13 +3131,10 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 			BackchannelVocalCue.FollowingComprehension;
 	}
 
-	private string ComprehensionVocalBlock(string requestId, double now)
-	{
-		return study.ContentVocalBlock(requestId, now, ComprehensionMaxDelay, allowLivePause: true, shortComprehensionPause: true);
-	}
-
 	private bool WaitingForAppraisalPause(BackchannelVocalCue cue, string variation, string requestId)
 	{
+		if (cue == BackchannelVocalCue.Realization && study?.Condition == "A" && studyClock != null)
+			return study.ComprehensionVocalBlock(requestId, studyClock.ElapsedSeconds) == "speech_boundary_unconfirmed";
 		int result;
 		if (study?.Condition == "A" && requestId != null && !IsSynchronizedAppraisalVocal(cue) && IsAppraisalVocal(cue, variation))
 		{
@@ -3192,15 +3188,17 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		}
 		bool flag5 = AudienceAnimationCatalog.IsReservedEvaluation(variation) || cue == BackchannelVocalCue.QuietCheck;
 		string text;
-		if (flag & flag4)
+		if (flag && (IsComprehensionVocal(cue) || cue == BackchannelVocalCue.Realization))
+		{
+			text = study.ComprehensionVocalBlock(requestId, num);
+		}
+		else if (flag & flag4)
 		{
 			text = study.ContentVocalBlock(requestId, num, 4.0, allowLivePause: true, IsSynchronizedAppraisalVocal(cue));
 		}
 		else if (flag & flag3)
 		{
-			text = IsComprehensionVocal(cue)
-				? ComprehensionVocalBlock(requestId, num)
-				: study.ContentVocalBlock(requestId, num, 1.2);
+			text = study.ContentVocalBlock(requestId, num, 1.2);
 		}
 		else
 		{
@@ -6297,11 +6295,12 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 			// Keep a brief vocal window during the natural return from a completed nod.
 			if (target.returningFromOneShot && study?.Condition == "A" && IsComprehensionVocal(vocalCue) &&
 				target.vocalRequestId != null && studyClock != null &&
-				!study.IsSpeechBackchannelExpired(target.vocalRequestId, studyClock.ElapsedSeconds, ComprehensionMaxDelay))
+				!study.IsSpeechBackchannelExpired(target.vocalRequestId, studyClock.ElapsedSeconds, StudyRecorder.ComprehensionVocalMaxDelaySeconds) &&
+				study.ComprehensionVocalBlock(target.vocalRequestId, studyClock.ElapsedSeconds) == "speech_boundary_unconfirmed")
 			{
 				ClearPendingComprehension("superseded_by_new_motion");
 				pendingComprehensionVoice = target;
-				pendingComprehensionUntil = Time.unscaledTimeAsDouble + .45;
+				pendingComprehensionUntil = Time.unscaledTimeAsDouble + .20;
 				target.reactionAudioConsidered = true;
 			}
 			else if (IsComprehensionVocal(vocalCue) || vocalCue == BackchannelVocalCue.Confusion || vocalCue == BackchannelVocalCue.RecheckHum || vocalCue == BackchannelVocalCue.RecheckBreath || vocalCue == BackchannelVocalCue.SkepticalHum || vocalCue == BackchannelVocalCue.ThinkingHum || vocalCue == BackchannelVocalCue.QuietCheck || vocalCue == BackchannelVocalCue.BoredSigh)

@@ -690,6 +690,55 @@ namespace Rehear.Evc.Tests
         }
 
         [Test]
+        public void ComprehensionVocal_ExpiresAtTheOriginalClauseAndCannotFollowResumedSpeech()
+        {
+            using var recorder = new StudyRecorder(StudyRecorder.TestParticipantId,
+                new StudyEvent { task_duration_sec = 60 }, null);
+            try
+            {
+                recorder.StartRound(1, "A", "test topic");
+                var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                bool presenterResumed = false;
+                bool livePause = false;
+                typeof(StudyRecorder).GetField("HasPresenterResumed", flags)
+                    .SetValue(recorder, (Func<int, bool>)(_ => presenterResumed));
+                typeof(StudyRecorder).GetField("HasLiveComprehensionPause", flags)
+                    .SetValue(recorder, (Func<bool>)(() => livePause));
+
+                void Recognize(int step, double end, string position, int capture) => recorder.Record(new StudyEvent
+                {
+                    event_type = "audio_evaluation", step = step, request_id = $"speech-{step}",
+                    speech_end_sec = end, segment_end_sec = end + .05, capture_end_position = capture,
+                    utterance_position = position, speech_metrics = new StudySpeechMetrics { word_count = 3 }
+                });
+
+                Recognize(53, 78.85, "during_speech", 8000);
+                Assert.That(recorder.ComprehensionVocalBlock("speech-53", 79.4), Is.EqualTo("speech_boundary_unconfirmed"));
+                livePause = true;
+                Assert.That(recorder.ComprehensionVocalBlock("speech-53", 79.99), Is.Null);
+                Assert.That(recorder.ComprehensionVocalBlock("speech-53", 80.75), Is.EqualTo("speech_backchannel_expired"));
+                presenterResumed = true;
+                Assert.That(recorder.ComprehensionVocalBlock("speech-53", 80.03), Is.EqualTo("presenter_resumed_or_mic_unavailable"));
+                presenterResumed = false;
+
+                Recognize(70, 102.05, "during_speech", 16000);
+                Assert.That(recorder.ComprehensionVocalBlock("speech-70", 104.65), Is.EqualTo("speech_backchannel_expired"));
+                Recognize(71, 103.26, "utterance_boundary", 24000);
+                Assert.That(recorder.ComprehensionVocalBlock("speech-70", 103.4), Is.EqualTo("appraisal_context_changed"));
+                livePause = false;
+                Assert.That(recorder.ComprehensionVocalBlock("speech-71", 103.7), Is.Null);
+                recorder.StartRound(2, "B", "test topic");
+                Assert.That(recorder.ComprehensionVocalBlock("speech-70", 104.65), Is.Null);
+            }
+            finally
+            {
+                recorder.Dispose();
+                File.Delete(Path.Combine(recorder.Folder, "events.jsonl"));
+                Directory.Delete(recorder.Folder);
+            }
+        }
+
+        [Test]
         public void SpeechBackchannelDeadline_UsesSpeechEndAndClearsBetweenRounds()
         {
             using var recorder = new StudyRecorder(StudyRecorder.TestParticipantId,

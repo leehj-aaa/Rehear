@@ -163,6 +163,7 @@ namespace Rehear.Evc.Presentation
         private readonly Dictionary<string, StudyTraceOpportunity> traceByRequest = new();
         private readonly Dictionary<string, string> speechPointsByRequest = new();
         private readonly Dictionary<int, double> speechEndByStep = new();
+        private readonly Dictionary<int, int> speechCaptureByStep = new();
         private readonly Dictionary<int, int> boundaryCaptureByStep = new();
         internal Func<int, bool> HasPresenterResumed;
         internal Func<bool> HasLiveSpeechPause;
@@ -349,8 +350,12 @@ namespace Rehear.Evc.Presentation
                 {
                     speechEndByStep[entry.step] = entry.speech_end_sec;
                     latestRecognizedSpeechStep = Math.Max(latestRecognizedSpeechStep, entry.step);
-                    if (entry.capture_end_position >= 0 && entry.utterance_position is "utterance_boundary" or "silence_or_pause")
-                        boundaryCaptureByStep[entry.step] = entry.capture_end_position;
+                    if (entry.capture_end_position >= 0)
+                    {
+                        speechCaptureByStep[entry.step] = entry.capture_end_position;
+                        if (entry.utterance_position is "utterance_boundary" or "silence_or_pause")
+                            boundaryCaptureByStep[entry.step] = entry.capture_end_position;
+                    }
                     if (!string.IsNullOrEmpty(entry.request_id))
                         speechStepByRequest[entry.request_id] = entry.step;
                 }
@@ -378,7 +383,7 @@ namespace Rehear.Evc.Presentation
             entry.mapping_rule_version = settings.mapping_rule_version;
             entry.animation_set_version = settings.animation_set_version;
             entry.log_schema_version = 3;
-            entry.backchannel_plan_version = "multimodal-v7";
+            entry.backchannel_plan_version = "multimodal-v8";
             entry.event_sequence = ++eventSequence;
             bool checkpoint = entry.event_type is "study_started" or "round_assigned" or "round_started" or
                 "finish_button_pressed" or "round_ended" or "study_ended";
@@ -460,8 +465,27 @@ namespace Rehear.Evc.Presentation
                 !boundaryCaptureByStep.ContainsKey(step);
         }
 
+        public const double ComprehensionVocalMaxDelaySeconds = 1.5;
+
+        public string ComprehensionVocalBlock(string requestId, double playbackTime)
+        {
+            if (Condition != "A") return null;
+            if (string.IsNullOrEmpty(requestId) || !speechStepByRequest.TryGetValue(requestId, out int step) ||
+                !speechEndByStep.TryGetValue(step, out double speechEnd))
+                return "speech_boundary_unconfirmed";
+            if (latestRecognizedSpeechStep > step) return "appraisal_context_changed";
+            if (playbackTime < speechEnd || playbackTime > speechEnd + ComprehensionVocalMaxDelaySeconds)
+                return "speech_backchannel_expired";
+
+            if (boundaryCaptureByStep.TryGetValue(step, out int captureEnd))
+                return HasPresenterResumed?.Invoke(captureEnd) == false ? null : "presenter_resumed_or_mic_unavailable";
+            if (speechCaptureByStep.TryGetValue(step, out captureEnd) && HasPresenterResumed?.Invoke(captureEnd) == false)
+                return HasLiveComprehensionPause?.Invoke() == true ? null : "speech_boundary_unconfirmed";
+            return "presenter_resumed_or_mic_unavailable";
+        }
+
         public string ContentVocalBlock(string requestId, double playbackTime, double maxDelaySeconds,
-            bool allowLivePause = false, bool synchronizedAppraisal = false, bool shortComprehensionPause = false)
+            bool allowLivePause = false, bool synchronizedAppraisal = false)
         {
             if (Condition != "A") return null;
             if (string.IsNullOrEmpty(requestId) || !speechStepByRequest.TryGetValue(requestId, out int step) ||
@@ -474,17 +498,10 @@ namespace Rehear.Evc.Presentation
             if (!hasBoundary && !allowLivePause) return "speech_boundary_unconfirmed";
             if (playbackTime < speechEnd || playbackTime > speechEnd + maxDelaySeconds)
                 return "speech_backchannel_expired";
-            if (allowLivePause && latestRecognizedSpeechStep > step &&
-                (!shortComprehensionPause || latestRecognizedSpeechStep > step + 1 ||
-                 !speechEndByStep.TryGetValue(latestRecognizedSpeechStep, out double continuationEnd) ||
-                 continuationEnd - speechEnd > 1.8))
+            if (allowLivePause && latestRecognizedSpeechStep > step)
                 return "appraisal_context_changed";
             if (hasBoundary && HasPresenterResumed?.Invoke(captureEnd) == false) return null;
-            if (allowLivePause && (!hasBoundary || shortComprehensionPause))
-            {
-                var hasPause = shortComprehensionPause ? HasLiveComprehensionPause ?? HasLiveSpeechPause : HasLiveSpeechPause;
-                if (hasPause?.Invoke() == true) return null;
-            }
+            if (allowLivePause && !hasBoundary && HasLiveSpeechPause?.Invoke() == true) return null;
             return hasBoundary ? "presenter_resumed_or_mic_unavailable" : "speech_boundary_unconfirmed";
         }
 
@@ -578,6 +595,7 @@ namespace Rehear.Evc.Presentation
             traceByRequest.Clear();
             speechPointsByRequest.Clear();
             speechEndByStep.Clear();
+            speechCaptureByStep.Clear();
             boundaryCaptureByStep.Clear();
             HasPresenterResumed = null;
             HasLiveSpeechPause = null;

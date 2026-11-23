@@ -20,7 +20,7 @@ import types
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
-LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v142'
+LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v143'
 SHARED_POINT_REACTIONS = frozenset((
     'speech_point_approval', 'speech_point_key_understood', 'speech_point_key_follow',
     'support_followup_acknowledged', 'support_followup_doubted', 'critical_content',
@@ -116,7 +116,8 @@ def create_app(backend, *, live_evaluator=None):
                                          add_reserved_evaluation, _desk_is_free)
     from live_reengage import add_reengagement
     from live_pace import SpeechPace
-    from live_speech_point import add_speech_point, add_understanding_check, fresh_speech_point
+    from live_speech_point import (add_speech_point, add_understanding_check, fresh_speech_point,
+                                   preferred_comprehension_listener)
     from note_taking import (FOLLOWED_EXPLANATION, PROMPT_RECORDING_CUES, TYPING_ENGAGEMENT_MIN, add_note_taking,
                              install_recording_evidence, preferred_recorder)
     from qwen_provider import (LIVE_EVALUATION_PROMPT, TEMPERATURE, create_client,
@@ -317,6 +318,7 @@ def create_app(backend, *, live_evaluator=None):
                 prompt_recording = point == 'recording' and cue in PROMPT_RECORDING_CUES
                 explanation_ready = (point == 'understood' and now >= self.last_evaluation_end and
                                      now - self.last_transient >= self.TRANSIENT_ROOM_GAP)
+                recorder = None
                 if prompt_recording or explanation_ready:
                     recorder = preferred_recorder(self, evidence, now,
                         cue=cue if prompt_recording else FOLLOWED_EXPLANATION)
@@ -333,6 +335,12 @@ def create_app(backend, *, live_evaluator=None):
                 if reviewer is not None:
                     first_turn = min(candidate.next_at for candidate in self.listeners.values())
                     reviewer.next_at = min(self.last_time, first_turn) - self.STUDY_EVIDENCE_SPACING
+                if ((point == 'recording' or point == 'understood' and recorder is None) and
+                        not getattr(evidence.metrics, 'scored_verdict', '')):
+                    follower = preferred_comprehension_listener(self, evidence, now, exclude=(reviewer, delivery))
+                    if follower is not None:
+                        first_turn = min(candidate.next_at for candidate in self.listeners.values())
+                        follower.next_at = min(self.last_time, first_turn) - self.STUDY_EVIDENCE_SPACING
 
         def _preferred_delivery_listener(self, evidence, now, *, exclude=None):
             if (evidence.is_quiet or evidence.step != self.last_publish_step or
@@ -449,8 +457,14 @@ def create_app(backend, *, live_evaluator=None):
             for actor, motions in sorted(visible.items(), key=lambda item: min(c.start_time for c in item[1])):
                 requested = min(c.start_time for c in motions)
                 last_at, previous_actor, previous_point = self.last_content_reaction
-                spacing = .18 if shared_point is not None and shared_point == previous_point else .52
+                first_comprehension = (trace is not None and trace.intended_trigger in
+                    ('speech_point_key_understood', 'speech_point_understood') and
+                    any(c.layer == 'Body' and c.selected_variation_id == 'CT_01.comprehension_nod' for c in motions))
+                spacing = (.18 if shared_point is not None and shared_point == previous_point else
+                           .26 if first_comprehension else .52)
                 start = max(requested, last_at + spacing) if actor != previous_actor else requested
+                if first_comprehension:
+                    start = min(start, max(requested, now + .28))
                 # Keep supporting expressions close to the phrase. Preserve the main body response.
                 if start - now > 1.35:
                     if all(c.layer != 'Body' for c in motions):

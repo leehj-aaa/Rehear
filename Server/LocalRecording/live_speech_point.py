@@ -79,6 +79,30 @@ def fresh_speech_point(scheduler, evidence, now):
             and 0 <= now - evidence.context.client_time_s <= _max_age(scheduler, evidence))
 
 
+def preferred_comprehension_listener(scheduler, evidence, now, *, exclude=()):
+    metrics = evidence.metrics
+    point = getattr(metrics, 'speech_point', '')
+    cue = getattr(metrics, 'recording_cue', '')
+    if (point not in ('understood', 'recording') or not getattr(metrics, 'understood_point', False) or
+            (point == 'recording' and cue not in RECORDING_CUES - {STRUCTURE_RECORDING}) or
+            not fresh_speech_point(scheduler, evidence, now) or
+            any(getattr(metrics, signal, False) for signal in (
+                'semantic_confusion', 'critical_content', 'critical_issue', 'logical_contradiction', 'separate_response'))):
+        return None
+
+    recording_cue = cue if point == 'recording' else FOLLOWED_EXPLANATION
+    open_review = open_proposal_review(metrics)
+    eligible = (listener for listener in scheduler.listeners.values()
+                if not any(listener is member for member in exclude) and listener.action_until <= now and
+                now >= listener.last_recovery + scheduler.RECOVERY_DURATION and
+                listener.agent.state.E >= FOLLOWING_MIN_ENGAGEMENT and
+                listener.agent.state.C >= FOLLOWING_MIN_CLARITY and
+                not (open_review and listener.agent.profile.critical_bias >= SCRUTINY_BIAS_MIN) and
+                now - listener.agent.cooldowns.get(COMPREHENSION_NOD, float('-inf')) >= 29.0 and
+                recording_target(scheduler, listener, evidence, now, cue=recording_cue) is None)
+    return min(eligible, key=lambda listener: listener.next_at, default=None)
+
+
 def add_understanding_check(scheduler, listener, evidence, now, result):
     """Show that a listener is checking a followed explanation while keeping their verdict open."""
     decision, commands, trace = result
