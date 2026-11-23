@@ -464,6 +464,16 @@ QUESTIONS['proposal_review'] = {
                     'such as 돌아볼 수 있고요 can finish a distinct idea. Use the slide only to resolve an explicit link. '
                     'An intended capability is separate from a reported empirical result.',
 }
+DESIGN_APPRAISAL_CUE = 'design_appraisal:'
+DESIGN_APPRAISAL_CRITERIA = {
+    'none': 'No design quality judgment can be grounded in the latest speech. Includes naming a feature, pure taste, an unfinished description, a generic benefit or concern, and cases where fit and concern are equally supported.',
+    'good_fit': 'A named design choice directly suits a clear user goal or interaction. Explain what makes the fit concrete: for example, a response happens at the same action and location, or the chosen input naturally enables the intended expression. The actual mechanism or tradeoff must support the judgment. No usability testing is required to judge fit, and fit does not prove results.',
+    'specific_concern': 'The described choice creates an identifiable conflict, burden, or trade-off for the intended use. For example, a camera needs both hands visible but the required pose hides one hand; that pose defeats its own input condition. A required pose can also impede another explicitly needed use. An untested feature or missing detail is insufficient.',
+}
+QUESTIONS['design_appraisal'] = {
+    'type': 'choice', 'criteria': DESIGN_APPRAISAL_CRITERIA,
+    'instructions': 'Read the newest speech with current_thought, continuous_speech and the active slide. Judge the design independently of argument_relation and proposal_review. First compare any stated precondition with what the user must actually do. If the required action defeats its own precondition, choose specific_concern even if it has a rationale. Otherwise judge whether the specific feature directly helps the stated task or introduces a concrete trade-off. Choose none for a label or unfinished feature description. Use only the speech and slide evidence. Do not infer unseen aesthetics, proven outcomes, or unspecified failures.',
+}
 PHOTO_CUE = 'important_slide_photo'
 PHOTO_CRITERIA = {
     'none': 'Ordinary slide, transition, detail, illustration with no key takeaway yet, or no specific spoken connection to the figure.',
@@ -1051,6 +1061,21 @@ class JevEvaluation:
                         _has_repeated_unit_assumption(state, latest, earlier_slides)):
                     basis, basis_review = 'method_assumption', True
             confirmed_critical = any(tag.startswith(CRITICAL_CUE) for tag in tags)
+            design_appraisal = False
+            if (not repeated and not complete_question and not deliberate_humor and not confirmed_critical and
+                    recognition >= .72 and evidence != 'non_content' and
+                    not cue.startswith(SLIDE_CONFUSION_PREFIX) and 'design_appraisal' in answers):
+                design, probabilities, confidence = _choice(answers['design_appraisal'], DESIGN_APPRAISAL_CRITERIA)
+                uncertain_content = cue.startswith('confusion_cue:')
+                design_appraisal = (design != 'none' and
+                                    (not uncertain_content or design == 'specific_concern') and
+                                    min(probabilities[design], confidence) >= (.83 if uncertain_content else .72) and
+                                    (evidence == 'completed_content' or state.get('assembled_from_captures')) and
+                                    not _OPEN_CAUSAL_CLAUSE.search(latest))
+                if design_appraisal:
+                    tags.append(DESIGN_APPRAISAL_CUE + design)
+                    if design == 'specific_concern':
+                        approval = False
             if ((not basis_review or basis in ('comparison_design', 'mechanism_to_outcome')) and
                     not (confirmed_critical or repeated or complete_question or deliberate_humor) and
                     not cue.startswith(('confusion_cue:', SLIDE_CONFUSION_PREFIX)) and
@@ -1144,7 +1169,7 @@ class JevEvaluation:
                 if open_clause:
                     cue = '|'.join(filter(None, (cue, SUPPORT_FOLLOWUP_CUE + speech_anchor(open_clause))))
             if state.get('assembled_from_captures') and not repeated and (
-                    evidence == 'completed_content' or anchored or basis_review or confirmed_critical or
+                    evidence == 'completed_content' or anchored or basis_review or confirmed_critical or design_appraisal or
                     COMPREHENSION_EFFORT_CUE in tags or cue.startswith(SLIDE_CONFUSION_PREFIX + 'hard_to_read')):
                 tags.append(STITCHED_CONTENT_CUE)
             return SegmentEvaluation(

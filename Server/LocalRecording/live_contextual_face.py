@@ -116,7 +116,10 @@ def add_contextual_face(scheduler, listener, evidence, now, result):
     elif verdict == 'approval' or supported and relation != 'limited' and (strength is None or strength >= 0):
         face, signal, valence = ASSENT, 'supported_claim', 'positive'
     elif preliminary > 0 and agent.profile.critical_bias < .40 and agent.state.V >= .08:
-        face, signal, valence = INTEREST, 'concrete_explained_mechanism', 'mild_positive'
+        if getattr(metrics, 'design_appraisal', '') == 'good_fit':
+            face, signal, valence = ASSENT, 'design_fit_to_purpose', 'mild_positive'
+        else:
+            face, signal, valence = INTEREST, 'concrete_explained_mechanism', 'mild_positive'
     elif important and agent.profile.critical_bias >= SCRUTINY_BIAS_MIN:
         face, signal, valence = SCRUTINY, 'focused_on_important_point', 'neutral'
     elif cue in ('key_evidence', 'result'):

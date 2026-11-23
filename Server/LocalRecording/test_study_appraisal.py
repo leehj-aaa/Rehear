@@ -140,6 +140,13 @@ class StudyAppraisalTests(unittest.TestCase):
         metrics.basis_review = ''
         metrics.scored_verdict = 'approval'
         self.assertGreater(observe(), .2)
+        metrics.scored_verdict = ''
+        metrics.design_appraisal = 'specific_concern'
+        metrics.semantic_confusion = True
+        self.assertLess(observe(), 0.)
+        metrics.design_appraisal = 'good_fit'
+        metrics.semantic_confusion = False
+        self.assertGreater(observe(), .15)
 
     def test_judged_content_moves_listeners_differently_and_by_spoken_duration(self):
         from odi.EVC.schema import AudienceState, SmartStartOptions

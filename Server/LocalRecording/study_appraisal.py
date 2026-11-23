@@ -30,12 +30,19 @@ def salient_followed_point(metrics):
 
 def preliminary_appraisal(metrics):
     """A specific mechanism or an identifiable gap can matter before a full verdict."""
+    design = getattr(metrics, 'design_appraisal', '')
     if (not getattr(metrics, 'recording_intelligible', False) or
-            not getattr(metrics, 'understood_point', False) or getattr(metrics, 'avg_confidence', 0.) < .72 or
+            (not getattr(metrics, 'understood_point', False) and not design) or
+            getattr(metrics, 'avg_confidence', 0.) < .72 or
             any(getattr(metrics, flag, False) for flag in (
-                'hesitation_only', 'unfinished_preface', 'semantic_confusion', 'separate_response'))):
+                'hesitation_only', 'unfinished_preface', 'separate_response')) or
+            (getattr(metrics, 'semantic_confusion', False) and design != 'specific_concern')):
         return 0.
     basis = getattr(metrics, 'basis_review', '')
+    if design == 'specific_concern':
+        return -.44
+    if design == 'good_fit' and basis not in OPEN_EVIDENCE_GAPS:
+        return .42
     if basis in OPEN_EVIDENCE_GAPS:
         return OPEN_EVIDENCE_GAPS[basis]
     if (basis == 'mechanism_to_outcome' and
@@ -58,6 +65,7 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
         content = result.content
         valence = content.V
         verdict = getattr(metrics, 'scored_verdict', '')
+        preliminary = preliminary_appraisal(metrics)
         if (getattr(metrics, 'recording_intelligible', False) and
                 (not getattr(metrics, 'separate_response', False) or getattr(metrics, 'clarification_appraisal', False))):
             if getattr(metrics, 'logical_contradiction', False):
@@ -65,6 +73,8 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
             elif (verdict == 'doubt' or getattr(metrics, 'critical_issue', False) or
                   getattr(metrics, 'critical_content', False)):
                 valence = min(-.60, valence)
+            elif getattr(metrics, 'design_appraisal', '') == 'specific_concern' and preliminary < 0:
+                valence = min(preliminary, valence)
             elif verdict == 'approval':
                 valence = max(.60, valence)
             else:
@@ -78,8 +88,9 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
                     # A completed, explicitly supported argument can outrank a weak prior.
                     # Generic understanding alone cannot take this path.
                     valence = max(.56, valence)
-                elif abs(valence) < .08:
-                    valence = preliminary_appraisal(metrics) or valence
+                else:
+                    if abs(valence) < .08 or (valence * preliminary >= 0 and abs(preliminary) > abs(valence)):
+                        valence = preliminary or valence
         return result.model_copy(update={
             'common': result.common.model_copy(update={'V': .85 * valence}),
             'content': content.model_copy(update={'V': valence}),

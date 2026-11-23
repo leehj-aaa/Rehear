@@ -6,7 +6,7 @@ from hashlib import blake2s
 import json
 from pathlib import Path
 import re
-from jev_provider import (BASES_TO_REVIEW_CUE, CHALLENGE_FOLLOWUP_CUE, COMPREHENSION_EFFORT_CUE, DIMENSIONS, EVALUATION_UNAVAILABLE, LOGICAL_CONTRADICTION_CUE, SLIDE_ATTENTION_CUE,
+from jev_provider import (BASES_TO_REVIEW_CUE, CHALLENGE_FOLLOWUP_CUE, COMPREHENSION_EFFORT_CUE, DESIGN_APPRAISAL_CUE, DIMENSIONS, EVALUATION_UNAVAILABLE, LOGICAL_CONTRADICTION_CUE, SLIDE_ATTENTION_CUE,
                           SLIDE_CONFUSION_PREFIX, SLIDE_EVIDENCE_REVIEW_CUE, STITCHED_CONTENT_CUE, SUPPORT_FOLLOWUP_CUE,
                           _displayed_measurement, _displayed_method_link, speech_anchor)
 from live_appraisal import CONCRETE_REVIEW_BASES
@@ -126,6 +126,7 @@ def install_recording_evidence(pipeline, *, use_scored_points=False):
         analytical_review: bool = False
         proposal_review: str = ''
         basis_review: str = ''
+        design_appraisal: str = ''
         validation_gap: bool = False
         voice_level_dbfs: float | None = None
         pitch_center_st: float | None = None
@@ -159,7 +160,7 @@ def install_recording_evidence(pipeline, *, use_scored_points=False):
         stt_result = kwargs.get('stt_result')
         evaluation_tags = evaluation.short_reason.split('|')
         stitched_judgement = STITCHED_CONTENT_CUE in evaluation_tags and any(
-            tag.startswith((BASES_TO_REVIEW_CUE, 'critical_issue:', SLIDE_CONFUSION_PREFIX, 'confusion_cue:')) or
+            tag.startswith((BASES_TO_REVIEW_CUE, 'critical_issue:', DESIGN_APPRAISAL_CUE, SLIDE_CONFUSION_PREFIX, 'confusion_cue:')) or
             tag == COMPREHENSION_EFFORT_CUE for tag in evaluation_tags)
         preface = use_scored_points and not stitched_judgement and unfinished_preface(getattr(stt_result, 'transcript', ''))
         intelligible = use_scored_points and metrics.avg_confidence >= .55 and metrics.word_count > 0
@@ -194,6 +195,9 @@ def install_recording_evidence(pipeline, *, use_scored_points=False):
         blocks_visible_confusion = any(tag == 'deliberate_humor' or
             (tag.startswith('live_question:') and tag != 'live_question:clarify') for tag in tags)
         sufficient_context = metrics.word_count >= 3 or STITCHED_CONTENT_CUE in tags
+        design_appraisal = next((tag.removeprefix(DESIGN_APPRAISAL_CUE) for tag in tags
+                                 if tag.startswith(DESIGN_APPRAISAL_CUE)), '') if (
+                                     intelligible and not separate_response and sufficient_context) else ''
         contradiction = intelligible and not blocks_visible_confusion and sufficient_context and first_tag == LOGICAL_CONTRADICTION_CUE
         grounded_contradiction = contradiction and metrics.avg_confidence >= .80
         slide_confusion = first_tag.removeprefix(SLIDE_CONFUSION_PREFIX) if (
@@ -271,6 +275,8 @@ def install_recording_evidence(pipeline, *, use_scored_points=False):
                   for field in ('cer_validity', 'supporting_material')),
                 relation=argument_relation, basis=basis_review, cue=cue,
                 supported=supported and (cue in VERDICT_CUES or not basis_review))
+            if verdict == 'approval' and design_appraisal == 'specific_concern':
+                verdict = ''
         open_appraisal = (grounded_argument and understood and not supported and not separate_response and
                           bool(proposal_review or basis_review or SLIDE_EVIDENCE_REVIEW_CUE in tags))
         slide_basis = ''
@@ -288,6 +294,7 @@ def install_recording_evidence(pipeline, *, use_scored_points=False):
             argument_strength=argument_strength, argument_relation=argument_relation, scored_verdict=verdict,
             critical_issue=critical_issue, analytical_review=analytical_review, proposal_review=proposal_review,
             basis_review=basis_review, validation_gap=validation_gap,
+            design_appraisal=design_appraisal if grounded_argument or design_appraisal == 'specific_concern' else '',
             voice_level_dbfs=level, pitch_center_st=pitch, pitch_spread_st=spread,
             slide_confusion=slide_confusion, slide_attention=intelligible and SLIDE_ATTENTION_CUE in tags,
             slide_evidence_review=intelligible and not separate_response and SLIDE_EVIDENCE_REVIEW_CUE in tags,
