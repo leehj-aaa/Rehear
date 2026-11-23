@@ -11,7 +11,7 @@ from odi.EVC.schema import UnityCommand
 
 from live_appraisal import VERDICT_CUES, SCRUTINY_BIAS_MIN
 from study_appraisal import preliminary_appraisal
-from strong_reactions import BODY_SECONDS, SCOWL
+from strong_reactions import BODY_SECONDS, RECOGNITION, SCOWL
 
 
 SURPRISE = 'FX_01.brow_surprise'
@@ -152,6 +152,12 @@ def add_contextual_face(scheduler, listener, evidence, now, result):
             (getattr(metrics, 'proposal_review', '') or getattr(metrics, 'basis_review', ''))):
         face = ABSORBED if SCRUTINY in faces_at_point[1] or state.E >= ABSORBED_MIN_ENGAGEMENT else SCRUTINY
     strong = getattr(scheduler, 'strong_reactions', None)
+    show_recognition = (strong is not None and face == ASSENT and
+                        getattr(metrics, 'design_appraisal', '') == 'good_fit' and
+                        state.V >= .26 and state.E >= .25 and state.C >= .03 and
+                        strong.available(listener, RECOGNITION, now))
+    if show_recognition:
+        face, signal = RECOGNITION, 'concrete_design_fit'
     show_scowl = (strong is not None and face == DOUBT and state.V <= -.30 and
                   (verdict == 'doubt' or getattr(metrics, 'critical_issue', False) or
                    getattr(metrics, 'logical_contradiction', False)) and strong.available(listener, SCOWL, now))
@@ -165,12 +171,12 @@ def add_contextual_face(scheduler, listener, evidence, now, result):
     if face in REVIEW_FACES and face != ABSORBED and not writing and agent.profile.critical_bias < (.42 if face in (DOUBT, SCOWL) else .32):
         return result
     command = UnityCommand(agent_id=agent.agent_id, start_time=body.start_time if body else now, layer='Face',
-        action_id='face.' + face.split('.', 1)[1], duration=3.4 if show_scowl else 2.4,
+        action_id='face.' + face.split('.', 1)[1], duration=3.4 if show_scowl or show_recognition else 2.4,
         sync_group=body.sync_group if body else uuid4(), selected_behavior_id=face.split('.')[0],
         selected_variation_id=face, priority=max(63, body.priority + 1) if body else 56,
         blend_mode='additive', intensity=.87 if face in (INTEREST, ASSENT) else .90 if face == ABSORBED else .94)
-    if show_scowl:
-        strong.last_variant[agent.agent_id, SCOWL] = strong.last_strong[agent.agent_id] = now
+    if show_scowl or show_recognition:
+        strong.last_variant[agent.agent_id, face] = strong.last_strong[agent.agent_id] = now
     scheduler.last_contextual_face = evidence.step, now
     scheduler.contextual_face_by_listener[agent.agent_id] = now
     scheduler.contextual_faces_at_point = (evidence.step, (*faces_at_point[1], face) if joining else (face,))

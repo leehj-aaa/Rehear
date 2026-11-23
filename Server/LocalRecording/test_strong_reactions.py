@@ -77,6 +77,14 @@ class StrongReactionTests(unittest.TestCase):
                                        avg_confidence=.90), others=(typist,))
         self.assertEqual([item[:3] for item in result], [('audience_01', 'Body', AGREE), ('audience_02', 'Face', RECOGNITION)])
 
+    def test_specific_design_concern_can_show_skepticism_but_not_rejection(self):
+        reviewer, writer = member(1, valence=-.25), member(2, valence=-.16, action='ACT_09')
+        metrics = NS(design_appraisal='specific_concern', avg_confidence=.88)
+        result = self.apply(StrongReactions(), reviewer, 'critical_content', metrics=metrics,
+                            position='during_speech', others=(writer,))
+        self.assertEqual([item[:3] for item in result],
+                         [('audience_01', 'Body', SKEPTICAL), ('audience_02', 'Face', SCOWL)])
+
     def test_humor_uses_two_staggered_bodies_and_faces_and_respects_recording(self):
         p = StrongReactions()
         people = [member(i + 1, action='ACT_01' if i == 0 else '') for i in range(6)]

@@ -87,13 +87,18 @@ class StrongReactions:
         recognition = getattr(metrics, 'avg_confidence', 0.)
         relation = getattr(metrics, 'argument_relation', '')
         strength = getattr(metrics, 'argument_strength', None)
+        design_fit = getattr(metrics, 'design_appraisal', '') == 'good_fit'
+        design_concern = getattr(metrics, 'design_appraisal', '') == 'specific_concern'
         approval = (recognition >= .75 and state.V >= -.12 and
                     (verdict == 'approval' or supported_evidence(metrics)) and
                     (relation == 'grounded' or strength is not None and strength >= .12))
+        assessed_fit = recognition >= .75 and design_fit and state.V >= .19 and state.C >= .02 and state.E >= .15
         explicit_contradiction = getattr(metrics, 'logical_contradiction', False) and recognition >= .80
         grounded_doubt = (recognition >= .75 and agent.profile.critical_bias >= .40 and
                           (getattr(metrics, 'critical_issue', False) or verdict == 'doubt' and
                            (relation == 'unsupported' or strength is not None and strength <= -.19)))
+        assessed_concern = (recognition >= .75 and design_concern and agent.profile.critical_bias >= .45
+                            and state.V <= -.18 and state.E >= -.08)
         if (trigger == 'speech_point_approval' and approval and
                 context.utterance_position == 'during_speech' and same_actor and
                 self.body_available(listener, AGREE, now, was_recording) and AGREE not in self.alternate):
@@ -103,7 +108,10 @@ class StrongReactions:
             remaining = [c for c in commands if c.agent_id != key]
             trace.mapping_rule_id = [c.selected_variation_id for c in remaining] or ['strong_approval_waits_for_boundary']
             return decision, remaining, trace
-        if (context.utterance_position != 'utterance_boundary' or evidence.is_quiet or
+        design_response = (context.utterance_position == 'during_speech' and
+                           (assessed_concern and trigger == 'critical_content' or
+                            assessed_fit and trigger in ('key_evidence', 'speech_point_approval')))
+        if (context.utterance_position != 'utterance_boundary' and not design_response or evidence.is_quiet or
                 evidence.step != scheduler.last_publish_step or not 0 <= now - context.client_time_s <= 2.5):
             return result
 
@@ -126,21 +134,26 @@ class StrongReactions:
                 trigger = 'critical_content'
             elif approval or applies_pending:
                 trigger = 'speech_point_approval'
+        if assessed_fit and trigger == 'key_evidence' and was_recording:
+            trigger = 'speech_point_approval'
         strong, face = '', ''
         negative_event = trigger in ('logical_contradiction', 'critical_content', 'support_followup_doubted')
         if (trigger == 'logical_contradiction' and (explicit_contradiction or state.V <= -.34) or
                 trigger in ('critical_content', 'support_followup_doubted') and grounded_doubt and state.V <= -.34):
             strong, face = DISAGREE, SCOWL
         elif (trigger in ('critical_content', 'support_followup_doubted') and
-                (grounded_doubt or state.V <= -.20 and getattr(metrics, 'validation_gap', False))):
+                (grounded_doubt or assessed_concern or state.V <= -.20 and getattr(metrics, 'validation_gap', False))):
             strong, face = SKEPTICAL, SCOWL
         elif trigger in ('speech_point_approval', 'support_followup_acknowledged'):
-            if (prior and prior[1] == context.current_slide_index and prior[3] < evidence.step and
-                    0 < now - prior[0] <= 12 and trace.selected_valence == 'positive' and
+            if (prior and prior[3] < evidence.step and
+                    (prior[1] == context.current_slide_index or
+                     context.current_slide_index == prior[1] + 1 and trigger == 'support_followup_acknowledged' and
+                     bool(getattr(metrics, 'support_followup_anchor', ''))) and
+                    0 < now - prior[0] <= 16 and (trace.selected_valence == 'positive' or assessed_fit) and
                     (state.C >= -.05 or state.C - prior[2] >= .10) and
-                    (getattr(metrics, 'supported_point', False) or verdict == 'approval')):
+                    (getattr(metrics, 'supported_point', False) or verdict == 'approval' or assessed_fit)):
                 strong, face = REALIZATION, RECOGNITION
-            elif approval or applies_pending:
+            elif approval or applies_pending or assessed_fit:
                 strong, face = AGREE, RECOGNITION
         if not strong and not (negative_event and same_actor):
             return result
