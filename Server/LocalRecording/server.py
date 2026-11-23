@@ -20,7 +20,7 @@ import types
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
-LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v134'
+LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v135'
 SHARED_POINT_REACTIONS = frozenset((
     'speech_point_approval', 'speech_point_key_understood', 'speech_point_key_follow',
     'support_followup_acknowledged', 'support_followup_doubted', 'critical_content',
@@ -370,9 +370,10 @@ def create_app(backend, *, live_evaluator=None):
             effort = getattr(metrics, 'comprehension_effort', False)
             verdict = getattr(metrics, 'scored_verdict', '')
             show_approval = (verdict == 'approval' or evidence.context.utterance_position == 'utterance_boundary'
-                             and supported_evidence(metrics))
+                             and (supported_evidence(metrics) or getattr(metrics, 'design_appraisal', '') == 'good_fit'))
             analytical = verdict == 'doubt' or any(getattr(metrics, field, False) for field in (
                 'basis_review', 'proposal_review', 'critical_issue', 'critical_content', 'analytical_review', 'slide_evidence_review'))
+            analytical |= getattr(metrics, 'design_appraisal', '') == 'specific_concern'
             weigh_claim = not verdict and getattr(metrics, 'recording_cue', '') in ('key_claim', 'key_evidence', 'result')
             if (not confused and not getattr(metrics, 'separate_response', False) and
                     not verdict and not getattr(metrics, 'critical_issue', False) and
@@ -820,8 +821,9 @@ def create_app(backend, *, live_evaluator=None):
             decision, commands, trace = result
             agent = listener.agent
             direct_approval = getattr(metrics, 'scored_verdict', '') == 'approval'
+            design_fit = getattr(metrics, 'design_appraisal', '') == 'good_fit' and agent.state.V >= .08
             if not (direct_approval or context.utterance_position == 'utterance_boundary'
-                    and agent.state.V >= -.12 and supported_evidence(metrics)):
+                    and (agent.state.V >= -.12 and supported_evidence(metrics) or design_fit)):
                 return result
             step, at = self.last_scored_approval
             if (commands or evidence.is_quiet or getattr(metrics, 'separate_response', False) or
@@ -866,6 +868,7 @@ def create_app(backend, *, live_evaluator=None):
             metrics = evidence.metrics
             stance = appraisal_stance(metrics, agent)
             analytical = agent.profile.critical_bias >= ANALYTICAL_BIAS_MIN
+            design_concern = analytical and getattr(metrics, 'design_appraisal', '') == 'specific_concern' and state.V <= -.08
             concrete_issue = getattr(metrics, 'critical_issue', False)
             validation_gap = getattr(metrics, 'validation_gap', False)
             scored_doubt = analytical and getattr(metrics, 'scored_verdict', '') == 'doubt'
@@ -873,12 +876,12 @@ def create_app(backend, *, live_evaluator=None):
                 return result
             if concrete_issue and not analytical:
                 return result
-            weak_reasoning = (concrete_issue or validation_gap or scored_doubt or stance == 'critical' or
+            weak_reasoning = (concrete_issue or validation_gap or scored_doubt or design_concern or stance == 'critical' or
                               (stance is None and getattr(metrics, 'critical_content', False)))
             # A prior impression adjusts the listener's standard, but current evidence triggers the objection.
             if not weak_reasoning:
                 return result
-            deliberate_review = analytical and (concrete_issue or validation_gap or scored_doubt or stance == 'critical')
+            deliberate_review = analytical and (concrete_issue or validation_gap or scored_doubt or design_concern or stance == 'critical')
             min_engagement = -.27 if scored_doubt else -.08 if deliberate_review else .02
             min_clarity = -.24 if scored_doubt else -.12 if deliberate_review else -.05
             block = (

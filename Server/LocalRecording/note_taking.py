@@ -363,6 +363,9 @@ def recording_target(scheduler, listener, evidence, now, *, cue=None):
     room_gap, listener_gap = (ROOM_GAP, LISTENER_GAP) if linked else (35.0, 65.0)
     if linked:
         listener_gap += 11.0 * recording_habit(agent)
+        if typing and cue == 'key_evidence' and getattr(evidence.metrics, 'design_appraisal', '') == 'good_fit':
+            # A new concrete datum merits reopening the laptop sooner than another general explanation.
+            listener_gap -= 7.0
     if followed:
         room_gap = FOLLOWED_EXPLANATION_ROOM_GAP
     on_point = recorders_on_point(scheduler, evidence)

@@ -467,12 +467,12 @@ QUESTIONS['proposal_review'] = {
 DESIGN_APPRAISAL_CUE = 'design_appraisal:'
 DESIGN_APPRAISAL_CRITERIA = {
     'none': 'No design quality judgment can be grounded in the latest speech. Includes naming a feature, pure taste, an unfinished description, a generic benefit or concern, and cases where fit and concern are equally supported.',
-    'good_fit': 'A named design choice directly suits a clear user goal or interaction. Explain what makes the fit concrete: for example, a response happens at the same action and location, or the chosen input naturally enables the intended expression. The actual mechanism or tradeoff must support the judgment. No usability testing is required to judge fit, and fit does not prove results.',
-    'specific_concern': 'The described choice creates an identifiable conflict, burden, or trade-off for the intended use. For example, a camera needs both hands visible but the required pose hides one hand; that pose defeats its own input condition. A required pose can also impede another explicitly needed use. An untested feature or missing detail is insufficient.',
+    'good_fit': 'A concrete interaction or research method fits its stated purpose. For interaction design, show why the named input or action can directly produce the intended feedback or expression. For research design, show why a specific question, measure, or procedure yields the kind of information the presenter says they need. Examples include asking use frequency to obtain a numeric measure, or comparing both sources to find where they disagree. A generic definition of survey or interview, a generic benefit, and a list of tools do not qualify. Fitness for purpose does not establish an empirical result.',
+    'specific_concern': 'A concrete design choice conflicts with another stated requirement or an inference it is meant to support. For an interaction, a required gesture hides a hand that the camera must see. For research, interviews with current users cannot themselves establish how outcomes changed relative to a time before a tool existed. Identify the stated comparison or inference and the actually described source or procedure. A bare hypothesis, an untested feature, or an omission without a specific mismatch is insufficient.',
 }
 QUESTIONS['design_appraisal'] = {
     'type': 'choice', 'criteria': DESIGN_APPRAISAL_CRITERIA,
-    'instructions': 'Read the newest speech with current_thought, continuous_speech and the active slide. Judge the design independently of argument_relation and proposal_review. First compare any stated precondition with what the user must actually do. If the required action defeats its own precondition, choose specific_concern even if it has a rationale. Otherwise judge whether the specific feature directly helps the stated task or introduces a concrete trade-off. Choose none for a label or unfinished feature description. Use only the speech and slide evidence. Do not infer unseen aesthetics, proven outcomes, or unspecified failures.',
+    'instructions': 'Judge interaction design and research design independently of argument_relation and proposal_review. Join split captures in current_thought and continuous_speech; speech recognition can insert a question mark inside a Korean clause. A question quoted as an item or introduced as what participants were asked is part of the method. Read earlier_study_aim only to recover the speaker’s earlier stated aim. Decide at the first capture that supplies the missing operation, sample, or outcome. Do not rejudge that same relationship on the next connective or paraphrase. An active slide can disambiguate a term, but cannot establish a missing side of the reasoning by itself. Do not infer unseen aesthetics, proven outcomes, or unspecified failures.',
 }
 PHOTO_CUE = 'important_slide_photo'
 PHOTO_CRITERIA = {
@@ -663,6 +663,8 @@ def evaluation_state(payload):
     if (context is not None and len(context) > 4 and context[4] and context[4] != fragments and
             _INDEPENDENCE_TEST.search(latest)):
         state['earlier_method_speech'] = ' '.join(context[4])
+    if context is not None and len(context) > 4 and context[4] and context[4] != fragments:
+        state['earlier_study_aim'] = ' '.join(context[4])
     return state, fragments
 
 
@@ -699,6 +701,32 @@ _SENSORY_FRAMING = re.compile(r'(?:시각|청각|후각|촉각|미각|감각).{0
 _SENSORY_INTERVENTION = re.compile(r'(?:삼키|핥|가리|차단|제거).{0,16}(?:행위|과정|단계|통해|않)|\b(?:without swallowing|by excluding|by removing)\b', re.I)
 _ISOLATED_EXPERIENCE = re.compile(r'(?:맛|감각).{0,24}느끼.{0,35}(?:그\s*자체|자체\s*만)|\b(?:taste|sensation) on its own\b', re.I)
 _ARTISTIC_CONTEXT = re.compile(r'미술적|예술적|\b(?:artistic|as art)\b', re.I)
+_HISTORICAL_COMPARISON = re.compile(r'이전.{0,18}비교|(?:도입|등장)\s*전후|\b(?:compared? (?:with|to) before|before and after)\b', re.I)
+_CURRENT_USERS = re.compile(r'(?:사용|활용|이용|경험)\s*(?:하\s*고?\s*있\s*는|하는|해\s*본|한\s*적\s*있\s*는)|\bcurrent users\b', re.I)
+_RESEARCH_POPULATION = re.compile(r'대학생|재학생|참가자|응답자|\b(?:students|participants|respondents)\b', re.I)
+_RESEARCH_SAMPLE = re.compile(r'(?:조사|인터뷰|연구)\s*대상|\b(?:survey|interview|study) (?:sample|participants)\b', re.I)
+_COMPARISON_METHOD = re.compile(r'(?:전후|이전)\s*(?:비교|자료|기록)|비교군|대조군|추적\s*조사|회고|\b(?:baseline|control group|longitudinal|retrospective|pre.tool records)\b', re.I)
+_MEASUREMENT_ITEM = re.compile(r'(?:횟수|빈도(?:수)?).{0,12}(?:얼마|몇)|\bhow (?:often|many times)\b', re.I)
+_SURVEY_CONTEXT = re.compile(r'설문|조사|객관식|\b(?:survey|questionnaire)\b', re.I)
+
+
+def explicit_research_appraisal(state, latest, recognition):
+    if recognition < .75:
+        return ''
+    current = re.sub(r'[.?!。？！]+', ' ', state['current_thought'])
+    spoken = re.sub(r'[.?!。？！]+', ' ', state['continuous_speech'])
+    prior = spoken[:-len(latest)] if len(spoken) >= len(latest) else ''
+    earlier = state.get('earlier_study_aim', '')
+    # The sample has just been specified, so the earlier comparison can now be weighed.
+    if (_RESEARCH_POPULATION.search(latest) and not _RESEARCH_POPULATION.search(prior[-45:]) and
+            _RESEARCH_SAMPLE.search(spoken) and _CURRENT_USERS.search(current) and
+            _HISTORICAL_COMPARISON.search(earlier) and not _COMPARISON_METHOD.search(spoken)):
+        return 'specific_concern'
+    # A quoted frequency item directly produces an ordinal or numeric measure.
+    if (_MEASUREMENT_ITEM.search(latest) and _SURVEY_CONTEXT.search(earlier + ' ' + spoken) and
+            re.search(r'사용|활용|이용|\buse\b', current, re.I)):
+        return 'good_fit'
+    return ''
 
 
 def _explicit_reasoning_check(state, latest, recognition):
@@ -1061,21 +1089,28 @@ class JevEvaluation:
                         _has_repeated_unit_assumption(state, latest, earlier_slides)):
                     basis, basis_review = 'method_assumption', True
             confirmed_critical = any(tag.startswith(CRITICAL_CUE) for tag in tags)
+            anchored_method = explicit_research_appraisal(state, latest, recognition)
             design_appraisal = False
-            if (not repeated and not complete_question and not deliberate_humor and not confirmed_critical and
-                    recognition >= .72 and evidence != 'non_content' and
+            if (not repeated and (not complete_question or anchored_method and question == 'no_answer_expected') and
+                    QUESTION_CUE not in cue and not deliberate_humor and not confirmed_critical and
+                    recognition >= .72 and (evidence != 'non_content' or anchored_method) and
                     not cue.startswith(SLIDE_CONFUSION_PREFIX) and 'design_appraisal' in answers):
                 design, probabilities, confidence = _choice(answers['design_appraisal'], DESIGN_APPRAISAL_CRITERIA)
+                if anchored_method:
+                    design = anchored_method
                 uncertain_content = cue.startswith('confusion_cue:')
                 design_appraisal = (design != 'none' and
                                     (not uncertain_content or design == 'specific_concern') and
-                                    min(probabilities[design], confidence) >= (.83 if uncertain_content else .72) and
+                                    (anchored_method or min(probabilities[design], confidence) >= (.83 if uncertain_content else .72)) and
                                     (evidence == 'completed_content' or state.get('assembled_from_captures')) and
                                     not _OPEN_CAUSAL_CLAUSE.search(latest))
                 if design_appraisal:
                     tags.append(DESIGN_APPRAISAL_CUE + design)
                     if design == 'specific_concern':
                         approval = False
+                    elif not recordable and not cue:
+                        cue = 'recording_cue:key_evidence'
+                        recordable = True
             if ((not basis_review or basis in ('comparison_design', 'mechanism_to_outcome')) and
                     not (confirmed_critical or repeated or complete_question or deliberate_humor) and
                     not cue.startswith(('confusion_cue:', SLIDE_CONFUSION_PREFIX)) and
@@ -1134,6 +1169,16 @@ class JevEvaluation:
                         slide_attention = True
                 if important_reference:
                     tags.append(PHOTO_CUE)
+            historical_method_point = (
+                recordable and recording == 'key_claim' and recognition >= .78 and
+                PROPOSAL_REVIEW_CUE + 'expected_effect' in tags and
+                _HISTORICAL_COMPARISON.search(state['current_thought']))
+            if ((historical_method_point or design_appraisal and anchored_method == 'specific_concern') and
+                    'photo_worthy_slide' in questions and PHOTO_CUE not in tags and
+                    _HISTORICAL_COMPARISON.search(slide['text']) and _CURRENT_USERS.search(slide['text']) and
+                    _RESEARCH_POPULATION.search(slide['text'])):
+                # The study diagram preserves the substantive comparison and its sampling frame.
+                tags.append(PHOTO_CUE)
             following = understandable and (comprehension == 'clear_point' or comprehension_confidence < .80)
             if ((evidence != 'non_content' or anchored) and (approval or comprehended or following or basis_review) and not repeated and
                     (not cue or cue.startswith('recording_cue:')) and QUESTION_CUE not in cue):

@@ -474,7 +474,11 @@ namespace Rehear.Evc.Presentation
             if (!hasBoundary && !allowLivePause) return "speech_boundary_unconfirmed";
             if (playbackTime < speechEnd || playbackTime > speechEnd + maxDelaySeconds)
                 return "speech_backchannel_expired";
-            if (allowLivePause && latestRecognizedSpeechStep > step) return "appraisal_context_changed";
+            if (allowLivePause && latestRecognizedSpeechStep > step &&
+                (!shortComprehensionPause || latestRecognizedSpeechStep > step + 1 ||
+                 !speechEndByStep.TryGetValue(latestRecognizedSpeechStep, out double continuationEnd) ||
+                 continuationEnd - speechEnd > 1.8))
+                return "appraisal_context_changed";
             if (hasBoundary && HasPresenterResumed?.Invoke(captureEnd) == false) return null;
             if (allowLivePause && (!hasBoundary || shortComprehensionPause))
             {

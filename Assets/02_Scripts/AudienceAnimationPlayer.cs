@@ -2980,7 +2980,8 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 			}
 			else
 			{
-				PlayQuietBackchannel(slideCheckHmClip, 0.16f, ref nextConfusionAudioTime, variation, vocalRequestId);
+				AudioClip clip = slideCheckHmClip ? slideCheckHmClip : risingQuestionClip;
+				PlayQuietBackchannel(clip, slideCheckHmClip ? 0.16f : 0.038f, ref nextConfusionAudioTime, variation, vocalRequestId);
 			}
 			break;
 		case BackchannelVocalCue.SkepticalHum:
@@ -2988,8 +2989,9 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 			break;
 		case BackchannelVocalCue.ThinkingHum:
 		{
-			AudioClip clip = (IsAppraisalVocal(vocalCue, variation) ? reservedEvaluationHumClip : slideCheckHmClip);
-			PlayQuietBackchannel(clip, 0.12f, ref nextThinkingAudioTime, variation, vocalRequestId, vocalCue);
+			AudioClip clip = IsAppraisalVocal(vocalCue, variation) ? reservedEvaluationHumClip : slideCheckHmClip;
+			PlayQuietBackchannel(clip ? clip : interjectionBreathClip, clip ? 0.12f : 0.032f,
+				ref nextThinkingAudioTime, variation, vocalRequestId, vocalCue);
 			break;
 		}
 		case BackchannelVocalCue.QuietCheck:
@@ -3139,7 +3141,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 
 	private void PlayConfusionReaction(string variation, string requestId)
 	{
-		bool flag = (bool)risingQuestionClip && (variation is "CT_05.confused_glance" or "CT_05.head_tilt_recheck" or "RX_15.puzzled_tilt");
+		bool flag = (bool)risingQuestionClip && (variation is "CT_05.confused_glance" or "CT_05.head_tilt_recheck" or "CT_05.trying_to_understand" or "RX_15.puzzled_tilt");
 		AudienceAnimationPlayer audienceAnimationPlayer = this;
 		AudioClip clip = (flag ? risingQuestionClip : ConfusionReactionClip);
 		float volume;
@@ -5563,6 +5565,10 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		reservedEvaluationHumClip = Resources.Load<AudioClip>((gender == AudienceGender.Female) ? "Study/Audio/Confusion/EM09_ThinkingHum_Female" : "Study/Audio/Confusion/EM09_ThinkingHum_Male");
 		skepticalHumClip = Resources.Load<AudioClip>((gender == AudienceGender.Female) ? "Study/Audio/SkepticalHum_Female" : "Study/Audio/SkepticalHum_Male");
 		comprehensionClip = null;
+		// Retain an approved, gender-matched voice for listeners without a dedicated take.
+		risingQuestionClip = Resources.Load<AudioClip>(ApprovedAudio + (gender == AudienceGender.Female ? "tc_rising_W02" : "tc_rising_M01"));
+		confusionClip = Resources.Load<AudioClip>("Study/Audio/Confusion/" + (gender == AudienceGender.Female ? "W03_confusion" : "M03_confusion"));
+		approvalClip = Resources.Load<AudioClip>(ApprovedAudio + (gender == AudienceGender.Female ? "approval_W03" : "approval_M03"));
 		string text4;
 		VocalMouth vocalMouth2;
 		string text5;
@@ -5572,14 +5578,16 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 			if (c >= '1' && c <= '5' && name[8] == '_')
 			{
 				text4 = $"{name[4]}{name[6]}{name[7]}";
-				approvalClip = Resources.Load<AudioClip>(ApprovedAudio + "approval_" + text4);
+				AudioClip personalApproval = Resources.Load<AudioClip>(ApprovedAudio + "approval_" + text4);
+				if (personalApproval) approvalClip = personalApproval;
 				if (text4 == "M03" || text4 == "W03")
 				{
 					interjectionAhClip = Resources.Load<AudioClip>("Study/Audio/ApprovedReactions/tc_ah_" + name[4]);
 				}
 				if (text4 == "M01" || text4 == "W02" || text4 == "W03")
 				{
-					risingQuestionClip = Resources.Load<AudioClip>("Study/Audio/ApprovedReactions/tc_rising_" + text4);
+					AudioClip personalQuestion = Resources.Load<AudioClip>(ApprovedAudio + "tc_rising_" + text4);
+					if (personalQuestion) risingQuestionClip = personalQuestion;
 				}
 				switch (text4)
 				{
@@ -5658,7 +5666,8 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 			vocalMouth2 = VocalMouth.None;
 		}
 		PrepareComprehensionMouth(vocalMouth2);
-		confusionClip = Resources.Load<AudioClip>("Study/Audio/Confusion/" + text4 + "_confusion");
+		AudioClip personalConfusion = Resources.Load<AudioClip>("Study/Audio/Confusion/" + text4 + "_confusion");
+		if (personalConfusion) confusionClip = personalConfusion;
 		if (gender == AudienceGender.Female)
 		{
 			slideCheckHmClip = ((text4 == "W05") ? Resources.Load<AudioClip>("Study/Audio/Confusion/W05_thinking") : reservedEvaluationHumClip);

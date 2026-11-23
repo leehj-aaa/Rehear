@@ -7,6 +7,23 @@ import server
 
 
 class StudyAppraisalTests(unittest.TestCase):
+    def test_split_research_method_is_appraised_only_with_spoken_anchors(self):
+        from jev_provider import explicit_research_appraisal
+
+        sample = '설문조사 대상은 도구를 사용하고 있는 대학생.'
+        state = {'current_thought': sample, 'continuous_speech': sample,
+                 'earlier_study_aim': '도구 도입 이전과 비교하여 변화했는지 검토합니다.'}
+        self.assertEqual(explicit_research_appraisal(state, '대학생.', .88), 'specific_concern')
+        self.assertEqual(explicit_research_appraisal({**state, 'earlier_study_aim': ''}, '대학생.', .88), '')
+        self.assertEqual(explicit_research_appraisal(state, '대학생.', .58), '')
+        state['continuous_speech'] = '비교군을 포함합니다. ' + sample
+        self.assertEqual(explicit_research_appraisal(state, '대학생.', .88), '')
+
+        item = '설문에서 도구 사용 빈도는 얼마나 됩니까?'
+        state = {'current_thought': item, 'continuous_speech': item}
+        self.assertEqual(explicit_research_appraisal(state, '빈도는 얼마나 됩니까?', .88), 'good_fit')
+        self.assertEqual(explicit_research_appraisal(state, '됩니까?', .88), '')
+
     @classmethod
     def setUpClass(cls):
         with (patch.object(server, 'load_settings'),

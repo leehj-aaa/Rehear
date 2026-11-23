@@ -914,7 +914,18 @@ public class AudienceGazeController : MonoBehaviour, IAudienceStateReceiver, IAu
 			}
 			else if (flag14)
 			{
-				vector2 = worldPoint;
+				// Follow the pointing region without raising the gaze to the display frame.
+				if (slideImage)
+				{
+					Rect rect = slideImage.rect;
+					vector2 = slideImage.TransformPoint(new Vector3(
+						Mathf.Lerp(rect.xMin, rect.xMax, Mathf.Clamp(focus.x, .08f, .92f)),
+						Mathf.Lerp(rect.yMin, rect.yMax, Mathf.Clamp(focus.y, .10f, .85f))));
+				}
+				else
+				{
+					vector2 = worldPoint;
+				}
 			}
 			else if (flag9)
 			{

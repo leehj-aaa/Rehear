@@ -609,7 +609,7 @@ namespace Rehear.Evc.Audience
 			}
 			if ((trigger == "considering_key_point" || trigger == "working_through_explanation") && selected_variation_id == "CT_05.trying_to_understand")
 			{
-				return BackchannelVocalCue.ThinkingHum;
+				return BackchannelVocalCue.Confusion;
 			}
 			if (trigger == "reserved_evaluation" && command.layer == "Body" && evcStateDto.E >= 0.1f)
 			{

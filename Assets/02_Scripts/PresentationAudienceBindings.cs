@@ -1616,9 +1616,9 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 		{
 			observedLaserAim = aimSequence;
 			laserResponders = 0;
-			nextLaserResponse = elapsedSeconds + 0.06;
+			nextLaserResponse = Math.Max(nextLaserResponse, elapsedSeconds + 0.22);
 		}
-		if (laserResponders >= Mathf.Min(4, cachedGazes.Length) || elapsedSeconds < nextLaserResponse)
+		if (laserResponders >= Mathf.Min(2, cachedGazes.Length) || elapsedSeconds < nextLaserResponse)
 		{
 			return;
 		}
@@ -1644,7 +1644,7 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 			{
 				nextLaserListener = (num + 1) % cachedGazes.Length;
 				laserResponders++;
-				nextLaserResponse = elapsedSeconds + 0.15 + (double)laserResponders * 0.03;
+				nextLaserResponse = elapsedSeconds + (laserResponders == 1 ? 0.55 : 2.8);
 				return;
 			}
 		}
