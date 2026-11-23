@@ -159,10 +159,17 @@ class StrongReactions:
         if variant and not self.body_available(listener, variant, now, was_recording):
             variant = face if (was_recording and self.available(listener, face, now) and
                                self.last_face_step.get(face) != evidence.step) else ''
+        elif strong == SKEPTICAL and strong not in self.alternate and any(
+                command.selected_variation_id == 'RX_17.lean_back_doubt' for command in same_actor):
+            # Let the existing mild doubt lead. Alternate in the stronger authored variant next.
+            self.alternate.add(strong)
+            variant = ''
+        elif strong == SKEPTICAL:
+            self.alternate.discard(strong)
         elif strong in self.alternate:
             self.alternate.remove(strong)
             variant = ''
-        elif strong in (SKEPTICAL, AGREE):
+        elif strong == AGREE:
             self.alternate.add(strong)
         if variant:
             motion = self.command(listener, variant, now + .10)
