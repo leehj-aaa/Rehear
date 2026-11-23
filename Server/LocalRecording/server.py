@@ -20,7 +20,7 @@ import types
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
-LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v140'
+LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v141'
 SHARED_POINT_REACTIONS = frozenset((
     'speech_point_approval', 'speech_point_key_understood', 'speech_point_key_follow',
     'support_followup_acknowledged', 'support_followup_doubted', 'critical_content',
@@ -125,7 +125,7 @@ def create_app(backend, *, live_evaluator=None):
     from speech_language import install_mandarin_metrics
     from slide_context import with_pdf_ocr, with_prepared_pdfs
     from study_finish import install as install_study_reports
-    from study_appraisal import install_study_appraisal, salient_followed_point, supported_evidence
+    from study_appraisal import STUDY_STATE_VERSION, install_study_appraisal, salient_followed_point, supported_evidence
     from strong_reactions import StrongReactions
 
     if evaluator == 'jev' and not all(hasattr(AudienceReactionScheduler, setting) for setting in
@@ -1875,7 +1875,7 @@ def create_app(backend, *, live_evaluator=None):
         'evaluation_prompt_version': RUBRIC_VERSION if evaluator == 'jev' else hashlib.sha256(
             system_message(live_schema, LIVE_EVALUATION_PROMPT).encode('utf-8')).hexdigest(),
         'temperature': '' if evaluator == 'jev' else str(TEMPERATURE),
-        'evc_state_version': 'speech-duration-content-valence-v2' if evaluator == 'jev' else 'segment-v1',
+        'evc_state_version': STUDY_STATE_VERSION if evaluator == 'jev' else 'segment-v1',
         'reaction_policy_version': LIVE_REACTION_POLICY_VERSION if evaluator == 'jev' else 'note-taking-boredom-v2',
         'speech_provider': 'azure',
         'live_audience_reply': bool(voice_key),

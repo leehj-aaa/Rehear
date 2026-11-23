@@ -115,6 +115,45 @@ class StudyAppraisalTests(unittest.TestCase):
         self.assertAlmostEqual(shared[0].start_time, 25.3)
         self.assertAlmostEqual(shared[1].start_time, 25.4)
 
+    def test_study_personas_have_distinct_priors_and_content_response_curves(self):
+        from odi.EVC import session_store
+        from odi.EVC.schema import AudienceState, SmartStartOptions
+        from odi.EVC.state_engine import update_audience_state
+
+        options = SmartStartOptions(presentation_title='Persona response', audience_count=10)
+        agents = session_store.initialize_audiences(options, 18)
+        repeated = session_store.initialize_audiences(options, 18)
+        self.assertEqual([a.state for a in agents], [a.state for a in repeated])
+        self.assertEqual(len({round(a.state.E, 3) for a in agents}), 10)
+        self.assertEqual(len({round(a.state.C, 3) for a in agents}), 10)
+        self.assertLess(min(a.state.V for a in agents), 0)
+        self.assertGreater(max(a.state.V for a in agents), 0)
+
+        original = agents[0]
+        state = AudienceState(E=0, C=0, V=0)
+
+        def person(interest, knowledge, bias):
+            profile = original.profile.model_copy(update={
+                'topic_interest': interest, 'prior_knowledge': knowledge,
+                'critical_bias': bias, 'responsiveness': .55,
+            })
+            return original.model_copy(update={'profile': profile, 'state': state})
+
+        def observe(agent, amount, valence):
+            return update_audience_state(agent, AudienceState(E=amount, C=amount, V=valence),
+                .5, .5, study_population=True, speech_duration_s=2., content_valence=valence)[0]
+
+        invested = person(.66, .36, .26)
+        expert = person(.34, .64, .715)
+        weak_invested, weak_expert = observe(invested, .12, .20), observe(expert, .12, .20)
+        clear_invested, clear_expert = observe(invested, .45, .60), observe(expert, .45, .60)
+        self.assertGreater(weak_invested.E, weak_expert.E)
+        self.assertGreater(clear_expert.C - weak_expert.C, clear_invested.C - weak_invested.C)
+        self.assertGreater(weak_invested.V, weak_expert.V)
+        self.assertGreater(clear_expert.V, 0)
+        self.assertLess(observe(expert, -.3, -.60).V, observe(invested, -.3, -.60).V)
+        self.assertEqual(observe(expert, .45, 0).V, 0)
+
     def test_gaze_changes_engagement_without_changing_the_content_verdict(self):
         from odi.EVC.schema import MtDtEvaluation
         from odi.EVC.state_engine import compute_study_speech_delta

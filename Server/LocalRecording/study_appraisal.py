@@ -3,6 +3,8 @@
 from functools import wraps
 
 
+STUDY_STATE_VERSION = 'persona-weighted-speech-v3'
+
 OPEN_EVIDENCE_GAPS = {
     'open_grounds': -.27,
     'claim_scope': -.23,
@@ -57,16 +59,39 @@ def preliminary_appraisal(metrics):
     if basis in OPEN_EVIDENCE_GAPS:
         return OPEN_EVIDENCE_GAPS[basis]
     if (basis == 'mechanism_to_outcome' and
-            (getattr(metrics, 'proposal_review', '') == 'implementation' or
-             getattr(metrics, 'recording_cue', '') in ('key_claim', 'key_evidence')) and
             getattr(metrics, 'argument_relation', '') not in ('unsupported', 'limited')):
-        return .28
+        return (.28 if getattr(metrics, 'proposal_review', '') == 'implementation' or
+                getattr(metrics, 'recording_cue', '') in ('key_claim', 'key_evidence') else .20)
     return 0.
 
 
+def initial_appraisal(critical_bias):
+    """A small prior for a listener's initial receptiveness."""
+    return max(-.06, min(.06, .26 * (.40 - critical_bias)))
+
+
 def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
+    from odi.EVC import session_store
+    from odi.EVC.schema import AudienceState, StateSensitivity, clamp
+    from pydantic import Field
+
+    class PersonaSpeechDelta(AudienceState):
+        content_engagement: float = Field(exclude=True)
+        delivery_engagement: float = Field(exclude=True)
+        content_clarity: float = Field(exclude=True)
+        delivery_clarity: float = Field(exclude=True)
+
     base_delta = getattr(pipeline.compute_study_speech_delta, '__wrapped__', pipeline.compute_study_speech_delta)
     base_update = getattr(scheduler.update_audience_state, '__wrapped__', scheduler.update_audience_state)
+    base_initialize = getattr(state_engine.initialize_audiences, '__wrapped__', state_engine.initialize_audiences)
+
+    @wraps(base_initialize)
+    def initialize(options, seed, rngs=None):
+        agents = base_initialize(options, seed, rngs=rngs)
+        if len(agents) == 10:
+            for agent in agents:
+                agent.state = agent.state.model_copy(update={'V': initial_appraisal(agent.profile.critical_bias)})
+        return agents
 
     @wraps(base_delta)
     def speech_delta(evaluation, metrics):
@@ -78,6 +103,7 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
         engagement, clarity = result.common.E, result.common.C
         verdict = getattr(metrics, 'scored_verdict', '')
         preliminary = preliminary_appraisal(metrics)
+        followed = False
         if (getattr(metrics, 'recording_intelligible', False) and
                 (not getattr(metrics, 'separate_response', False) or getattr(metrics, 'clarification_appraisal', False))):
             if getattr(metrics, 'logical_contradiction', False):
@@ -120,37 +146,84 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
             elif followed:
                 clarity = max(clarity, .40)
         return result.model_copy(update={
-            'common': result.common.model_copy(update={'E': engagement, 'V': .85 * valence, 'C': clarity}),
+            'common': PersonaSpeechDelta(
+                E=engagement, V=.85 * valence, C=clarity,
+                content_engagement=max(content.E, .32) if followed or preliminary or verdict else content.E,
+                delivery_engagement=result.delivery.E,
+                content_clarity=max(content.C, .36) if followed else content.C,
+                delivery_clarity=result.delivery.C,
+            ),
             'content': content.model_copy(update={'V': valence}),
             'delivery': result.delivery.model_copy(update={'V': 0.0}),
         })
 
     @wraps(base_update)
     def update(agent, delta, topic_interest, prior_knowledge, *, study_population=False, **options):
-        state, sensitivity = base_update(agent, delta, topic_interest, prior_knowledge,
-                                         study_population=study_population, **options)
         evidence = options.get('content_valence', 0.)
         seconds = options.get('speech_duration_s')
-        if study_population and seconds and seconds > 0:
-            changes = {}
-            for axis, threshold, multiplier in (('E', .30, 1.65), ('C', .28, 1.85)):
-                if abs(getattr(delta, axis)) >= threshold:
-                    prior = getattr(agent.state, axis)
-                    observed = getattr(state, axis)
-                    changes[axis] = min(1., max(-1., prior + multiplier * (observed - prior)))
-            # A clear content judgment should register even in a short capture.
-            if abs(evidence) >= .38:
-                seconds = max(seconds, 2.5)
-            standard = 1.15 * (agent.profile.critical_bias - .34)
-            # Evidence strength sets revision speed. The earlier impression affects the
-            # starting point, without making an initially favorable reviewer overshoot a neutral one.
-            base_retention = (.30 if evidence <= -.68 else .40 if evidence <= -.38 else
-                              .22 if evidence >= .42 else .55 if abs(evidence) >= .23 else .60)
-            retain, target = ((base_retention ** (seconds / 2.5), max(-1., min(1., evidence - standard * abs(evidence))))
-                              if abs(evidence) >= .08 else (.5 ** (seconds / 60.), 0.))
-            state = state.model_copy(update={**changes, 'V': retain * agent.state.V + (1. - retain) * target})
+        if not study_population or not seconds or seconds <= 0:
+            return base_update(agent, delta, topic_interest, prior_knowledge,
+                               study_population=study_population, **options)
+        profile = agent.profile
+        interest = profile.topic_interest if profile.topic_interest is not None else topic_interest
+        knowledge = profile.prior_knowledge if profile.prior_knowledge is not None else prior_knowledge
+        tempo = clamp((profile.responsiveness - .40) / .35, 0., 1.)
+        bias = profile.critical_bias
+        engagement_input, clarity_input = delta.E, delta.C
+        if isinstance(delta, PersonaSpeechDelta):
+            # Interest weights the subject matter, while less interested listeners are
+            # more affected by how the talk is delivered. Knowledge helps close gaps in
+            # the content; a novice instead relies more on the spoken explanation.
+            engagement_input = clamp(delta.E + (interest - .5) *
+                                     (2.2 * delta.content_engagement - 1.8 * delta.delivery_engagement))
+            clarity_input = clamp(delta.C + (knowledge - .5) *
+                                  (2.8 * delta.content_clarity - 2.2 * delta.delivery_clarity))
+
+        # A small positive cue can sustain an interested listener, while a less interested
+        # listener needs a more salient point. They also lose attention at different rates.
+        engagement_signal = (max(0., engagement_input - .24 * max(0., .5 - interest)) * (.50 + 1.55 * interest)
+                             if engagement_input >= 0 else engagement_input * (2.15 - 1.9 * interest))
+        e_retention = .65 ** (seconds / (11. - 6. * tempo))
+        engagement = e_retention * agent.state.E + (1. - e_retention) * clamp(2 * interest - 1 + engagement_signal)
+
+        # Knowledge buffers incomplete explanations. Attention also affects how much
+        # of a clear explanation a listener can absorb.
+        attention_loss = max(0., (-agent.state.E - .15) / .85)
+        clarity_signal = (max(0., clarity_input - .25 * max(0., .5 - knowledge)) * (.65 + 1.65 * knowledge)
+                          if clarity_input >= 0 else clarity_input * (2.25 - 1.9 * knowledge))
+        clarity_signal -= max(0., clarity_signal) * .50 * attention_loss
+        c_retention = .65 ** (seconds / (13. - 6. * knowledge - 3. * tempo))
+        clarity = c_retention * agent.state.C + (1. - c_retention) * clamp(
+            2 * knowledge - 1 + clarity_signal - .19 * attention_loss)
+        sensitivity = StateSensitivity(
+            E=clamp(abs(engagement_signal / engagement_input), .6, 1.4) if engagement_input else 1.,
+            C=clamp(abs(clarity_signal / clarity_input), .6, 1.4) if clarity_input else 1.,
+            V=1.,
+        )
+
+        # A clear content judgment should register even in a short capture.
+        if abs(evidence) >= .38:
+            seconds = max(seconds, 2.5)
+        standard = 1.15 * (bias - .34)
+        # Evidence strength sets revision speed. The earlier impression affects the
+        # starting point, without making an initially favorable reviewer overshoot a neutral one.
+        base_retention = (.30 if evidence <= -.68 else .40 if evidence <= -.38 else
+                          .22 if evidence >= .42 else .55 if abs(evidence) >= .23 else .60)
+        if abs(evidence) >= .08:
+            target = evidence - standard * abs(evidence)
+            if 0 < evidence < .38:
+                # Modest evidence can clear one listener's standard and leave another in reserve.
+                reserve = max(.02, .04 + .32 * (bias - .30) + .08 * (knowledge - .50))
+                target = max(0., target - reserve)
+            revision_rate = .70 + .30 * tempo + .22 * (bias if evidence < 0 else 1. - bias)
+            retain = base_retention ** (seconds * revision_rate / 2.5)
+            target = clamp(target)
+        else:
+            retain, target = .5 ** (seconds / 60.), 0.
+        state = AudienceState(E=engagement, C=clarity, V=retain * agent.state.V + (1. - retain) * target)
         return state, sensitivity
 
+    state_engine.initialize_audiences = session_store.initialize_audiences = initialize if enabled else base_initialize
     pipeline.compute_study_speech_delta = state_engine.compute_study_speech_delta = speech_delta if enabled else base_delta
     updater = update if enabled else base_update
     pipeline.update_audience_state = scheduler.update_audience_state = state_engine.update_audience_state = updater
