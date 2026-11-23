@@ -43,6 +43,7 @@ public sealed class RehearUiLocalization : MonoBehaviour
 	private static Dictionary<string, string> chinese;
 
 	private TMP_FontAsset chineseFallback;
+	private bool ownsChineseFallback;
 
 	private readonly Dictionary<int, Entry> labels = new Dictionary<int, Entry>();
 
@@ -454,15 +455,33 @@ public sealed class RehearUiLocalization : MonoBehaviour
 	{
 		if (!chineseFallback && !(Language != "zh"))
 		{
+			List<TMP_FontAsset> fallbackFontAssets = TMP_Settings.fallbackFontAssets;
+			if (fallbackFontAssets == null)
+			{
+				return;
+			}
+			chineseFallback = Resources.Load<TMP_FontAsset>("Study/Fonts/RehearMandarinUI");
+			if (chineseFallback)
+			{
+				if (!fallbackFontAssets.Contains(chineseFallback))
+				{
+					fallbackFontAssets.Insert(0, chineseFallback);
+				}
+				return;
+			}
 			Font font = Resources.Load<Font>("Study/Fonts/RehearMandarinSans");
 			if (!font)
 			{
 				font = Font.CreateDynamicFontFromOSFont(new string[3] { "Microsoft YaHei UI", "Microsoft YaHei", "SimSun" }, 32);
 			}
-			List<TMP_FontAsset> fallbackFontAssets = TMP_Settings.fallbackFontAssets;
-			if ((bool)font && fallbackFontAssets != null)
+			if (font)
 			{
 				chineseFallback = TMP_FontAsset.CreateFontAsset(font);
+				if (!chineseFallback)
+				{
+					return;
+				}
+				ownsChineseFallback = true;
 				chineseFallback.isMultiAtlasTexturesEnabled = true;
 				fallbackFontAssets.Insert(0, chineseFallback);
 			}
@@ -627,7 +646,10 @@ public sealed class RehearUiLocalization : MonoBehaviour
 			if ((bool)chineseFallback)
 			{
 				TMP_Settings.fallbackFontAssets?.Remove(chineseFallback);
-				UnityEngine.Object.Destroy(chineseFallback);
+				if (ownsChineseFallback)
+				{
+					UnityEngine.Object.Destroy(chineseFallback);
+				}
 			}
 			instance = null;
 		}

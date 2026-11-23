@@ -412,8 +412,9 @@ public sealed class AudienceSeating : MonoBehaviour
 		{
 			throw new InvalidOperationException("Every configured laptop model is already assigned.");
 		}
-		Transform transform = base.transform.Cast<Transform>().FirstOrDefault((Transform child) => child.name == prefab.name && !laptopPool.Contains(child.gameObject));
-		GameObject gameObject = (transform ? transform.gameObject : SpawnPrefab(prefab));
+		// Scene preview copies can retain renderer and transform overrides.
+		// Use the original prefab for the runtime pool.
+		GameObject gameObject = SpawnPrefab(prefab);
 		gameObject.name = prefab.name;
 		gameObject.SetActive(value: false);
 		return gameObject;
