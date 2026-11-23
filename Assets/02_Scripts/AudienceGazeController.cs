@@ -70,6 +70,7 @@ public class AudienceGazeController : MonoBehaviour, IAudienceStateReceiver, IAu
 	private float aversionStart;
 
 	private float aversionEnd;
+	private bool attentionDriftOverride;
 
 	private Transform leftEye;
 
@@ -1397,6 +1398,10 @@ public class AudienceGazeController : MonoBehaviour, IAudienceStateReceiver, IAu
 
 	private bool CanTakeSlideRefreshLook(float now)
 	{
+		if (attentionDriftOverride && hasServerOverride && now < serverOverrideEndTime)
+		{
+			return now >= laserGazeUntil && CanTakeWallSlideLook(attentive: false, now);
+		}
 		return !lastTrackingSlide && CanTakeWallSlideLook(attentive: true, now) && (!animationPlayer || !animationPlayer.HoldsDisengagedPose);
 	}
 
@@ -1455,8 +1460,10 @@ public class AudienceGazeController : MonoBehaviour, IAudienceStateReceiver, IAu
 		bool flag4 = flag3 || actionId == "gaze_head.appraisal_presenter_eye_contact";
 		bool flag5 = actionId == "gaze_head.attentive_slide_check";
 		bool flag6 = actionId == "slide_laser_glance";
-		bool flag7 = actionId == "gaze_head.presenter_brief_aversion";
-		bool flag8 = (actionId == "gaze_head.presenter_eye_contact" || actionId == "gaze_head.appraisal_presenter_eye_contact") | flag7;
+		bool attentionDrift = actionId == "gaze_head.presenter_attention_drift";
+		bool attentionReturn = actionId == "gaze_head.presenter_attention_return";
+		bool flag7 = actionId == "gaze_head.presenter_brief_aversion" || attentionDrift;
+		bool flag8 = (actionId == "gaze_head.presenter_eye_contact" || actionId == "gaze_head.appraisal_presenter_eye_contact" || attentionReturn) | flag7;
 		if (flag6 && !CanFollowSlideLaser)
 		{
 			return false;
@@ -1480,7 +1487,7 @@ public class AudienceGazeController : MonoBehaviour, IAudienceStateReceiver, IAu
 		}
 		goto IL_02eb;
 		IL_02eb:
-		if (!flag4 && (disengaged || targetEngagement <= -0.2f))
+		if (!flag4 && !flag2 && !attentionDrift && !attentionReturn && (disengaged || targetEngagement <= -0.2f))
 		{
 			return true;
 		}
@@ -1563,7 +1570,8 @@ public class AudienceGazeController : MonoBehaviour, IAudienceStateReceiver, IAu
 		}
 		serverOverrideEndTime = num5 + num6;
 		aversionStart = (flag7 ? (num5 + 0.15f) : 0f);
-		aversionEnd = (flag7 ? Mathf.Min(num5 + 1.3f, serverOverrideEndTime) : 0f);
+		aversionEnd = attentionDrift ? serverOverrideEndTime : (flag7 ? Mathf.Min(num5 + 1.3f, serverOverrideEndTime) : 0f);
+		attentionDriftOverride = attentionDrift;
 		if (gazeState == GazeState.Slide)
 		{
 			serverSlideElapsed = 0f;

@@ -20,7 +20,7 @@ import types
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
-LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v128'
+LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v129'
 APPROVAL_MOTIONS = ('RX_11.approving_nod', 'RX_12.slide_to_speaker_nod', 'EM_01.soft_approval_nod', 'AL_01.agreement_nod')
 RECORDING_APPROVAL_MOTIONS = {'ACT_09': 'RX_13.note_nod', 'ACT_01': 'RX_14.typing_nod'}
 AUTHORED_APPROVAL_SECONDS = {'RX_11.approving_nod': 4.6, 'RX_12.slide_to_speaker_nod': 5.4,
@@ -232,6 +232,11 @@ def create_app(backend, *, live_evaluator=None):
             self.last_device_check = {}
             self.low_attention = {}
             self.ordinary_speech = None
+            self.ordinary_weak_samples = 0
+            self.attention_away_until = {}
+            self.last_attention_glance = float('-inf')
+            self.last_attention_slide = None
+            self.attention_slide_changed_at = float('-inf')
             self.off_task_recent = {}
             self.last_mild_fidget = float('-inf')
             self.last_mild_actor = None
@@ -281,6 +286,10 @@ def create_app(backend, *, live_evaluator=None):
                       self.speech_slide_reference[0] != evidence.context.current_slide_index):
                     self.speech_slide_reference = None
                 self.speech_pace.observe(evidence)
+                slide = evidence.context.current_slide_index
+                if self.last_attention_slide is not None and slide != self.last_attention_slide:
+                    self.attention_slide_changed_at = evidence.context.client_time_s
+                self.last_attention_slide = slide
                 if self._yawn_speech_evidence(evidence):
                     self.yawn_speech_seconds += min(5.0, evidence.metrics.duration_s)
                     if self.speech_since_quiet >= 8.0:
@@ -527,6 +536,7 @@ def create_app(backend, *, live_evaluator=None):
                 result = add_reserved_evaluation(self, listener, evidence, now, result)
                 result = add_thinking_pose(self, listener, evidence, now, result)
                 result = self._add_mild_disengagement(listener, evidence, now, result)
+                result = self._add_attention_glance(listener, evidence, now, result)
                 result = add_listening_continuer(self, listener, evidence, now, result)
                 result = self._add_rear_conversation(listener, evidence, now, result)
                 result = self._add_quiet_device_check(listener, evidence, now, result)
@@ -1404,18 +1414,77 @@ def create_app(backend, *, live_evaluator=None):
             if (not self._ordinary_spoken_passage(evidence, allow_acknowledgment=True) or
                     self.speech_pace.fast_rate is not None):
                 self.ordinary_speech = None
+                self.ordinary_weak_samples = 0
                 return evidence
             start, last, count, previous_slide = self.ordinary_speech or (now, now, 0, slide)
             if previous_slide != slide or now - last > self.LOW_ATTENTION_MAX_GAP:
                 self.ordinary_speech = None
+                self.ordinary_weak_samples = 0
                 start, count = now, 0
             if metrics.word_count < 2 or metrics.avg_confidence < .62:
                 return evidence
             self.ordinary_speech = start, now, count + 1, slide
-            if (count < 3 or now - start < self.MILD_EVIDENCE_SECONDS or
-                    evidence.delta.E <= self.ORDINARY_ENGAGEMENT_MAX):
+            if self._flat_delivery(evidence) or evidence.delta.E <= .18:
+                self.ordinary_weak_samples += 1
+            if count < 3 or now - start < self.MILD_EVIDENCE_SECONDS:
                 return evidence
-            return replace(evidence, delta=evidence.delta.model_copy(update={'E': self.ORDINARY_ENGAGEMENT_MAX}))
+            # Capping positive input still lets the interest prior pull E upward.
+            # Only sustained, weakly engaging delivery can exert downward pressure.
+            weak_delivery = self.ordinary_weak_samples >= 3 and self.ordinary_weak_samples / (count + 1) >= .20
+            ceiling = -.16 if weak_delivery and now - start >= 12.0 else self.ORDINARY_ENGAGEMENT_MAX
+            return replace(evidence, delta=evidence.delta.model_copy(update={'E': min(evidence.delta.E, ceiling)}))
+
+        def _add_attention_glance(self, listener, evidence, now, result):
+            from uuid import uuid4
+
+            _, commands, trace = result
+            agent = listener.agent
+            actor = agent.agent_id
+            stamp = evidence.context.client_time_s
+            if (evidence.step != self.last_publish_step or not 0 <= now - stamp <= 3.5 or
+                    any(command.layer == 'GazeHead' for command in commands) or listener.action_until > now):
+                return result
+            interest = agent.profile.topic_interest
+            if interest is None:
+                return result
+            metrics = evidence.metrics
+            slide_changed = 0 <= now - self.attention_slide_changed_at <= 3.5
+            important = any(getattr(metrics, signal, False) for signal in
+                            ('key_claim', 'supported_point', 'recording_cue', 'slide_attention', 'critical_content'))
+            away_until = self.attention_away_until.get(actor)
+            if away_until is not None and (slide_changed or important) and now <= away_until + 4.0:
+                action = ('gaze_head.slide_transition_refresh' if slide_changed else
+                          'gaze_head.presenter_attention_return')
+                duration = 1.7
+                reason = 'slide_refocus' if slide_changed else 'important_content_refocus'
+                self.attention_away_until.pop(actor)
+            else:
+                routine = self.ordinary_speech
+                if (routine is None or important or slide_changed or
+                        not self._ordinary_spoken_passage(evidence, allow_acknowledgment=True) or
+                        now - self.last_attention_glance < 3.0 or
+                        now - agent.cooldowns.get('attention_glance', float('-inf')) < 24.0):
+                    return result
+                start, last, samples, slide = routine
+                baseline = 2.0 * interest - 1.0
+                if (slide != evidence.context.current_slide_index or now - last > 3.5 or samples < 4 or
+                        last - start < 9.0 + 9.0 * interest or
+                        agent.state.E > min(.16, max(-.12, baseline - .04)) or self.ordinary_weak_samples < 3):
+                    return result
+                duration = 1.6 + .9 * listener.choice_rng.random()
+                action = 'gaze_head.presenter_attention_drift'
+                reason = 'sustained_low_attention_gaze'
+                self.attention_away_until[actor] = now + duration
+                self.last_attention_glance = now
+                agent.cooldowns['attention_glance'] = now
+            commands.append(UnityCommand(agent_id=actor, start_time=now, layer='GazeHead',
+                action_id=action, duration=duration, sync_group=uuid4(),
+                selected_behavior_id='context_gaze', selected_variation_id=action,
+                priority=50, blend_mode='override', intensity=1.0))
+            if len(commands) == 1:
+                trace.intended_trigger = reason
+            trace.mapping_rule_id.append(action)
+            return result
 
         def _add_mild_disengagement(self, listener, evidence, now, result):
             _, commands, _ = result
