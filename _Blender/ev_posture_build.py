@@ -702,6 +702,36 @@ POSTURES = {
                                                              "mouthUpperUpLeft": .14, "mouthUpperUpRight": .14}),
                                 (3.3, 3.6, {"eyeBlinkLeft": .85, "eyeBlinkRight": .85})]),
         envelope=(0.35, 0.95, 3.9, 5.1)),
+    # 24. A slow, wide shake of the head - "no... that is not right" - with a face that is uncomfortable rather than
+    #     angry. The face goes first: the inner brows knit and lift (one side lower than the other), one side of the
+    #     nose wrinkles, the lips press and roll in and one corner pulls sideways. A breath lifts the shoulders, the
+    #     eyes close for the first long swing, the breath goes out through tight lips and the shoulders drop; the
+    #     eyes open looking down and away for the second swing, the head dying down, then a blink back to the speaker
+    #     with the frown only letting go at the very end.
+    "RX_24_slow_head_shake": P(
+        length=6.6, face_gain={"M": 1.5}, hand={"F": "l", "M": "r"}, hands=[], mouth="neutral", still=0.3,
+        face_release=lambda t: env(t, 0.25, 0.6, 4.9, 6.0),
+        lean=lambda t: -3.5 * env(t, 0.4, 1.1, 4.3, 5.7),
+        shrug=lambda t: 1.5 * bump(t, 0.35, 1.3) - 1.0 * env(t, 1.9, 2.6, 4.4, 5.6),
+        head=lambda t, e: dict(pitch=-6.5 * env(t, .45, 1.05, 4.3, 5.5) - 2.0 * env(t, 2.0, 2.5, 3.6, 4.4),
+                               yaw=17.0 * math.exp(-0.16 * max(0.0, t - 1.0)) * math.sin(2 * math.pi * 0.62 * (t - 1.0))
+                                   * env(t, 1.0, 1.35, 3.6, 4.85),
+                               roll=2.4 * math.sin(2 * math.pi * 0.62 * (t - 1.0) - 0.6) * env(t, 1.0, 1.4, 3.5, 4.7),
+                               roll_to_hand=2.5 * env(t, .45, 1.1, 4.2, 5.4)),
+        face=P(base={}, events=[((0.25, 0.55, 4.5, 5.7), None, {"browDownLeft": .70, "browDownRight": .54, "browInnerUp": .50,
+                                                               "eyeSquintLeft": .34, "eyeSquintRight": .22, "cheekSquintLeft": .22,
+                                                               "cheekSquintRight": .10, "noseSneerLeft": .36, "noseSneerRight": .14,
+                                                               "mouthUpperUpLeft": .14}),
+                                ((0.4, 0.8, 4.2, 5.4), None, {"mouthPressLeft": .70, "mouthPressRight": .60, "mouthRollLower": .22,
+                                                             "mouthRollUpper": .14, "mouthStretchLeft": .24, "mouthLeft": .18,
+                                                             "mouthFrownLeft": .36, "mouthFrownRight": .44, "mouthShrugLower": .22}),
+                                ((0.95, 1.2, 1.7, 2.0), None, {"eyeBlinkLeft": .94, "eyeBlinkRight": .94}),
+                                ((1.85, 2.15, 2.55, 3.0), None, {"jawOpen": .07, "mouthFunnel": .14, "cheekPuff": .20}),
+                                # eyes open again but not on the speaker: off to the side and a little down
+                                ((1.9, 2.3, 3.5, 4.1), None, {"eyeLookDownLeft": .26, "eyeLookDownRight": .26, "eyeToHand": .42}),
+                                ((3.2, 3.6, 4.0, 4.6), None, {"mouthDimpleLeft": .26, "mouthPressLeft": .30}),
+                                (4.25, 4.55, {"eyeBlinkLeft": .88, "eyeBlinkRight": .88})]),
+        envelope=(0.4, 1.05, 4.3, 5.6)),
     # ---------------------------------------------------------------------------------------- face reactions
     # Short expressions with next to no body movement, to judge the face on its own.
     # 1. Surprise: both brows up, the eyes open, the head back a touch.
