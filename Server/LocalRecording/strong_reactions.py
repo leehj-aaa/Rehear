@@ -10,10 +10,11 @@ SKEPTICAL = 'RX_20.skeptical_really'
 REALIZATION = 'RX_21.oh_i_see'
 AGREE = 'RX_22.bright_agree'
 CHUCKLE = 'RX_23.amused_chuckle'
+SLOW_SHAKE = 'RX_24.slow_head_shake'
 SCOWL = 'FX_15.disagree_scowl'
 RECOGNITION = 'FX_16.oh_to_smile'
 GRIN = 'FX_17.amused_grin'
-BODY_SECONDS = {DISAGREE: 5.8, SKEPTICAL: 5.8, REALIZATION: 5.8, AGREE: 5.4, CHUCKLE: 6.0}
+BODY_SECONDS = {DISAGREE: 5.8, SKEPTICAL: 5.8, REALIZATION: 5.8, AGREE: 5.4, CHUCKLE: 6.0, SLOW_SHAKE: 6.6}
 RECORDING = {'ACT_01', 'ACT_09', 'RX_01', 'RX_02', 'RX_07', 'RX_08', 'RX_13', 'RX_14'}
 REVIEW_TRIGGERS = {'semantic_confusion', 'working_through_explanation', 'reserved_evaluation',
                    'understanding_check_explanation', 'sustained_fast_speech'}
@@ -30,6 +31,8 @@ class StrongReactions:
         self.alternate = set()
         self.last_humor_step = -1
         self.last_humor = float('-inf')
+        self.last_slow_shake = float('-inf')
+        self.last_disagreement_step = -1
 
     @staticmethod
     def recording(listener, now):
@@ -133,7 +136,18 @@ class StrongReactions:
             return result
 
         variant = strong
-        if strong and not self.body_available(listener, strong, now, was_recording):
+        strength = getattr(metrics, 'argument_strength', None)
+        explicit_rebuttal = (getattr(metrics, 'scored_verdict', '') == 'doubt' and
+                             getattr(metrics, 'critical_issue', False) and strength is not None and strength <= -.50)
+        if strong == DISAGREE:
+            if evidence.step == self.last_disagreement_step or now < self.last_slow_shake + BODY_SECONDS[SLOW_SHAKE]:
+                variant = ''
+            elif (state.V <= -.45 and getattr(metrics, 'avg_confidence', 0.) >= .80 and
+                  (getattr(metrics, 'logical_contradiction', False) or explicit_rebuttal) and
+                  now - self.last_slow_shake >= 90 and
+                  self.body_available(listener, SLOW_SHAKE, now, was_recording)):
+                variant = strong = SLOW_SHAKE
+        if variant and not self.body_available(listener, variant, now, was_recording):
             variant = face if (was_recording and self.available(listener, face, now) and
                                self.last_face_step.get(face) != evidence.step) else ''
         elif strong in self.alternate:
@@ -143,6 +157,11 @@ class StrongReactions:
             self.alternate.add(strong)
         if variant:
             motion = self.command(listener, variant, now + .10)
+            if variant in (DISAGREE, SLOW_SHAKE):
+                self.last_disagreement_step = evidence.step
+            if variant == SLOW_SHAKE:
+                self.last_slow_shake = motion.start_time
+                commands = [c for c in commands if c.selected_variation_id != DISAGREE]
             commands = [motion, *(c for c in commands if c.agent_id != key)]
             if variant in BODY_SECONDS:
                 decision.core_behavior = BehaviorChoice(behavior_id=motion.selected_behavior_id,

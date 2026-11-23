@@ -37,7 +37,7 @@ public class AudienceAnimationCatalog :
         "EM_01.approving_smile" or "EM_05.restrained_disagreement";
 
     public static bool IsStrongBodyReaction(string id) => id is "RX_19.firm_disagree" or "RX_20.skeptical_really"
-        or "RX_21.oh_i_see" or "RX_22.bright_agree" or "RX_23.amused_chuckle";
+        or "RX_21.oh_i_see" or "RX_22.bright_agree" or "RX_23.amused_chuckle" or "RX_24.slow_head_shake";
 
     public static bool IsStrongFaceReaction(string id) => id is "FX_15.disagree_scowl" or "FX_16.oh_to_smile" or "FX_17.amused_grin";
 

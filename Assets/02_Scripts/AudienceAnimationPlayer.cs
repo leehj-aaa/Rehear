@@ -6092,7 +6092,8 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 				poseHoldRange = poseHoldRange
 			};
 			AudienceAnimationCatalog.Entry entry = catalog.MotionSettings(variationId);
-			AvatarMask avatarMask = ((entry != null && entry.upperBodyOnly) ? GetUpperBodyMask() : null);
+			AvatarMask avatarMask = ((entry != null && entry.upperBodyOnly &&
+				variationId != "RX_24.slow_head_shake") ? GetUpperBodyMask() : null);
 			if ((bool)avatarMask)
 			{
 				Voice voice2 = target ?? core;

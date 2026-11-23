@@ -20,7 +20,7 @@ import types
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
-LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v129'
+LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v130'
 APPROVAL_MOTIONS = ('RX_11.approving_nod', 'RX_12.slide_to_speaker_nod', 'EM_01.soft_approval_nod', 'AL_01.agreement_nod')
 RECORDING_APPROVAL_MOTIONS = {'ACT_09': 'RX_13.note_nod', 'ACT_01': 'RX_14.typing_nod'}
 AUTHORED_APPROVAL_SECONDS = {'RX_11.approving_nod': 4.6, 'RX_12.slide_to_speaker_nod': 5.4,
@@ -117,7 +117,7 @@ def create_app(backend, *, live_evaluator=None):
     from speech_language import install_mandarin_metrics
     from slide_context import with_pdf_ocr, with_prepared_pdfs
     from study_finish import install as install_study_reports
-    from study_appraisal import install_study_appraisal, supported_evidence
+    from study_appraisal import install_study_appraisal, salient_followed_point, supported_evidence
     from strong_reactions import StrongReactions
 
     if evaluator == 'jev' and not all(hasattr(AudienceReactionScheduler, setting) for setting in
@@ -760,8 +760,7 @@ def create_app(backend, *, live_evaluator=None):
             agent = listener.agent
             direct_approval = getattr(metrics, 'scored_verdict', '') == 'approval'
             if not (direct_approval or context.utterance_position == 'utterance_boundary'
-                    and getattr(metrics, 'speech_point', '') != 'approval'
-                    and agent.state.V >= .05 and supported_evidence(metrics)):
+                    and agent.state.V >= .08 and supported_evidence(metrics)):
                 return result
             step, at = self.last_scored_approval
             if (commands or evidence.is_quiet or getattr(metrics, 'separate_response', False) or
@@ -1452,7 +1451,8 @@ def create_app(backend, *, live_evaluator=None):
             important = any(getattr(metrics, signal, False) for signal in
                             ('key_claim', 'supported_point', 'recording_cue', 'slide_attention', 'critical_content'))
             away_until = self.attention_away_until.get(actor)
-            if away_until is not None and (slide_changed or important) and now <= away_until + 4.0:
+            if away_until is not None and ((slide_changed and now <= away_until + 4.0) or
+                    ((salient_followed_point(metrics) or supported_evidence(metrics)) and now <= away_until + 18.0)):
                 action = ('gaze_head.attention_slide_refocus' if slide_changed else
                           'gaze_head.presenter_attention_return')
                 duration = 1.7
@@ -1543,10 +1543,23 @@ def create_app(backend, *, live_evaluator=None):
             super()._update_boredom_evidence(listener, evidence)
             if self.speech_pace is None:
                 return
-            self._track_low_attention(listener, evidence)
             agent = listener.agent
-            actor = agent.agent_id
+            interest = agent.profile.topic_interest
             now = evidence.context.client_time_s
+            if (not evidence.is_quiet and interest is not None and
+                    (salient_followed_point(evidence.metrics) or supported_evidence(evidence.metrics))):
+                baseline = 2.0 * interest - 1.0
+                last_drift = max(agent.cooldowns.get('attention_glance', float('-inf')),
+                                 agent.cooldowns.get('mild_disengagement', float('-inf')))
+                recently_drifted = 0 <= now - last_drift <= 30.0
+                last_recovery = agent.cooldowns.get('grounded_attention_recovery', float('-inf'))
+                if recently_drifted and agent.state.E <= baseline + .10 and now - last_recovery >= 5.0:
+                    target = min(1.0, baseline + .55)
+                    gain = .18 + .10 * interest
+                    agent.state = agent.state.model_copy(update={'E': agent.state.E + gain * (target - agent.state.E)})
+                    agent.cooldowns['grounded_attention_recovery'] = now
+            self._track_low_attention(listener, evidence)
+            actor = agent.agent_id
             start, last, samples = self.yawn_low_energy.get(actor, (now, now, 0))
             grounded = not evidence.is_quiet and self._disengagement_context(evidence, now)
             if not grounded or agent.state.E > self.YAWN_ENGAGEMENT_MAX or now - last > self.YAWN_MAX_EVIDENCE_GAP:

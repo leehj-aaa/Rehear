@@ -10,6 +10,15 @@ def supported_evidence(metrics):
                     'critical_content', 'semantic_confusion', 'logical_contradiction', 'separate_response')))
 
 
+def salient_followed_point(metrics):
+    return (getattr(metrics, 'recording_intelligible', False)
+            and getattr(metrics, 'avg_confidence', 0.) >= .72
+            and getattr(metrics, 'understood_point', False)
+            and getattr(metrics, 'recording_cue', '') in ('key_claim', 'key_evidence', 'result')
+            and not any(getattr(metrics, flag, False) for flag in (
+                'hesitation_only', 'unfinished_preface', 'semantic_confusion', 'separate_response')))
+
+
 def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
     base_delta = getattr(pipeline.compute_study_speech_delta, '__wrapped__', pipeline.compute_study_speech_delta)
     base_update = getattr(scheduler.update_audience_state, '__wrapped__', scheduler.update_audience_state)
@@ -38,8 +47,10 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
                                    strength is not None and strength <= -.19)
                 if getattr(metrics, 'validation_gap', False) or limited_support:
                     valence = min(-.45, valence)
-                elif supported_evidence(metrics) and valence >= 0:
-                    valence = max(.45, valence)
+                elif supported_evidence(metrics) and valence >= -.08:
+                    # A completed, explicitly supported argument can outrank a weak prior.
+                    # Generic understanding alone cannot take this path.
+                    valence = max(.56, valence)
         return result.model_copy(update={
             'common': result.common.model_copy(update={'V': .85 * valence}),
             'content': content.model_copy(update={'V': valence}),
@@ -57,7 +68,8 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
             if abs(evidence) >= .38:
                 seconds = max(seconds, 2.5)
             standard = 1.15 * (agent.profile.critical_bias - .34)
-            retain, target = ((.60 ** (seconds / 2.5), max(-1., min(1., evidence - standard * abs(evidence))))
+            base_retention = .52 if evidence >= .50 else .60
+            retain, target = ((base_retention ** (seconds / 2.5), max(-1., min(1., evidence - standard * abs(evidence))))
                               if abs(evidence) >= .08 else (.5 ** (seconds / 60.), 0.))
             state = state.model_copy(update={'V': retain * agent.state.V + (1. - retain) * target})
         return state, sensitivity
