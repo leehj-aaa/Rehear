@@ -732,6 +732,36 @@ POSTURES = {
                                 ((3.2, 3.6, 4.0, 4.6), None, {"mouthDimpleLeft": .26, "mouthPressLeft": .30}),
                                 (4.25, 4.55, {"eyeBlinkLeft": .88, "eyeBlinkRight": .88})]),
         envelope=(0.4, 1.05, 4.3, 5.6)),
+    # 25. Writing, one flowing check: the pen stops, slides back up the page to an earlier line and rests its tip
+    #     there, the eyes read it, then the head comes up to the speaker - brows a little drawn, lips pressed,
+    #     weighing what was said against what was written - and goes back down to the notes, the pen back to the line.
+    "RX_25_pen_check_look_up": P(
+        length=7.4, hand={"F": "r", "M": "r"}, hands=[], mouth="neutral", base="ACT_09_NoteTaking_{tag}",
+        base_start={"F": 0.9, "M": 1.3},
+        base_time=lambda t: t - _pause(t, 0.45, 5.7, 0.35),
+        # the writing face is let go while the listener looks at the speaker
+        face_release=lambda t: env(t, 2.3, 2.9, 4.8, 5.5),
+        # the pen comes up off the paper, travels up the page (forward) and a little to the left, touches the earlier
+        # line, stays there as a place-marker while the head is up, and comes back down to the writing line
+        hand_lift={"T": lambda t: (3.2 * env(t, 0.9, 1.7, 5.0, 5.8), -7.5 * env(t, 0.85, 1.75, 5.0, 5.8),
+                                   1.6 * env(t, 0.5, 0.85, 5.3, 5.9) - 1.0 * env(t, 1.6, 1.85, 5.0, 5.3)
+                                   + 0.8 * bump(t, 5.0, 5.6))},
+        lean=lambda t: 1.5 * env(t, 0.9, 1.6, 2.2, 2.7) - 3.0 * env(t, 2.3, 3.0, 4.8, 5.6),
+        head=lambda t, e: dict(pitch=5.0 * env(t, 0.9, 1.7, 2.2, 2.6) + 30.0 * env(t, 2.35, 2.95, 4.8, 5.5)
+                                     - 2.0 * env(t, 3.4, 3.9, 4.4, 4.9),
+                               yaw_to_hand=4.0 * env(t, 0.9, 1.7, 2.2, 2.7),
+                               roll_to_hand=2.5 * env(t, 2.8, 3.5, 4.6, 5.3)),
+        face=P(base={}, events=[((0.9, 1.4, 2.1, 2.5), None, {"browDownLeft": .20, "browDownRight": .20,
+                                                             "eyeSquintLeft": .16, "eyeSquintRight": .16, "eyeToHand": .20}),
+                                (1.0, 1.25, {"eyeBlinkLeft": .6, "eyeBlinkRight": .6}),
+                                (2.2, 2.95, {"eyeLookUpLeft": .40, "eyeLookUpRight": .40}),
+                                ((2.8, 3.2, 4.5, 5.0), None, {"browDownLeft": .18, "browDownRight": .14, "browInnerUp": .10,
+                                                             "eyeSquintLeft": .10, "eyeSquintRight": .10,
+                                                             "mouthPressLeft": .42, "mouthPressRight": .36,
+                                                             "mouthRollLower": .12}),
+                                (3.85, 4.15, {"eyeBlinkLeft": .8, "eyeBlinkRight": .8}),
+                                (4.8, 5.5, {"eyeLookDownLeft": .35, "eyeLookDownRight": .35})]),
+        envelope=(0.85, 1.7, 4.9, 5.6)),
     # ---------------------------------------------------------------------------------------- face reactions
     # Short expressions with next to no body movement, to judge the face on its own.
     # 1. Surprise: both brows up, the eyes open, the head back a touch.

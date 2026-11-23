@@ -12,7 +12,7 @@ for L in "$@"; do for tag in F M; do (
   fbx="$OUT/${L}_$tag.fbx"
   "$B" -b --python "$(w _Blender/claude_review_export.py)" -- "$(w _Blender/Review/EV/$L.blend)" "root_${L}_$tag" "$(w $fbx)" >/dev/null 2>&1
   case "$L" in
-    RX_07_*|RX_08_*|RX_01_*|RX_13_*) ref="Assets/06_Animation/Clips/ACT_09_NoteTaking_$tag.fbx" ;;
+    RX_07_*|RX_08_*|RX_01_*|RX_13_*|RX_25_*) ref="Assets/06_Animation/Clips/ACT_09_NoteTaking_$tag.fbx" ;;
     # the typing loop is one shared female-rig file; the male build sits in the male listening rig
     RX_02_*|RX_14_*) ref=$([[ $tag == F ]] && echo "Assets/06_Animation/Clips/ACT_01_LaptopTyping.fbx" || echo "Assets/06_Animation/Clips/Male/BL_01_neutral_listening_M.fbx") ;;
     *) ref="Assets/06_Animation/Clips/$folder/BL_01_neutral_listening_$tag.fbx" ;;
