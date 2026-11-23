@@ -391,7 +391,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 	private const float StudyComprehensionVolume = 0.085f;
 
 	private const float FollowingComprehensionVolume = 0.068f;
-	private const double ComprehensionMaxDelay = 2.8;
+	private const double ComprehensionMaxDelay = 3.0;
 
 	private const float StudyConfusionVolume = 0.055f;
 
@@ -2899,7 +2899,9 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		{
 			num = Mathf.Max(num, target.nodGain);
 		}
-		if (num < (IsSynchronizedAppraisalVocal(vocalCue) ? 0.25f : 0.55f) * targetWeight)
+		float audibleMotionWeight = IsSynchronizedAppraisalVocal(vocalCue) ? .25f :
+			IsComprehensionVocal(vocalCue) ? .35f : .55f;
+		if (num < audibleMotionWeight * targetWeight)
 		{
 			return;
 		}

@@ -360,6 +360,9 @@ def recording_target(scheduler, listener, evidence, now, *, cue=None):
         # Jotting down a marked datum can help someone whose overall clarity is still near neutral.
         clarity_min = FOLLOWED_EXPLANATION_CLARITY_MIN if followed else HANDWRITING_CLARITY_MIN
     engagement_min = (TYPING_ENGAGEMENT_MIN if typing else ENGAGEMENT_MIN) if linked else .34
+    if linked and typing and cue in ('definition', 'key_claim', 'key_evidence', 'result') and state.C >= .14:
+        # A listener can record an intelligible new point while otherwise only loosely engaged.
+        engagement_min = -.24
     room_gap, listener_gap = (ROOM_GAP, LISTENER_GAP) if linked else (35.0, 65.0)
     if linked:
         listener_gap += 11.0 * recording_habit(agent)
