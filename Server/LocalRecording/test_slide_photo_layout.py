@@ -2,7 +2,7 @@ import unittest
 
 import pymupdf
 
-from slide_context import has_composed_visual
+from slide_context import has_comparison_panels, has_composed_visual
 
 
 class SlidePhotoLayoutTest(unittest.TestCase):
@@ -30,3 +30,18 @@ class SlidePhotoLayoutTest(unittest.TestCase):
             for left in (70, 345, 620):
                 page.insert_image(pymupdf.Rect(left, 130, left + 35, 165), pixmap=self.detailed_panel())
             self.assertFalse(has_composed_visual(page, page.get_image_info(), 'A row of icons', 24))
+
+    def test_matching_comparison_headings_need_distinct_content(self):
+        with pymupdf.open() as deck:
+            page = deck.new_page(width=800, height=450)
+            page.insert_text((80, 145), 'BEFORE')
+            page.insert_text((425, 145), 'AFTER')
+            page.insert_text((80, 180), 'The original prompt assumes the outcome.')
+
+            def is_comparison():
+                lines = [line for block in page.get_text('dict')['blocks'] for line in block.get('lines', [])]
+                return has_comparison_panels(page, lines)
+
+            self.assertFalse(is_comparison())
+            page.insert_text((425, 180), 'The revised prompt asks for observations.')
+            self.assertTrue(is_comparison())

@@ -208,6 +208,41 @@ def has_composed_visual(page, image_info, text, line_count):
     return False
 
 
+COMPARISON_LABELS = (
+    ({'before', '이전', '개선전', '수정전', '변경전', '改进前', '优化前'},
+     {'after', '이후', '개선후', '수정후', '변경후', '改进后', '优化后'}),
+)
+
+
+def has_comparison_panels(page, lines):
+    """Recognize paired comparison headings with distinct content directly underneath."""
+    width, height = page.rect.width, page.rect.height
+    if not width or not height:
+        return False
+    entries = [(line['bbox'], ' '.join(span['text'] for span in line['spans']).strip()) for line in lines]
+    for first_labels, second_labels in COMPARISON_LABELS:
+        first = [box for box, text in entries if re.sub(r'[^\w]', '', text.casefold()) in first_labels]
+        second = [box for box, text in entries if re.sub(r'[^\w]', '', text.casefold()) in second_labels]
+        for left in first:
+            for right in second:
+                low, high = sorted((left, right))
+                if (.20 * width > high[0] - low[0] or abs(low[1] - high[1]) > .07 * height or
+                        not .18 * height <= min(low[1], high[1]) <= .73 * height):
+                    continue
+                split = (low[0] + high[0]) / 2
+                bottom = max(low[3], high[3]) + .23 * height
+                contents = [[], []]
+                for box, text in entries:
+                    if max(low[3], high[3]) <= box[1] <= bottom and len(text) >= 8:
+                        if abs(box[0] - low[0]) <= .07 * width and box[2] <= high[0]:
+                            contents[0].append(text)
+                        elif box[0] > split and abs(box[0] - high[0]) <= .07 * width:
+                            contents[1].append(text)
+                if all(sum(map(len, panel)) >= 20 for panel in contents) and contents[0] != contents[1]:
+                    return True
+    return False
+
+
 def has_corrupt_text(text):
     invalid = sum(character == '\ufffd' or unicodedata.category(character) in ('Cc', 'Cs', 'Co')
                   for character in text)
@@ -295,10 +330,11 @@ def extract_local_pdf(path):
             corrupt = has_corrupt_text(text)
             images = page.get_image_info()
             figure = has_slide_figure(page, images)
+            comparison = has_comparison_panels(page, lines)
             image_led = (figure and is_image_led_slide(page, images, text, len(lines))) or \
                 has_composed_visual(page, images, text, len(lines))
-            observations = {'text_layer_available': bool(spans) and not corrupt, 'prominent_figure': figure or image_led,
-                            'image_led_visual': image_led}
+            observations = {'text_layer_available': bool(spans) and not corrupt, 'prominent_figure': figure or image_led or comparison,
+                            'image_led_visual': image_led or comparison, 'comparison_panels': comparison}
             if spans:
                 relative_size = median(span['size'] for span in spans) / page.rect.height
                 small_text = sum(len(span['text'].strip()) for span in spans

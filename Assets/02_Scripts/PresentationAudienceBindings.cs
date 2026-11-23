@@ -1293,7 +1293,7 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 		if ((bool)requestedPhotoPlayer && requestedPhotoPlayer.SlidePhotoCount != requestedPhotoCount)
 		{
 			photographedSlides.Add(requestedPhotoSlide);
-			nextRoomPhoto = presentationFlow.Clock.ElapsedSeconds + 22.0;
+			nextRoomPhoto = presentationFlow.Clock.ElapsedSeconds + 16.0;
 			presentationFlow.Study?.Record(new StudyEvent
 			{
 				event_type = "slide_photo_captured",
@@ -1323,14 +1323,16 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 		{
 			return;
 		}
-		double num = ((slide == 0) ? 8.0 : 3.0);
+		double minimumVisible = slide == 0 ? 8.0 : 3.0;
+		const double imagePhotoWindow = 17.0;
 		double slideVisibleSeconds = presentationFlow.SlideVisibleSeconds;
-		bool imageLed = elapsedSeconds >= slidePhotoUntil && presentationFlow.CanStartImageLedPhoto && slideVisibleSeconds >= num && slideVisibleSeconds < num + 9.0;
+		bool imageLed = elapsedSeconds >= slidePhotoUntil && presentationFlow.CanStartImageLedPhoto &&
+			slideVisibleSeconds >= minimumVisible && slideVisibleSeconds < minimumVisible + imagePhotoWindow;
 		if (elapsedSeconds >= slidePhotoUntil && !imageLed)
 		{
 			return;
 		}
-		double val = (imageLed ? (elapsedSeconds + num + 9.0 - slideVisibleSeconds) : slidePhotoUntil);
+		double val = imageLed ? elapsedSeconds + minimumVisible + imagePhotoWindow - slideVisibleSeconds : slidePhotoUntil;
 		foreach (AudienceAnimationPlayer presentationPlayer in presentationPlayers)
 		{
 			if ((bool)presentationPlayer && presentationPlayer.HasSlidePhoto)
