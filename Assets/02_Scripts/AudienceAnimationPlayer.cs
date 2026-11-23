@@ -1524,6 +1524,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		case "RX_01.pen_pause_look":
 		case "RX_07.underline":
 		case "RX_08.pen_rest_lean_back":
+		case AudienceAnimationCatalog.PenEvidenceReview:
 			result = 1;
 			break;
 		}
@@ -2507,7 +2508,8 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		bool flag2 = num3 >= 3.75 && num3 <= 4.25;
 		bool flag3 = flag | flag2;
 		bool flag4 = (pausedNoteVoice != null && voice == pausedNoteVoice) || IsPenReview(target?.variation) || (suspendedRecording != null && target == suspendedRecording);
-		if (flag4 && suspendedRecording?.variation == "ACT_09.note_taking")
+		bool checkingEarlierLine = voice?.variation == AudienceAnimationCatalog.PenEvidenceReview;
+		if (flag4 && !checkingEarlierLine && suspendedRecording?.variation == "ACT_09.note_taking")
 		{
 			num2 = (float)suspendedRecording.playable.GetTime();
 		}
@@ -2516,13 +2518,22 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		{
 			penLift = 0f;
 		}
+		else if (checkingEarlierLine)
+		{
+			// Keep the tip on the marked line while looking up. Lift on the trips between lines.
+			penLift = 0.016f * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.45f, .85f, num2))
+				* Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(1.6f, 1.85f, num2))
+				+ 0.012f * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(5f, 5.3f, num2))
+				* Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(5.5f, 5.9f, num2));
+		}
 		else
 		{
 			penLift = (flag4 ? 0.012f : AuthoredPenLift(voice, num2));
 		}
 		noteTakingProps.Update(seat, num, num2, penLift);
 		bool flag5 = voice == null || voice.poseHoldRange.y <= voice.poseHoldRange.x || (!voice.poseExiting && num2 >= voice.poseHoldRange.x);
-		UpdateNoteAudio(num, flag5 && !flag4);
+		bool authoredWriting = checkingEarlierLine && (num2 < .45f || num2 >= 5.9f);
+		UpdateNoteAudio(num, flag5 && (!flag4 || authoredWriting));
 		if (flag3 && Application.isPlaying && !target.returningFromOneShot && num > 0.35f && !questionTurn && !questionPaused && !audienceSpeechTurn && (studyClock == null || (studyClock.IsRunning && !studyClock.IsPaused)))
 		{
 			if (flag && !target.gestureAudioPlayed)
@@ -5308,6 +5319,11 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 				PlayLaughAudio(canonicalId, studyRequestId);
 			}
 			return flag3;
+		}
+		if (canonicalId == AudienceAnimationCatalog.PenEvidenceReview ||
+			target?.variation == AudienceAnimationCatalog.PenEvidenceReview && !target.returningFromOneShot)
+		{
+			return false;
 		}
 		if (AudienceAnimationCatalog.IsClarityRecovery(target?.variation) || voices.Exists((Voice voice2) => voice2.returningFromOneShot && AudienceAnimationCatalog.IsClarityRecovery(voice2.variation)))
 		{

@@ -16,7 +16,7 @@ SCOWL = 'FX_15.disagree_scowl'
 RECOGNITION = 'FX_16.oh_to_smile'
 GRIN = 'FX_17.amused_grin'
 BODY_SECONDS = {DISAGREE: 5.8, SKEPTICAL: 5.8, REALIZATION: 5.8, AGREE: 5.4, CHUCKLE: 6.0, SLOW_SHAKE: 6.6}
-RECORDING = {'ACT_01', 'ACT_09', 'RX_01', 'RX_02', 'RX_07', 'RX_08', 'RX_13', 'RX_14'}
+RECORDING = {'ACT_01', 'ACT_09', 'RX_01', 'RX_02', 'RX_07', 'RX_08', 'RX_13', 'RX_14', 'RX_25'}
 REVIEW_TRIGGERS = {'semantic_confusion', 'working_through_explanation', 'reserved_evaluation',
                    'understanding_check_explanation', 'sustained_fast_speech'}
 

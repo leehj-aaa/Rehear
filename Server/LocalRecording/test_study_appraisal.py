@@ -299,6 +299,48 @@ class StudyAppraisalTests(unittest.TestCase):
                                                                              (SimpleNamespace(), [], SimpleNamespace()))
                 self.assertEqual(any(c.selected_variation_id == 'FX_06.faint_smile' for c in commands), allowed)
 
+    def test_pen_review_only_uses_an_active_writer_on_unresolved_evidence(self):
+        from odi.EVC import pipeline
+        from odi.EVC.reaction_scheduler import Evidence
+        from odi.EVC.schema import AudienceState, SegmentContext, SmartStartOptions
+        from odi.EVC.state_engine import initialize_audiences
+
+        options = SmartStartOptions(presentation_title='Evidence comparison', audience_count=10)
+        scheduler = pipeline.AudienceReactionScheduler(initialize_audiences(options, 17), 17, .5, .5)
+        writer = next(item for item in scheduler.listeners.values() if not item.agent.profile.has_laptop)
+        writer.agent.state = AudienceState(E=.3, V=.1, C=.3)
+        writer.action = 'ACT_09'
+        writer.action_until = 29.
+        writer.agent.cooldowns['ACT_09'] = 22.
+        scheduler.last_publish_step = 12
+        context = SegmentContext(client_time_s=24., current_slide_index=2, utterance_position='utterance_boundary')
+        metrics = SimpleNamespace(recording_intelligible=True, understood_point=True)
+        point = Evidence(12, AudienceState(E=0., V=0., C=0.), context, metrics, 'Comparison of groups')
+
+        def select():
+            trace = SimpleNamespace(trigger_threshold={})
+            return scheduler._add_slide_attention(writer, point, 24.2, (SimpleNamespace(), [], trace))
+
+        self.assertFalse(select()[1])
+        metrics.recording_slide_basis = 'displayed_measurement'
+        for flag in ('semantic_confusion', 'supported_point'):
+            setattr(metrics, flag, True)
+            self.assertFalse(scheduler._pen_comparison_basis(point, 24.2))
+            setattr(metrics, flag, False)
+        metrics.scored_verdict = 'doubt'
+        self.assertFalse(select()[1])
+        metrics.scored_verdict = ''
+        writer.action = ''
+        self.assertFalse(select()[1])
+        writer.action = 'ACT_09'
+        self.assertIs(scheduler._preferred_content_listener(point), writer)
+        _, commands, trace = select()
+        self.assertEqual([(c.agent_id, c.layer, c.selected_variation_id, c.duration) for c in commands],
+                         [(writer.agent.agent_id, 'Body', server.PEN_EVIDENCE_REVIEW, 7.4)])
+        self.assertEqual(trace.selected_valence, 'reserved')
+        self.assertEqual(trace.trigger_threshold['evidence_slide_index'], 2)
+        self.assertFalse(select()[1])
+
     def test_reserved_listener_only_concludes_on_matching_fresh_evidence(self):
         from odi.EVC import pipeline
         from odi.EVC.schema import AudienceState, SegmentContext, SmartStartOptions

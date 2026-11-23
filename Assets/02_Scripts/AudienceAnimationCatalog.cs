@@ -19,6 +19,7 @@ public class AudienceAnimationCatalog :
         id != null && id.StartsWith("CT_04.clarity_recovery_", StringComparison.Ordinal);
 
     public const string CoveredYawn = "ACT_12.yawn_01";
+    public const string PenEvidenceReview = "RX_25.pen_check_look_up";
     public const string UncoveredYawn = "ACT_12.yawn_02";
     public static bool IsYawn(string id) => id is CoveredYawn or UncoveredYawn;
 
@@ -245,6 +246,11 @@ public class AudienceAnimationCatalog :
             newEntries ??
             new List<Entry>();
 
+        foreach (var entry in entries)
+        {
+            if (entry?.variationId == PenEvidenceReview)
+                entry.startsNeutral = false;
+        }
         BuildRuntimeMap();
     }
 #endif

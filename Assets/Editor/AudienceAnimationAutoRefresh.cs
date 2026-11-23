@@ -85,8 +85,9 @@ internal sealed class AudienceAnimationAutoRefresh : AssetPostprocessor
             (EditorApplication.isPlaying && AudienceExperiment.Study != null)) return;
         if (File.Exists(Request))
         {
+            var requestedSources = File.ReadAllLines(Request).Where(IsSource).ToArray();
             File.Delete(Request);
-            Enqueue(new[] { "all" });
+            Enqueue(requestedSources.Length == 0 ? new[] { "all" } : requestedSources);
         }
         string pending = SessionState.GetString(PendingKey, "");
         if (pending.Length == 0 || EditorApplication.timeSinceStartup < readyAt) return;
