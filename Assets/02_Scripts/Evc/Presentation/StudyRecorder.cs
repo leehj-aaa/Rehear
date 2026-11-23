@@ -337,6 +337,11 @@ namespace Rehear.Evc.Presentation
                 entry.speech_point_id = SpeechPointId(entry.step);
             if (linkedPoint && (entry.event_type is "audio_onset" or "audio_suppressed"))
                 speechPointAudio.Add(entry.request_id);
+            // Streaming can confirm the end of an already evaluated phrase without returning new words.
+            if (Condition == "A" && entry.event_type == "audio_evaluation" && entry.step > 0 &&
+                entry.capture_end_position >= 0 && entry.utterance_position == "utterance_boundary" &&
+                speechEndByStep.ContainsKey(entry.step))
+                boundaryCaptureByStep[entry.step] = entry.capture_end_position;
             if (entry.event_type == "audio_evaluation" && entry.speech_metrics is { word_count: > 0 } speech)
             {
                 if (Condition == "A" && entry.step > 0 && entry.speech_end_sec > 0 &&

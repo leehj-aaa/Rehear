@@ -391,6 +391,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 	private const float StudyComprehensionVolume = 0.085f;
 
 	private const float FollowingComprehensionVolume = 0.068f;
+	private const double ComprehensionMaxDelay = 2.8;
 
 	private const float StudyConfusionVolume = 0.055f;
 
@@ -2892,11 +2893,6 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 			return;
 		}
 		string variation = target.variation;
-		if (study != null && variation == "CT_01.comprehension_nod" && vocalCue == BackchannelVocalCue.Comprehension)
-		{
-			target.reactionAudioConsidered = true;
-			return;
-		}
 		double time = target.playable.GetTime();
 		float num = mixer.GetInputWeight(target.port);
 		if (variation == "CT_01.comprehension_nod")
@@ -2960,8 +2956,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		if (study?.Condition == "A" && IsComprehensionVocal(vocalCue) && studyClock != null)
 		{
 			string block = ComprehensionVocalBlock(target.vocalRequestId, studyClock.ElapsedSeconds);
-			if (block == "presenter_resumed_or_mic_unavailable" ||
-				(block == "speech_boundary_unconfirmed" && time < num3 + .6f))
+			if (block is "presenter_resumed_or_mic_unavailable" or "speech_boundary_unconfirmed")
 				return;
 		}
 		target.reactionAudioConsidered = true;
@@ -3124,7 +3119,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 
 	private string ComprehensionVocalBlock(string requestId, double now)
 	{
-		return study.ContentVocalBlock(requestId, now, 2.1, allowLivePause: true, shortComprehensionPause: true);
+		return study.ContentVocalBlock(requestId, now, ComprehensionMaxDelay, allowLivePause: true, shortComprehensionPause: true);
 	}
 
 	private bool WaitingForAppraisalPause(BackchannelVocalCue cue, string variation, string requestId)
@@ -3144,7 +3139,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 
 	private void PlayConfusionReaction(string variation, string requestId)
 	{
-		bool flag = (bool)risingQuestionClip && (variation == "CT_05.confused_glance" || variation == "CT_05.head_tilt_recheck");
+		bool flag = (bool)risingQuestionClip && (variation is "CT_05.confused_glance" or "CT_05.head_tilt_recheck" or "RX_15.puzzled_tilt");
 		AudienceAnimationPlayer audienceAnimationPlayer = this;
 		AudioClip clip = (flag ? risingQuestionClip : ConfusionReactionClip);
 		float volume;
@@ -6275,11 +6270,11 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 			// Keep a brief vocal window during the natural return from a completed nod.
 			if (target.returningFromOneShot && study?.Condition == "A" && IsComprehensionVocal(vocalCue) &&
 				target.vocalRequestId != null && studyClock != null &&
-				!study.IsSpeechBackchannelExpired(target.vocalRequestId, studyClock.ElapsedSeconds, 2.1))
+				!study.IsSpeechBackchannelExpired(target.vocalRequestId, studyClock.ElapsedSeconds, ComprehensionMaxDelay))
 			{
 				ClearPendingComprehension("superseded_by_new_motion");
 				pendingComprehensionVoice = target;
-				pendingComprehensionUntil = Time.unscaledTimeAsDouble + .25;
+				pendingComprehensionUntil = Time.unscaledTimeAsDouble + .45;
 				target.reactionAudioConsidered = true;
 			}
 			else if (IsComprehensionVocal(vocalCue) || vocalCue == BackchannelVocalCue.Confusion || vocalCue == BackchannelVocalCue.RecheckHum || vocalCue == BackchannelVocalCue.RecheckBreath || vocalCue == BackchannelVocalCue.SkepticalHum || vocalCue == BackchannelVocalCue.ThinkingHum || vocalCue == BackchannelVocalCue.QuietCheck || vocalCue == BackchannelVocalCue.BoredSigh)

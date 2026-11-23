@@ -823,7 +823,7 @@ namespace Rehear.Evc.Presentation
 			{
 				study.HasPresenterResumed = (int capture) => audienceSpeechTurnActive || PresenterResumed(capture);
 				study.HasLiveSpeechPause = () => !audienceSpeechTurnActive && (bool)audioCapture && audioCapture.HasBackchannelSpeechPause();
-				study.HasLiveComprehensionPause = () => !audienceSpeechTurnActive && (bool)audioCapture && audioCapture.HasBackchannelSpeechPause(8);
+				study.HasLiveComprehensionPause = () => !audienceSpeechTurnActive && (bool)audioCapture && audioCapture.HasBackchannelSpeechPause(6);
 			}
 			audienceCoordinator?.SetStudyRecorder(study);
 			questionFlowStarted = false;

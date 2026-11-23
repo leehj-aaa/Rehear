@@ -495,7 +495,7 @@ namespace Rehear.Evc.Audience
 			{
 				return BackchannelVocalCue.EncouragingWait;
 			}
-			if (trigger == "speech_point_approval" && command.layer == "Body")
+			if ((trigger is "speech_point_approval" or "support_followup_acknowledged") && command.layer == "Body")
 			{
 				if (selected_variation_id == null || !selected_variation_id.StartsWith("EM_01.", StringComparison.Ordinal))
 				{
@@ -522,6 +522,11 @@ namespace Rehear.Evc.Audience
 			return BackchannelVocalCue.SkepticalHum;
 			IL_01c0:
 			if (trigger == "support_followup_doubted" && command.layer == "Body" && selected_variation_id == "RX_06.small_head_shake")
+			{
+				return BackchannelVocalCue.SkepticalHum;
+			}
+			if ((trigger is "critical_content" or "logical_contradiction" or "support_followup_doubted") &&
+				command.layer == "Body" && (selected_variation_id is "RX_17.lean_back_doubt" or "RX_19.firm_disagree" or "RX_20.skeptical_really"))
 			{
 				return BackchannelVocalCue.SkepticalHum;
 			}
@@ -566,6 +571,12 @@ namespace Rehear.Evc.Audience
 					goto IL_0377;
 				}
 			}
+			if (command.layer == "Body" &&
+				((trigger == "understanding_check_explanation" && selected_variation_id == "CT_05.head_tilt_recheck") ||
+				 (trigger == "semantic_confusion" && (selected_variation_id is "CT_05.head_tilt_recheck" or "CT_05.confused_glance" or "RX_15.puzzled_tilt"))))
+			{
+				return BackchannelVocalCue.Confusion;
+			}
 			if (evcStateDto == null)
 			{
 				return BackchannelVocalCue.Silent;
@@ -599,11 +610,6 @@ namespace Rehear.Evc.Audience
 			if ((trigger == "considering_key_point" || trigger == "working_through_explanation") && selected_variation_id == "CT_05.trying_to_understand")
 			{
 				return BackchannelVocalCue.ThinkingHum;
-			}
-			if (trigger == "understanding_check_explanation" && command.layer == "Body" &&
-				selected_variation_id == "CT_05.head_tilt_recheck")
-			{
-				return BackchannelVocalCue.Confusion;
 			}
 			if (trigger == "reserved_evaluation" && command.layer == "Body" && evcStateDto.E >= 0.1f)
 			{

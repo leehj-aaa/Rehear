@@ -57,6 +57,11 @@ internal static class RehearSpatialAudioChecks
                 CheckComprehensionVoices(scene, report);
                 return;
             }
+            if (check == "linked-vocal")
+            {
+                CheckLinkedVocalPolicy(report);
+                return;
+            }
             if (check == "reserved-thinking")
             {
                 CheckReservedThinkingWindow(scene, report);
@@ -404,6 +409,66 @@ internal static class RehearSpatialAudioChecks
             report.AppendLine($"PASS {id}: {clip.name} ({clip.length:F3}s), jaw, {(usesOh ? "rounded lips, " : "")}pose restored");
             Object.DestroyImmediate(actor);
         }
+    }
+
+    static void CheckLinkedVocalPolicy(StringBuilder report)
+    {
+        using var study = new Rehear.Evc.Presentation.StudyRecorder("000",
+            new Rehear.Evc.Presentation.StudyEvent { task_duration_sec = 180 }, null);
+        study.StartRound(1, "A", "linked voice safety check");
+        var type = study.GetType();
+        var resumed = type.GetField("HasPresenterResumed", F);
+        var pause = type.GetField("HasLiveComprehensionPause", F);
+        bool micPause = false;
+        resumed.SetValue(study, new Func<int, bool>(end => end != 480));
+        pause.SetValue(study, new Func<bool>(() => micPause));
+        void Speech(int step, int words, string position, int end, double time)
+        {
+            study.Record(new Rehear.Evc.Presentation.StudyEvent
+            {
+                event_type = "audio_evaluation", step = step, request_id = "speech-" + step,
+                time_sec = time, segment_end_sec = time, speech_end_sec = time,
+                utterance_position = position, capture_end_position = end,
+                speech_metrics = new Rehear.Evc.Contracts.StudySpeechMetrics { word_count = words }
+            });
+        }
+        string Gate(double now) => study.ContentVocalBlock("speech-1", now, 2.8,
+            allowLivePause: true, shortComprehensionPause: true);
+        Speech(1, 4, "during_speech", 400, 20);
+        Require(Gate(21) == "speech_boundary_unconfirmed", "Voice cut into an unbroken phrase.");
+        micPause = true;
+        Require(Gate(21) == null, "A recent local pause did not release the voice.");
+        micPause = false;
+        Speech(1, 0, "utterance_boundary", 480, 21.2);
+        Require(Gate(22.65) == null && Gate(22.81) == "speech_backchannel_expired",
+            "Wordless boundary did not release the voice or extended its deadline.");
+        Speech(2, 3, "during_speech", 520, 22.7);
+        Require(Gate(22.75) == "appraisal_context_changed", "Superseded understanding was voiced.");
+        report.AppendLine("PASS linked comprehension: local pause, late wordless boundary, expiry and newer speech");
+
+        var cases = new[]
+        {
+            ("speech_point_approval", "RX_12.slide_to_speaker_nod", Rehear.Evc.Contracts.BackchannelVocalCue.Approval),
+            ("support_followup_acknowledged", "RX_11.approving_nod", Rehear.Evc.Contracts.BackchannelVocalCue.Approval),
+            ("critical_content", "RX_20.skeptical_really", Rehear.Evc.Contracts.BackchannelVocalCue.SkepticalHum),
+            ("semantic_confusion", "RX_15.puzzled_tilt", Rehear.Evc.Contracts.BackchannelVocalCue.Confusion),
+            ("listening_continuer", "RX_12.slide_to_speaker_nod", Rehear.Evc.Contracts.BackchannelVocalCue.Silent)
+        };
+        foreach (var (trigger, variation, expected) in cases)
+        {
+            var command = new Rehear.Evc.Contracts.UnityCommandDto
+            {
+                layer = "Body", selected_variation_id = variation, priority = 70
+            };
+            var response = new Rehear.Evc.Contracts.AudienceReactionResponse
+            {
+                commands = new[] { command },
+                study_decision = new Rehear.Evc.Contracts.ReactionStudyDecision { intended_trigger = trigger }
+            };
+            Rehear.Evc.Audience.AudienceReactionCoordinator.PlanBackchannel(response);
+            Require(command.backchannel_vocal == expected, $"Wrong voice for {trigger}: {command.backchannel_vocal}");
+        }
+        report.AppendLine("PASS linked positive, negative and neutral voice selection");
     }
 
     static void CheckNodAudio(AudienceAnimationPlayer body, AudioClip clip, StringBuilder report, bool following)
