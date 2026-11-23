@@ -154,6 +154,7 @@ public class LegacyAudienceEvcPlayer : MonoBehaviour, IIntegratedCommandPlayer, 
 			case "gaze_head.presenter_eye_contact":
 			case "gaze_head.presenter_attention_drift":
 			case "gaze_head.presenter_attention_return":
+			case "gaze_head.attention_slide_refocus":
 				reason = "slide_gaze_unavailable";
 				return false;
 			}

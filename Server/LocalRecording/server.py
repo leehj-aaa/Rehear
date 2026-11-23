@@ -1453,7 +1453,7 @@ def create_app(backend, *, live_evaluator=None):
                             ('key_claim', 'supported_point', 'recording_cue', 'slide_attention', 'critical_content'))
             away_until = self.attention_away_until.get(actor)
             if away_until is not None and (slide_changed or important) and now <= away_until + 4.0:
-                action = ('gaze_head.slide_transition_refresh' if slide_changed else
+                action = ('gaze_head.attention_slide_refocus' if slide_changed else
                           'gaze_head.presenter_attention_return')
                 duration = 1.7
                 reason = 'slide_refocus' if slide_changed else 'important_content_refocus'
@@ -1483,6 +1483,7 @@ def create_app(backend, *, live_evaluator=None):
                 priority=50, blend_mode='override', intensity=1.0))
             if len(commands) == 1:
                 trace.intended_trigger = reason
+            trace.trigger_threshold['evidence_slide_index'] = evidence.context.current_slide_index
             trace.mapping_rule_id.append(action)
             return result
 

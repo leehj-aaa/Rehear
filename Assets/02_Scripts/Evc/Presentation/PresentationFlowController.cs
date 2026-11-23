@@ -1232,17 +1232,21 @@ namespace Rehear.Evc.Presentation
 			response.commands = response.commands.Where((UnityCommandDto command) =>
 			{
 				string text2 = command?.selected_variation_id;
+				bool staleAttentionGaze = (command?.action_id is "gaze_head.presenter_attention_drift" or
+					"gaze_head.presenter_attention_return" or "gaze_head.attention_slide_refocus") &&
+					response.study_decision?.trigger_threshold is { } attentionContext &&
+					attentionContext.evidence_slide_index != CurrentSlideIndex;
 				bool flag2 = text2 != null && ((!allowPhoto && text2.StartsWith("ACT_02.", StringComparison.Ordinal)) || (!allowTyping && text2.StartsWith("ACT_01.", StringComparison.Ordinal)));
-				if (flag2 | expiredSlide | expiredQuiet | repeatedHesitation | resumedAfterHesitation)
+				if (flag2 | expiredSlide | expiredQuiet | repeatedHesitation | resumedAfterHesitation | staleAttentionGaze)
 				{
 					StudyRecorder studyRecorder = study;
 					string request_id = response.request_id;
 					UnityCommandDto command2 = command;
 					double elapsedSeconds = clock.ElapsedSeconds;
-					string error = (expiredSlide ? "slide_changed_since_evaluation" : (repeatedHesitation ? "live_hesitation_already_shown" : (resumedAfterHesitation ? "speaker_resumed_after_hesitation" : ((!expiredQuiet) ? "prop_reaction_outside_context" : (audienceSpeechTurnActive ? "audience_speech_turn" : "speaker_resumed_after_quiet")))));
+					string error = ((expiredSlide || staleAttentionGaze) ? "slide_changed_since_evaluation" : (repeatedHesitation ? "live_hesitation_already_shown" : (resumedAfterHesitation ? "speaker_resumed_after_hesitation" : ((!expiredQuiet) ? "prop_reaction_outside_context" : (audienceSpeechTurnActive ? "audience_speech_turn" : "speaker_resumed_after_quiet")))));
 					studyRecorder.RecordCommand(request_id, command2, elapsedSeconds, error);
 				}
-				return !flag2 && !expiredSlide && !expiredQuiet && !repeatedHesitation && !resumedAfterHesitation;
+				return !flag2 && !expiredSlide && !expiredQuiet && !repeatedHesitation && !resumedAfterHesitation && !staleAttentionGaze;
 			}).ToArray();
 			if (!flag || response.commands.Length == 0)
 				return null;

@@ -71,6 +71,7 @@ public class AudienceGazeController : MonoBehaviour, IAudienceStateReceiver, IAu
 
 	private float aversionEnd;
 	private bool attentionDriftOverride;
+	private bool attentionCueOverride;
 
 	private Transform leftEye;
 
@@ -637,7 +638,7 @@ public class AudienceGazeController : MonoBehaviour, IAudienceStateReceiver, IAu
 				SetState(GazeState.Authored, null);
 			}
 			disengaged = true;
-			if ((!appraisalGazeOverride || !CanTakeAppraisalGaze) && !delayedGazeReturn)
+			if ((!appraisalGazeOverride || !CanTakeAppraisalGaze) && !delayedGazeReturn && !attentionCueOverride)
 			{
 				hasServerOverride = false;
 				appraisalGazeOverride = false;
@@ -1455,13 +1456,15 @@ public class AudienceGazeController : MonoBehaviour, IAudienceStateReceiver, IAu
 			return true;
 		}
 		bool flag = actionId == "slide_transition_glance";
-		bool flag2 = actionId == "gaze_head.slide_transition_refresh";
+		bool attentionSlide = actionId == "gaze_head.attention_slide_refocus";
+		bool flag2 = actionId == "gaze_head.slide_transition_refresh" || attentionSlide;
 		bool flag3 = actionId == "gaze_head.appraisal_slide_to_presenter";
 		bool flag4 = flag3 || actionId == "gaze_head.appraisal_presenter_eye_contact";
 		bool flag5 = actionId == "gaze_head.attentive_slide_check";
 		bool flag6 = actionId == "slide_laser_glance";
 		bool attentionDrift = actionId == "gaze_head.presenter_attention_drift";
 		bool attentionReturn = actionId == "gaze_head.presenter_attention_return";
+		bool attentionCue = attentionDrift || attentionReturn || attentionSlide || (flag2 && attentionDriftOverride && hasServerOverride);
 		bool flag7 = actionId == "gaze_head.presenter_brief_aversion" || attentionDrift;
 		bool flag8 = (actionId == "gaze_head.presenter_eye_contact" || actionId == "gaze_head.appraisal_presenter_eye_contact" || attentionReturn) | flag7;
 		if (flag6 && !CanFollowSlideLaser)
@@ -1469,7 +1472,13 @@ public class AudienceGazeController : MonoBehaviour, IAudienceStateReceiver, IAu
 			return false;
 		}
 		bool num4;
-		if (!flag4)
+		if (attentionCue)
+		{
+			float gazeTime = clock < 0f ? Time.unscaledTime : clock;
+			num4 = !CanTrackContextTarget || liveReplyWaiting || gazeTime < laserGazeUntil ||
+				gazeTime < mutualGazeUntil || (animationPlayer && (animationPlayer.IsYawning || animationPlayer.IsCheckingSlide));
+		}
+		else if (!flag4)
 		{
 			if (!(flag | flag2 | flag5 | flag8))
 			{
@@ -1511,7 +1520,7 @@ public class AudienceGazeController : MonoBehaviour, IAudienceStateReceiver, IAu
 		{
 			return false;
 		}
-		if (flag2 && !CanTakeSlideRefreshLook(num5))
+		if (flag2 && !attentionCue && !CanTakeSlideRefreshLook(num5))
 		{
 			return false;
 		}
@@ -1572,6 +1581,7 @@ public class AudienceGazeController : MonoBehaviour, IAudienceStateReceiver, IAu
 		aversionStart = (flag7 ? (num5 + 0.15f) : 0f);
 		aversionEnd = attentionDrift ? serverOverrideEndTime : (flag7 ? Mathf.Min(num5 + 1.3f, serverOverrideEndTime) : 0f);
 		attentionDriftOverride = attentionDrift;
+		attentionCueOverride = attentionCue;
 		if (gazeState == GazeState.Slide)
 		{
 			serverSlideElapsed = 0f;
