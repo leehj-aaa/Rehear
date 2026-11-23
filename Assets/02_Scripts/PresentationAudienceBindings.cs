@@ -154,11 +154,11 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 	{
 		private const double PromptDwell = 10.0;
 
-		private const double WallDwell = 5.0;
+		private const double WallDwell = 3.0;
 
 		private GazePromptTarget readingTarget;
 
-		private double dwell = 10.0;
+		private double dwell = PromptDwell;
 
 		private const double MaxTrackingGap = 0.35;
 
@@ -211,7 +211,7 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 			if (target != GazePromptTarget.None && readingTarget != target)
 			{
 				readingTarget = target;
-				dwell = ((target == GazePromptTarget.WallSlide) ? 5.0 : 10.0);
+				dwell = target == GazePromptTarget.WallSlide ? WallDwell : PromptDwell;
 				if (!Visible)
 				{
 					readingSince = double.NaN;
@@ -1995,11 +1995,13 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 		}
 		double elapsedSeconds = presentationFlow.Clock.ElapsedSeconds;
 		bool flag = target != GazePromptTarget.None;
-		bool canShowPresenterGazePrompt = presentationFlow.CanShowPresenterGazePrompt;
+		bool canKeepPresenterGazePrompt = presentationFlow.CanKeepPresenterGazePrompt;
+		bool canShowPresenterGazePrompt = target == GazePromptTarget.WallSlide
+			? canKeepPresenterGazePrompt
+			: presentationFlow.CanShowPresenterGazePrompt;
 		promptGazeReminder.SetReadingTarget(target);
 		bool flag2 = target == GazePromptTarget.Script || target == GazePromptTarget.Counter;
 		bool recentPause = (flag2 & canShowPresenterGazePrompt & tracked & flag) && promptGazeReminder.WaitingForPause(elapsedSeconds) && presentationFlow.HasPresenterGazePromptSpeechPause;
-		bool canKeepPresenterGazePrompt = presentationFlow.CanKeepPresenterGazePrompt;
 		string text = promptGazeReminder.Observe(elapsedSeconds, tracked, flag, seesAudience, canShowPresenterGazePrompt, canKeepPresenterGazePrompt, flag2, recentPause);
 		if (!canKeepPresenterGazePrompt && (bool)promptGazeVoice && promptGazeVoice.isPlaying)
 		{
@@ -2031,7 +2033,9 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 				{
 				}
 				string text3 = text2;
-				promptGazeLabel.text = RehearUiLocalization.Translate("청중도 바라보면서 발표해 주세요");
+				promptGazeLabel.text = RehearUiLocalization.Translate(target == GazePromptTarget.WallSlide
+					? "앞 슬라이드를 보면서\n청중도 바라봐 주세요"
+					: "청중도 바라보면서 발표해 주세요");
 				promptGazeArrow.text = text3;
 				float t = promptGazeReminder.AccentAmount(elapsedSeconds);
 				promptGazeArrow.color = Color.Lerp(new Color32(232, 239, 250, byte.MaxValue), new Color32(112, 184, byte.MaxValue, byte.MaxValue), t);
