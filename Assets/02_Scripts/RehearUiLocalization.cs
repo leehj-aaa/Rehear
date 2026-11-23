@@ -455,6 +455,10 @@ public sealed class RehearUiLocalization : MonoBehaviour
 		if (!chineseFallback && !(Language != "zh"))
 		{
 			Font font = Resources.Load<Font>("Study/Fonts/RehearMandarinSans");
+			if (!font)
+			{
+				font = Font.CreateDynamicFontFromOSFont(new string[3] { "Microsoft YaHei UI", "Microsoft YaHei", "SimSun" }, 32);
+			}
 			List<TMP_FontAsset> fallbackFontAssets = TMP_Settings.fallbackFontAssets;
 			if ((bool)font && fallbackFontAssets != null)
 			{
