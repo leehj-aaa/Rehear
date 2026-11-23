@@ -420,7 +420,8 @@ internal static class RehearSpatialAudioChecks
         var resumed = type.GetField("HasPresenterResumed", F);
         var pause = type.GetField("HasLiveComprehensionPause", F);
         bool micPause = false;
-        resumed.SetValue(study, new Func<int, bool>(end => end != 480));
+        bool micResumed = false;
+        resumed.SetValue(study, new Func<int, bool>(_ => micResumed));
         pause.SetValue(study, new Func<bool>(() => micPause));
         void Speech(int step, int words, string position, int end, double time)
         {
@@ -432,19 +433,21 @@ internal static class RehearSpatialAudioChecks
                 speech_metrics = new Rehear.Evc.Contracts.StudySpeechMetrics { word_count = words }
             });
         }
-        string Gate(double now) => study.ContentVocalBlock("speech-1", now, 2.8,
-            allowLivePause: true, shortComprehensionPause: true);
+        string Gate(double now) => study.ComprehensionVocalBlock("speech-1", now);
         Speech(1, 4, "during_speech", 400, 20);
         Require(Gate(21) == "speech_boundary_unconfirmed", "Voice cut into an unbroken phrase.");
         micPause = true;
         Require(Gate(21) == null, "A recent local pause did not release the voice.");
+        micResumed = true;
+        Require(Gate(21.1) == "presenter_resumed_or_mic_unavailable", "Voice followed resumed speech.");
+        micResumed = false;
         micPause = false;
         Speech(1, 0, "utterance_boundary", 480, 21.2);
-        Require(Gate(22.65) == null && Gate(22.81) == "speech_backchannel_expired",
+        Require(Gate(21.45) == null && Gate(21.51) == "speech_backchannel_expired",
             "Wordless boundary did not release the voice or extended its deadline.");
-        Speech(2, 3, "during_speech", 520, 22.7);
-        Require(Gate(22.75) == "appraisal_context_changed", "Superseded understanding was voiced.");
-        report.AppendLine("PASS linked comprehension: local pause, late wordless boundary, expiry and newer speech");
+        Speech(2, 3, "during_speech", 520, 21.47);
+        Require(Gate(21.49) == "appraisal_context_changed", "Superseded understanding was voiced.");
+        report.AppendLine("PASS linked comprehension: local pause, wordless boundary, expiry, resumed and newer speech");
 
         var cases = new[]
         {
