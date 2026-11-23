@@ -110,7 +110,8 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
             standard = 1.15 * (agent.profile.critical_bias - .34)
             # Clear counterevidence updates the same listener's earlier impression promptly.
             reversing = abs(evidence) >= .38 and evidence * agent.state.V < 0
-            base_retention = .40 if reversing else .52 if evidence >= .50 else .55 if abs(evidence) >= .23 else .60
+            base_retention = (.22 if reversing and abs(evidence) >= .42 else
+                              .40 if reversing else .52 if evidence >= .50 else .55 if abs(evidence) >= .23 else .60)
             retain, target = ((base_retention ** (seconds / 2.5), max(-1., min(1., evidence - standard * abs(evidence))))
                               if abs(evidence) >= .08 else (.5 ** (seconds / 60.), 0.))
             state = state.model_copy(update={'V': retain * agent.state.V + (1. - retain) * target})
