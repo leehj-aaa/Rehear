@@ -433,6 +433,7 @@ def create_app(backend, *, live_evaluator=None):
             shared_point = (evidence.step if trace and trace.intended_trigger in SHARED_POINT_REACTIONS and
                             evidence.step in trace.evidence_steps and
                             (salient_followed_point(metrics) or supported_evidence(metrics) or
+                             getattr(metrics, 'design_appraisal', '') in ('good_fit', 'specific_concern') or
                              getattr(metrics, 'scored_verdict', '') in ('approval', 'doubt') or
                              getattr(metrics, 'logical_contradiction', False) or
                              getattr(metrics, 'deliberate_humor', False)) else None)
