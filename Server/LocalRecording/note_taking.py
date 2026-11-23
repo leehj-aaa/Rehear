@@ -6,7 +6,7 @@ from hashlib import blake2s
 import json
 from pathlib import Path
 import re
-from jev_provider import (BASES_TO_REVIEW_CUE, CHALLENGE_FOLLOWUP_CUE, COMPREHENSION_EFFORT_CUE, DESIGN_APPRAISAL_CUE, DIMENSIONS, EVALUATION_UNAVAILABLE, LOGICAL_CONTRADICTION_CUE, SLIDE_ATTENTION_CUE,
+from jev_provider import (BASES_TO_REVIEW_CUE, CHALLENGE_FOLLOWUP_CUE, COMPREHENSION_EFFORT_CUE, CORROBORATED_EXPLANATION_CUE, DESIGN_APPRAISAL_CUE, DIMENSIONS, EVALUATION_UNAVAILABLE, LOGICAL_CONTRADICTION_CUE, SLIDE_ATTENTION_CUE,
                           SLIDE_CONFUSION_PREFIX, SLIDE_EVIDENCE_REVIEW_CUE, STITCHED_CONTENT_CUE, SUPPORT_FOLLOWUP_CUE,
                           _displayed_measurement, _displayed_method_link, speech_anchor)
 from live_appraisal import CONCRETE_REVIEW_BASES
@@ -275,6 +275,11 @@ def install_recording_evidence(pipeline, *, use_scored_points=False):
                   for field in ('cer_validity', 'supporting_material')),
                 relation=argument_relation, basis=basis_review, cue=cue,
                 supported=supported and (cue in VERDICT_CUES or not basis_review))
+            if (not verdict and supported and CORROBORATED_EXPLANATION_CUE in tags and
+                    basis_review == 'mechanism_to_outcome' and metrics.avg_confidence >= .72 and
+                    not separate_response and not critical_issue and not slide_confusion and
+                    all(score >= -.10 for score in argument_scores)):
+                verdict = 'approval'
             if (verdict == 'approval' and design_appraisal == 'specific_concern' or
                     verdict == 'doubt' and evaluation.confidence < .40 and
                     not (argument_relation or basis_review or critical_issue)):

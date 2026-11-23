@@ -464,6 +464,17 @@ QUESTIONS['proposal_review'] = {
                     'such as 돌아볼 수 있고요 can finish a distinct idea. Use the slide only to resolve an explicit link. '
                     'An intended capability is separate from a reported empirical result.',
 }
+CORROBORATED_EXPLANATION_CUE = 'corroborated_explanation'
+CORROBORATION_CRITERIA = {
+    'none': 'No new corroborated explanation. Includes a name, isolated figure, inventory, incomplete reasoning, contradictory value, or a relationship only stated on the slide.',
+    'corroborated': 'The newest words complete a specific mechanism or evidence-to-claim link that the speaker actually explains and the active slide explicitly corroborates. Both sides of the relationship must be recoverable from the present connected speech, and the slide must independently show the same relationship.',
+}
+QUESTIONS['explanation_grounding'] = {
+    'type': 'choice', 'criteria': CORROBORATION_CRITERIA,
+    'instructions': 'Join adjacent same-slide speech captures and compare their meaning with current_slide.text even if the languages differ. '
+                    'Mark only the capture that first completes the relationship. A connective can finish a point in spoken Korean. '
+                    'Do not use the slide to supply missing spoken reasoning. Exclude reciting isolated counts or labels, questions, guesses, or a repetition.',
+}
 DESIGN_APPRAISAL_CUE = 'design_appraisal:'
 DESIGN_APPRAISAL_CRITERIA = {
     'none': 'No design quality judgment can be grounded in the latest speech. Includes naming a feature, pure taste, an unfinished description, a generic benefit or concern, and cases where fit and concern are equally supported.',
@@ -833,6 +844,8 @@ class JevEvaluation:
             }}
         if slide.get('text', '').strip():
             questions = {**questions, 'slide_confusion': SLIDE_CONFUSION_QUESTION}
+        else:
+            questions = {key: rubric for key, rubric in questions.items() if key != 'explanation_grounding'}
         basis_criteria = BASES_TO_REVIEW
         if state.get('earlier_method_speech'):
             basis_criteria = {**BASES_TO_REVIEW, 'method_assumption': METHOD_ASSUMPTION}
@@ -1133,6 +1146,18 @@ class JevEvaluation:
                             missing.remove(field)
             if basis_review or confirmed_critical or anchored and relation in ('limited', 'unsupported'):
                 approval = False
+            if (basis_review and basis == 'mechanism_to_outcome' and understandable and
+                    recognition >= .72 and not (confirmed_critical or repeated or deliberate_humor or complete_question) and
+                    not cue.startswith(('confusion_cue:', SLIDE_CONFUSION_PREFIX)) and QUESTION_CUE not in cue and
+                    not (anchored and relation in ('limited', 'unsupported')) and
+                    DESIGN_APPRAISAL_CUE + 'specific_concern' not in tags and
+                    payload.get('utterance_position') != 'slide_transition' and
+                    all(field in missing or scores[field] >= -.10 for field in ARGUMENT_FIELDS) and
+                    slide.get('text', '').strip() and 'explanation_grounding' in answers):
+                grounding, probabilities, confidence = _choice(answers['explanation_grounding'], CORROBORATION_CRITERIA)
+                if grounding == 'corroborated' and min(probabilities[grounding], confidence) >= .70:
+                    approval = True
+                    tags.append(CORROBORATED_EXPLANATION_CUE)
             if (effort and not approval and not confirmed_critical and not basis_review and
                     not cue.startswith(('confusion_cue:', SLIDE_CONFUSION_PREFIX)) and QUESTION_CUE not in cue):
                 tags.append(COMPREHENSION_EFFORT_CUE)

@@ -30,6 +30,27 @@ class StudyAppraisalTests(unittest.TestCase):
               patch.dict('os.environ', {'TYPESAFE_API_KEY': 'study-appraisal-test'})):
             server.create_app(server.ROOT / 'Builds/ServerReview/sushisite/sushi-fast', live_evaluator='jev')
 
+    def test_corroborated_mechanism_can_earn_approval_with_missing_report_scores(self):
+        from odi.EVC.schema import SpeechMetrics
+        from note_taking import install_recording_evidence
+        metrics = SpeechMetrics(duration_s=1.2, word_count=3, speech_rate_wps=2.5, pause_count=0,
+            pause_total_s=0, filler_count=0, repeated_word_count=0, avg_confidence=.9, vocal_delivery_score=.4)
+        basis = 'basis_review:mechanism_to_outcome|content_context:joined_captures'
+        for reason, scores, expected in (
+            (basis + '|speech_point:understood', None, ''),
+            (basis + '|speech_point:approval|corroborated_explanation', None, 'approval'),
+            (basis + '|speech_point:approval|corroborated_explanation', SimpleNamespace(cer_validity=-.30), 'doubt'),
+        ):
+            with self.subTest(reason=reason, scores=scores):
+                async def evaluate():
+                    missing = ['supporting_material'] if scores else ['supporting_material', 'cer_validity']
+                    return SimpleNamespace(short_reason=reason, confidence=.9, missing_inputs=missing, content=scores), metrics, []
+
+                pipeline = SimpleNamespace(evaluate_presentation_segment=evaluate)
+                install_recording_evidence(pipeline, use_scored_points=True)
+                _, annotated, _ = asyncio.run(pipeline.evaluate_presentation_segment())
+                self.assertEqual(annotated.scored_verdict, expected)
+
     def test_grounded_verdict_can_use_authored_motion_at_neutral_valence(self):
         from uuid import uuid4
         from odi.EVC.schema import AudienceState, UnityCommand
