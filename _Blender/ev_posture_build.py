@@ -773,44 +773,50 @@ POSTURES = {
         length=7.0, face_gain={"F": 1.2, "M": 1.5}, hand={"F": "r", "M": "r"}, hands=[], mouth="neutral", base="ACT_09_NoteTaking_{tag}",
         base_start={"F": 0.9, "M": 1.3},
         # 2026-11-25: the shake began 1.9 s in, so the doubt read only after the speaker had moved on. The head now
-        # comes up in 0.55 s with the brows already down, and the first shake starts at 1.0 s.
-        base_time=lambda t: t - _pause(t, 0.3, 4.6, 0.35),
-        face_release=lambda t: env(t, 0.3, 0.8, 3.6, 4.3),
-        hand_lift={"T": lambda t: (0.0, 1.5 * env(t, 0.45, 1.0, 3.9, 4.6), 2.2 * env(t, 0.4, 0.95, 3.9, 4.6))},
-        lean=lambda t: -5.5 * env(t, 0.45, 1.2, 3.5, 4.4),
-        head=lambda t, e: dict(pitch=31.0 * env(t, 0.35, 0.9, 3.6, 4.3) - 3.0 * env(t, 1.2, 1.6, 2.8, 3.4),
-                               yaw=9.0 * math.sin(2 * math.pi * 1.05 * (t - 1.0)) * env(t, 1.0, 1.15, 2.6, 3.1),
-                               roll_to_hand=-7.0 * env(t, 0.8, 1.4, 3.3, 4.1)),
-        face=P(base={}, events=[(0.3, 0.9, {"eyeLookUpLeft": .45, "eyeLookUpRight": .45}),
-                                ((0.45, 0.8, 3.4, 4.1), None, {"browDownLeft": .85, "browDownRight": .75, "browInnerUp": .18,
-                                                             "eyeSquintLeft": .40, "eyeSquintRight": .34, "noseSneerLeft": .24,
+        # starts up at once and takes 0.65 s (a 0.3 s lift looked like a jerk), the brows come down on the way, and
+        # the first shake starts at 1.0 s. The eyes stay raised to the speaker, and the squint is light enough that
+        # the male face (x1.5) does not look drowsy.
+        base_time=lambda t: t - _pause(t, 0.15, 4.6, 0.35),
+        face_release=lambda t: env(t, 0.15, 0.6, 3.6, 4.3),
+        hand_lift={"T": lambda t: (0.0, 1.5 * env(t, 0.3, 0.9, 3.9, 4.6), 2.2 * env(t, 0.25, 0.85, 3.9, 4.6))},
+        lean=lambda t: -5.5 * env(t, 0.3, 1.1, 3.5, 4.4),
+        head=lambda t, e: dict(pitch=31.0 * env(t, 0.15, 0.8, 3.6, 4.3) - 3.0 * env(t, 1.2, 1.6, 2.8, 3.4),
+                               yaw=10.0 * math.sin(2 * math.pi * 1.05 * (t - 1.0)) * env(t, 1.0, 1.15, 2.6, 3.1),
+                               roll_to_hand=-7.0 * env(t, 0.7, 1.3, 3.3, 4.1)),
+        face=P(base={}, events=[(0.15, 0.8, {"eyeLookUpLeft": .40, "eyeLookUpRight": .40}),
+                                ((0.6, 0.9, 3.3, 3.8), None, {"eyeLookUpLeft": .16, "eyeLookUpRight": .16}),
+                                ((0.3, 0.7, 3.4, 4.1), None, {"browDownLeft": .85, "browDownRight": .75, "browInnerUp": .18,
+                                                             "eyeSquintLeft": .28, "eyeSquintRight": .24, "noseSneerLeft": .24,
                                                              "noseSneerRight": .12}),
                                 # corners down and lips pressed: a sideways pull alone reads as a smirk
-                                ((0.6, 1.0, 3.2, 4.0), None, {"mouthRight": .16, "mouthPressRight": .55, "mouthPressLeft": .50,
+                                ((0.5, 0.9, 3.2, 4.0), None, {"mouthRight": .16, "mouthPressRight": .55, "mouthPressLeft": .50,
                                                              "mouthFrownLeft": .58, "mouthFrownRight": .52, "mouthShrugLower": .32}),
                                 (3.0, 3.3, {"eyeBlinkLeft": .85, "eyeBlinkRight": .85}),
                                 (3.6, 4.4, {"eyeLookDownLeft": .35, "eyeLookDownRight": .35})]),
-        envelope=(0.35, 0.95, 3.6, 4.4)),
+        envelope=(0.15, 0.85, 3.6, 4.4)),
     # 27. Typing, not convinced: the hands stop on the keys, the head comes up over the laptop and tips, one brow up
     #     over a narrowed eye, the mouth pulled aside, one slow turn of the head, and the typing goes on.
     "RX_27_typing_doubt": P(
         length=6.6, face_gain={"F": 1.2, "M": 1.5}, hand={"F": "r", "M": "l"}, hands=[], mouth="neutral", base="ACT_01_LaptopTyping",
         base_start={"F": 1.0, "M": 2.4},
-        # 2026-11-25: as RX_26, the turn of the head now starts at 1.05 s instead of 2.0 s.
-        base_time=lambda t: t - _pause(t, 0.3, 4.1, 0.35),
-        face_release=lambda t: env(t, 0.3, 0.8, 3.2, 3.9),
-        lean=lambda t: -5.0 * env(t, 0.45, 1.1, 3.1, 4.0),
-        head=lambda t, e: dict(pitch=24.0 * env(t, 0.35, 0.9, 3.2, 3.9),
-                               yaw=8.0 * math.sin(2 * math.pi * 0.75 * (t - 1.05)) * env(t, 1.05, 1.3, 2.3, 2.8),
-                               roll_to_hand=-10.0 * env(t, 0.6, 1.2, 3.0, 3.8)),
-        face=P(base={}, events=[(0.3, 0.9, {"eyeLookUpLeft": .40, "eyeLookUpRight": .40}),
-                                ((0.45, 0.8, 3.0, 3.8), None, {"browOuterUpRight": .80, "browInnerUp": .18, "browDownLeft": .62,
-                                                              "eyeSquintLeft": .40, "eyeWideRight": .14}),
-                                ((0.65, 1.05, 2.9, 3.7), None, {"mouthLeft": .14, "mouthPressLeft": .52, "mouthPressRight": .44,
-                                                             "mouthFrownLeft": .46, "mouthFrownRight": .52, "mouthShrugLower": .26}),
+        # 2026-11-25: as RX_26, the head starts up at once and the turn begins at 1.05 s instead of 2.0 s.
+        base_time=lambda t: t - _pause(t, 0.15, 4.1, 0.35),
+        face_release=lambda t: env(t, 0.15, 0.6, 3.2, 3.9),
+        lean=lambda t: -5.0 * env(t, 0.3, 1.0, 3.1, 4.0),
+        head=lambda t, e: dict(pitch=24.0 * env(t, 0.15, 0.8, 3.2, 3.9),
+                               yaw=9.0 * math.sin(2 * math.pi * 0.75 * (t - 1.05)) * env(t, 1.05, 1.3, 2.3, 2.8),
+                               roll_to_hand=-10.0 * env(t, 0.5, 1.15, 3.0, 3.8)),
+        face=P(base={}, events=[(0.15, 0.8, {"eyeLookUpLeft": .36, "eyeLookUpRight": .36}),
+                                ((0.6, 0.9, 2.9, 3.4), None, {"eyeLookUpLeft": .14, "eyeLookUpRight": .14}),
+                                ((0.3, 0.7, 3.0, 3.8), None, {"browOuterUpRight": .80, "browInnerUp": .18, "browDownLeft": .78,
+                                                              "eyeSquintLeft": .30, "eyeSquintRight": .12, "noseSneerLeft": .20}),
+                                # the mouth comes with the brows: a raised brow over a resting mouth read as pleased
+                                # surprise on the female face. Corners clearly down, hardly any sideways pull.
+                                ((0.3, 0.75, 2.9, 3.7), None, {"mouthLeft": .08, "mouthPressLeft": .52, "mouthPressRight": .48,
+                                                             "mouthFrownLeft": .62, "mouthFrownRight": .62, "mouthShrugLower": .32}),
                                 (2.85, 3.15, {"eyeBlinkLeft": .85, "eyeBlinkRight": .85}),
                                 (3.2, 4.0, {"eyeLookDownLeft": .35, "eyeLookDownRight": .35})]),
-        envelope=(0.35, 0.95, 3.2, 4.0)),
+        envelope=(0.15, 0.85, 3.2, 4.0)),
     # 28. "Well... maybe, maybe not": the lower lip pushes up and the mouth corners drop, the brows lift in the
     #     middle, the shoulders come up in a shrug while the head rocks from one side to the other and back, the eyes
     #     going up and aside for a moment; the shoulders drop and the head settles with the lips still pressed.
