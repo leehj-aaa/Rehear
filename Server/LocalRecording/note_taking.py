@@ -35,6 +35,12 @@ LISTENER_GAP = 24.0
 FOLLOWED_EXPLANATION_MIN_TIME = 20.0
 FOLLOWED_EXPLANATION_ROOM_GAP = 22.0
 MAX_EVIDENCE_AGE = 5.0
+# Verdicts from the two argument scores alone (recognition >= .75). Across eight headset sessions the weaker of
+# the two scores had a median of -.17 and reached +.12 in 2% of scored captures, so approval cannot ask for a
+# positive score: it asks for no weakness plus a clearly stated message.
+SCORE_DOUBT_MAX = -.25
+SCORE_APPROVAL_MIN = -.05
+CLEAR_MESSAGE_MIN = .18
 MAX_RECORDERS_PER_POINT = 4
 
 _KO_LIST_ITEMS = r'(?:스터디(?!룸)|연구|실험|조건|단계|방법|접근법|요인|기준|결과|사례|가설|질문|항목)'
@@ -284,6 +290,27 @@ def install_recording_evidence(pipeline, *, use_scored_points=False):
                     verdict == 'doubt' and evaluation.confidence < .40 and
                     not (argument_relation or basis_review or critical_issue)):
                 verdict = ''
+            # The two argument scores can carry a verdict on their own when the words were heard reliably.
+            # In eight headset sessions the qualitative tags gave one approval and no doubt, so no listener ever
+            # agreed or objected, while the scores marked weak grounds (<= -.25) on followed points up to five
+            # times a talk. The judge's own confidence stays near .2 in every capture, so it cannot gate this.
+            if (not verdict and metrics.avg_confidence >= .75 and argument_scores and sufficient_context and
+                    not critical_issue and not slide_confusion and not separate_response):
+                weakest = min(argument_scores)
+                message = (None if 'central_message' in evaluation.missing_inputs
+                           else getattr(content, 'central_message', None))
+                # A single negative score stays an analytical look (critical_content); doubt needs both dimensions.
+                if argument_relation != 'grounded' and len(argument_scores) == 2 and weakest <= SCORE_DOUBT_MAX:
+                    verdict = 'doubt'
+                    if argument_strength is None:
+                        # Listeners weigh the gap against their own standard, as with a tagged relation.
+                        argument_strength = weakest
+                elif (argument_relation not in ('limited', 'unsupported') and understood and
+                      weakest >= SCORE_APPROVAL_MIN and message is not None and message >= CLEAR_MESSAGE_MIN and
+                      design_appraisal != 'specific_concern'):
+                    # A clear point with no weakness found: an ordinary accepting nod, not the emphatic one,
+                    # which still needs grounded support (argument_strength stays unset).
+                    verdict = 'approval'
         open_appraisal = (grounded_argument and understood and not supported and not separate_response and
                           bool(proposal_review or basis_review or SLIDE_EVIDENCE_REVIEW_CUE in tags))
         slide_basis = ''

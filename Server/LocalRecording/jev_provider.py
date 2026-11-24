@@ -3,6 +3,7 @@ import hashlib
 import json
 import math
 import re
+import time
 from contextvars import ContextVar
 from difflib import SequenceMatcher
 
@@ -14,6 +15,12 @@ from speech_language import HAN, language_family, speech_length
 
 
 ENDPOINT = 'https://api.typesafe.ai/v1/systemone'
+# One slow call used to hold every later capture: Unity sends captures in order, and a 5 s timeout with the
+# backend's one retry froze the audience for about 10 s (headset session 23f86a47, 170-178 s). A live answer
+# normally returns in about 0.3 s, so stop waiting early and let the acoustic-only fallback answer; captures
+# queued behind a timeout skip the service for a moment instead of each waiting it out again.
+LIVE_TIMEOUT_S = 1.6
+SKIP_AFTER_TIMEOUT_S = 1.0
 DEFAULT_MODEL = 'jev-latest'
 transcript_context = ContextVar('rehear_transcript_context', default=None)
 _KOREAN_SENTENCE_END = re.compile(r'(?:니다|니까|세요|거든요|고요|는데요|어요|아요|였죠|었죠|았죠|했다|한다|된다|였다|이다|없다|있다)$')
@@ -854,12 +861,19 @@ class JevEvaluation:
                 'instructions': basis_question['instructions'] + ' ' + METHOD_ASSUMPTION_INSTRUCTIONS}}
         if (slide.get('layout_observations') or {}).get('prominent_figure') and slide.get('text', '').strip():
             questions = {**questions, 'photo_worthy_slide': PHOTO_QUESTION}
+        # The client outlives each evaluation object, so it carries the pause.
+        if time.monotonic() < getattr(self.client, 'rehear_skip_until', 0.0):
+            raise EvaluationProviderError('Jev API skipped after a recent timeout.')
         try:
             response = self.client.post(
                 ENDPOINT, headers={'Authorization': f'Bearer {self.key}'},
-                json={'model': self.model, 'state': state, 'questions': questions}, timeout=5.0,
+                json={'model': self.model, 'state': state, 'questions': questions}, timeout=LIVE_TIMEOUT_S,
             )
         except httpx.HTTPError:
+            try:
+                self.client.rehear_skip_until = time.monotonic() + SKIP_AFTER_TIMEOUT_S
+            except AttributeError:
+                pass
             raise EvaluationProviderError('Jev API connection failed or timed out.') from None
         if response.status_code != 200:
             raise EvaluationProviderError(f'Jev API returned HTTP {response.status_code}.')
