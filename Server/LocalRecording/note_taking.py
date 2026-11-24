@@ -39,15 +39,21 @@ FOLLOWED_EXPLANATION_ROOM_GAP = 22.0
 MAX_EVIDENCE_AGE = 5.0
 # Verdicts from the two argument scores alone (recognition >= .75). Across eight headset sessions the weaker of
 # the two scores had a median of -.17 and reached +.12 in 2% of scored captures, so approval cannot ask for a
-# positive score: it asks for no weakness plus a clearly stated message.
+# positive score.
 SCORE_DOUBT_MAX = -.25
 # Recognition gate for score verdicts, set by how well this speaker is recognised. One headset speaker had 81% of
 # captures under .75, so no verdict could ever form. Follow the speaker's median, never below .62.
 RECOGNITION_GATE = .75
 RECOGNITION_GATE_FLOOR = .62
 RECOGNITION_SAMPLES = 8
-SCORE_APPROVAL_MIN = -.05
-CLEAR_MESSAGE_MIN = .18
+# The judge scores supporting_material from one short capture, so it is nearly always negative (median -.06, a
+# tenth under -.38) even for a well-made point: "both scores >= -.05" let through one approval in four replayed
+# talks while the same low supporting_material alone produced ten doubts. Approval follows the claim (cer_validity)
+# and the message, tolerating thin support in a single sentence; doubt also needs the claim itself to be weak.
+APPROVAL_CLAIM_MIN = -.08
+APPROVAL_SUPPORT_MIN = -.22
+APPROVAL_MESSAGE_MIN = .15
+DOUBT_OTHER_MAX = -.08
 MAX_RECORDERS_PER_POINT = 4
 
 _KO_LIST_ITEMS = r'(?:스터디(?!룸)|연구|실험|조건|단계|방법|접근법|요인|기준|결과|사례|가설|질문|항목)'
@@ -315,19 +321,25 @@ def install_recording_evidence(pipeline, *, use_scored_points=False):
             joined_doubt = (metrics.avg_confidence >= .66 and understood and STITCHED_CONTENT_CUE in tags and
                             len(argument_scores) == 2 and max(argument_scores) <= -.12)
             reliable = recognition_gate()
-            if (not verdict and (metrics.avg_confidence >= reliable or joined_doubt) and argument_scores and sufficient_context and
-                    not critical_issue and not slide_confusion and not separate_response):
-                weakest = min(argument_scores)
+            if (not verdict and (metrics.avg_confidence >= reliable or joined_doubt) and (argument_scores or supported) and
+                    sufficient_context and not critical_issue and not slide_confusion and not separate_response):
+                weakest = min(argument_scores, default=None)
                 message = (None if 'central_message' in evaluation.missing_inputs
                            else getattr(content, 'central_message', None))
                 # A single negative score stays an analytical look (critical_content); doubt needs both dimensions.
-                if argument_relation != 'grounded' and len(argument_scores) == 2 and weakest <= SCORE_DOUBT_MAX:
+                claim = cer
+                support = (None if 'supporting_material' in evaluation.missing_inputs
+                           else getattr(content, 'supporting_material', None))
+                if (argument_relation != 'grounded' and len(argument_scores) == 2 and weakest <= SCORE_DOUBT_MAX and
+                        max(argument_scores) <= DOUBT_OTHER_MAX):
                     verdict = 'doubt'
                     if argument_strength is None:
                         # Listeners weigh the gap against their own standard, as with a tagged relation.
                         argument_strength = weakest
                 elif (metrics.avg_confidence >= reliable and argument_relation not in ('limited', 'unsupported') and understood and
-                      weakest >= SCORE_APPROVAL_MIN and message is not None and message >= CLEAR_MESSAGE_MIN and
+                      (claim is None or claim >= APPROVAL_CLAIM_MIN) and
+                      (support is None or support >= APPROVAL_SUPPORT_MIN) and
+                      message is not None and message >= APPROVAL_MESSAGE_MIN and
                       design_appraisal != 'specific_concern'):
                     # A clear point with no weakness found: an ordinary accepting nod, not the emphatic one,
                     # which still needs grounded support (argument_strength stays unset).

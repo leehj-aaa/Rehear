@@ -250,6 +250,8 @@ class ScoreVerdictTests(unittest.TestCase):
         self.assertEqual(self.verdict(cer=-.31, support=-.40), ('doubt', -.40))
         self.assertEqual(self.verdict(cer=-.10, support=-.24), ('', None))
         self.assertEqual(self.verdict(cer=-.40), ('', None))  # one dimension stays an analytical look
+        # Thin support alone is not doubt when the claim itself holds.
+        self.assertEqual(self.verdict(cer=-.05, support=-.40), ('', None))
         self.assertEqual(self.verdict(cer=-.31, support=-.40, recognition=.70), ('', None))
         self.assertEqual(self.verdict(cer=-.31, support=-.40, tags='content_context:joined_captures'), ('', None))
 
@@ -286,7 +288,11 @@ class ScoreVerdictTests(unittest.TestCase):
     def test_a_clear_point_without_weakness_gives_an_ordinary_approval(self):
         self.assertEqual(self.verdict(cer=.05, support=.0, message=.30), ('approval', None))
         self.assertEqual(self.verdict(cer=.05, support=.0, message=.10), ('', None))
-        self.assertEqual(self.verdict(cer=.05, support=-.12, message=.30), ('', None))
+        # Thin support in one sentence is tolerated; a weak claim or very weak support is not.
+        self.assertEqual(self.verdict(cer=.05, support=-.15, message=.30), ('approval', None))
+        self.assertEqual(self.verdict(cer=.05, support=-.30, message=.30), ('', None))
+        self.assertEqual(self.verdict(cer=-.12, support=.0, message=.30), ('', None))
+        self.assertEqual(self.verdict(cer=.05, support=.0, message=.16), ('approval', None))
         self.assertEqual(self.verdict(cer=.05, support=.0, message=.30, recognition=.70), ('', None))
 
 
