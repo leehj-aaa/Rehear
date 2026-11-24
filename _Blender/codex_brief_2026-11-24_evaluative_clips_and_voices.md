@@ -19,10 +19,10 @@
 - `support_followup_withheld`(11–13초 뒤 표정)와 STT 대체 경로의 120초 제한(`EVC_STT_TIMEOUT_S`)은 손대지 않았음.
 - 과거 8개 세션에 새 규칙을 대입하면 판정은 세션당 0–8번(의심 0–5, 승인 0–3). 평가 모델이 내용 점수를 주는 구간 자체가 세션당 4–25개뿐이라, 더 늘리려면 `jev_provider.py`의 태그 문턱을 재생으로 조정해야 함.
 
-## 2. 새 애니메이션 클립 (Blender 제작 완료, Unity 미설치)
+## 2. 새 애니메이션 클립 (사용자 확인 후 Unity에 설치함, 카탈로그 미등록)
 
 빌더 `_Blender/ev_posture_build.py`, 블렌드 `_Blender/Review/EV/<label>.blend`, 리뷰 장면 `_Blender/Review/STRONG/evaluative_vr_review.blend`.
-사용자가 Blender에서 확인한 뒤에 FBX를 내보내고 Unity에 넣을 예정. 그 전에는 카탈로그에 등록하지 말 것.
+FBX는 `Assets/06_Animation/Clips/{Female,Male}/<label>_{F,M}.fbx`에 새 GUID로 넣었음(285개 뼈, 검사 통과). 카탈로그 등록과 서버 규칙 연결은 사용자에게 확인을 받은 뒤에.
 
 | 클립 | 길이 | 상황 | 제안 규칙 |
 |---|---|---|---|
