@@ -20,7 +20,7 @@ import types
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
-LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v143'
+LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v145'
 SHARED_POINT_REACTIONS = frozenset((
     'speech_point_approval', 'speech_point_key_understood', 'speech_point_key_follow',
     'support_followup_acknowledged', 'support_followup_doubted', 'critical_content',
@@ -221,7 +221,6 @@ def create_app(backend, *, live_evaluator=None):
             self.last_critical_time = float('-inf')
             self.last_critical_look = None
             self.last_authored_appraisal = float('-inf')
-            self.last_unresolved_review = float('-inf')
             self.last_confusion_tilt = ''
             self.last_scored_approval = (0, float('-inf'))
             self.last_content_reaction = (float('-inf'), None, None)
@@ -431,9 +430,9 @@ def create_app(backend, *, live_evaluator=None):
             result = self._apply_authored_appraisal(listener, evidence, now, result)
             result = self.strong_reactions.apply(self, listener, evidence, now, result, current_action)
             result = add_contextual_face(self, listener, evidence, now, result)
-            return self._pace_content_reactions(evidence, now, result)
+            return self._pace_content_reactions(evidence, now, result, listener.agent.agent_id)
 
-        def _pace_content_reactions(self, evidence, now, result):
+        def _pace_content_reactions(self, evidence, now, result, listener_id=None):
             decision, commands, trace = result
             if (not commands or evidence.is_quiet or evidence.step != self.last_publish_step or
                     any(command.selected_behavior_id == 'ACT_08' for command in commands)):
@@ -465,7 +464,10 @@ def create_app(backend, *, live_evaluator=None):
                 spacing = (.18 if shared_point is not None and shared_point == previous_point else
                            .26 if first_comprehension else .52)
                 start = max(requested, last_at + spacing) if actor != previous_actor else requested
-                if first_comprehension:
+                primary_verdict = (trace is not None and actor == listener_id and trace.intended_trigger in
+                                   ('speech_point_approval', 'critical_content', 'logical_contradiction',
+                                    'support_followup_acknowledged', 'support_followup_doubted'))
+                if first_comprehension or primary_verdict:
                     start = min(start, max(requested, now + .28))
                 # Keep supporting expressions close to the phrase. Preserve the main body response.
                 if start - now > 1.35:
@@ -591,9 +593,6 @@ def create_app(backend, *, live_evaluator=None):
                 recognized = self._add_scored_approval(listener, evidence, now, result)
                 if recognized is not result:
                     return recognized
-                withheld = self._finish_unresolved_review(listener, evidence, now, appraisal, result)
-                if withheld is not result:
-                    return withheld
                 diagnostics = [entry for entry in result[2].mapping_rule_id
                                if entry.startswith('critical_content:blocked:')]
                 # Analytically inclined listeners get the first chance to weigh this claim.
@@ -994,32 +993,6 @@ def create_app(backend, *, live_evaluator=None):
                     (listener.action_until <= now or listener.action == RESERVED_EVALUATION) and
                     now >= listener.last_recovery + self.RECOVERY_DURATION and
                     listener.agent.state.E >= (-.34 if from_review else -.10) and listener.agent.state.C >= -.15)
-
-        def _finish_unresolved_review(self, listener, evidence, now, appraisal, result):
-            decision, commands, trace = result
-            agent = listener.agent
-            if (not appraisal or not appraisal[3] or commands or
-                    not self.RESERVED_FOLLOWUP_MAX_AGE < now - appraisal[1] <= self.RESERVED_FOLLOWUP_MAX_AGE + 3.5 or
-                    now - self.last_unresolved_review < 8.0 or agent.state.E < -.28 or
-                    listener.action_until > now and listener.action != RESERVED_EVALUATION or
-                    evidence.step < appraisal[0] or
-                    any(getattr(evidence.metrics, flag, False) for flag in ('separate_response', 'scored_verdict',
-                        'semantic_confusion', 'logical_contradiction', 'supported_point'))):
-                return result
-            command = UnityCommand(agent_id=agent.agent_id, start_time=now, layer='Face',
-                action_id='face.withheld_approval', selected_behavior_id=RESERVED_EVALUATION,
-                selected_variation_id='face.withheld_approval', sync_group=uuid4(), priority=58,
-                duration=2.0, intensity=.85, blend_mode='additive')
-            self.pending_critical_appraisals.pop(agent.agent_id)
-            self.last_unresolved_review = now
-            commit_command_times(agent, [command])
-            decision.no_op_reason = None
-            trace.evidence_steps = [appraisal[0]]
-            trace.input_feature_code = 'critical_followup'
-            trace.intended_trigger = 'support_followup_withheld'
-            trace.mapping_rule_id = [command.action_id]
-            trace.selected_valence = 'reserved'
-            return decision, [command], trace
 
         def _add_critical_followup(self, listener, evidence, now, appraisal, result):
             earlier_step, _, anchor, from_review = appraisal

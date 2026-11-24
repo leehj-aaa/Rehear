@@ -42,6 +42,8 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 
 		public float curveDuration;
 
+		public float expressionGain = 1f;
+
 		public float offset;
 	}
 
@@ -1524,6 +1526,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		case "RX_07.underline":
 		case "RX_08.pen_rest_lean_back":
 		case AudienceAnimationCatalog.PenEvidenceReview:
+		case "RX_26.note_doubt":
 			result = 1;
 			break;
 		}
@@ -1532,7 +1535,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 
 	internal static bool IsRecordingReview(string variation)
 	{
-		return IsPenReview(variation) || variation == "RX_02.typing_compare" || variation == "RX_14.typing_nod";
+		return IsPenReview(variation) || variation is "RX_02.typing_compare" or "RX_14.typing_nod" or "RX_27.typing_doubt";
 	}
 
 	private bool IsAuthoredTypingPause(double clipTime)
@@ -1625,6 +1628,8 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		PlayClip(variation, clip, clip.length, 1f, requestId);
 		if (target?.variation != variation)
 		{
+			suspendedRecording.playable.SetSpeed(suspendedRecordingSpeed);
+			suspendedRecording = null;
 			return false;
 		}
 		target.vocalCue = vocalCue;
@@ -3013,10 +3018,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 			PlayBoredSigh(vocalRequestId);
 			break;
 		case BackchannelVocalCue.Approval:
-			if ((bool)approvalClip || (bool)nasalReleaseClip)
-			{
-				PlayQuietBackchannel(approvalClip ? approvalClip : nasalReleaseClip, approvalClip ? 0.047f : 0.032f, ref nextThinkingAudioTime, variation, vocalRequestId, vocalCue);
-			}
+			PlayApprovalHum(variation, vocalRequestId);
 			break;
 		case BackchannelVocalCue.EncouragingWait:
 			if ((bool)encouragingClip)
@@ -3097,7 +3099,12 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 
 	private void PlaySkepticalHum(string variation, string requestId)
 	{
-		PlayQuietBackchannel(skepticalHumClip ? skepticalHumClip : slideCheckHmClip, 0.075f, ref nextCriticalAudioTime, variation, requestId, BackchannelVocalCue.SkepticalHum);
+		PlayQuietBackchannel(skepticalHumClip, 0.075f, ref nextCriticalAudioTime, variation, requestId, BackchannelVocalCue.SkepticalHum);
+	}
+
+	private void PlayApprovalHum(string variation, string requestId)
+	{
+		PlayQuietBackchannel(approvalClip, 0.047f, ref nextThinkingAudioTime, variation, requestId, BackchannelVocalCue.Approval);
 	}
 
 	private static bool IsAppraisalVocal(BackchannelVocalCue cue, string variation)
@@ -3280,7 +3287,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		vocalAudio = GetOrCreateAudienceEmitter(vocalAudio, "Audience Vocal Reaction");
 		bool flag = clip == comprehensionClip;
 		vocalAudio.priority = 40;
-		bool flag2 = flag || variation == "EM_05.cold_monitoring" || clip == approvalClip || clip == encouragingClip || clip == realizationClip || clip == nasalReleaseClip || clip == interjectionBreathClip || clip == interjectionAhClip || clip == risingQuestionClip || clip == neighborWhisperClip || clip == throatClearClip || clip == boredSighClip;
+		bool flag2 = flag || variation == "EM_05.cold_monitoring" || clip == approvalClip || clip == skepticalHumClip || clip == encouragingClip || clip == realizationClip || clip == nasalReleaseClip || clip == interjectionBreathClip || clip == interjectionAhClip || clip == risingQuestionClip || clip == neighborWhisperClip || clip == throatClearClip || clip == boredSighClip;
 		bool flag3 = AudienceAnimationCatalog.IsYawn(variation);
 		AudioSource audioSource = vocalAudio;
 		float spatialBlend;
@@ -4001,6 +4008,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 			return;
 		}
 		bool expressiveAction = questionTurn || audienceSpeechTurn || IsYawning || IsTakingPhoto ||
+			AudienceAnimationCatalog.IsStrongBodyReaction(faceVariation) || AudienceAnimationCatalog.IsStrongFaceReaction(faceVariation) ||
 			(target != null && (IsLaugh(target.variation) || target.positiveStrength > 0.08f));
 		bool positiveExpression = !ambientFaceActive && (faceVariation is FaintSmileFace or FollowingSmileFaceAction or
 			"face.approving_smile" or "EM_01.approving_smile" or "face.soft_realization");
@@ -4111,7 +4119,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 			foreach (FaceShape faceShape2 in array2)
 			{
 				float time = ((faceShape2.curveDuration > 2.5f) ? (faceSegmentStart + faceAge) : (faceAge / faceDuration * faceShape2.curveDuration));
-				faceShape2.offset = faceShape2.curve.Evaluate(time) * faceIntensity * num2;
+				faceShape2.offset = faceShape2.curve.Evaluate(time) * faceIntensity * faceShape2.expressionGain * num2;
 				ApplyFaceOffset(faceShape2, faceShape2.offset);
 			}
 		}
@@ -4243,6 +4251,13 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		{
 		case "CT_01.comprehension_nod":
 			text2 = "FX_05.brow_flash";
+			break;
+		case "CT_02.understood_but_reserved":
+		case "CT_02.limited_nod_reserved":
+			text2 = "face.withheld_approval";
+			break;
+		case "RX_11.approving_nod":
+			text2 = FaintSmileFace;
 			break;
 		case "AL_02.slight_head_tilt_check":
 			if (!(voice.quietCheckEnd > 0f))
@@ -4528,7 +4543,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 			}
 			array = array2;
 		}
-		FaceShape[] array3 = BindFaceCurves(array);
+		FaceShape[] array3 = BindFaceCurves(array, variation);
 		if (array3.Length == 0 || intensity <= 0f || (faceVariation == variation && !ambientFaceActive))
 		{
 			return false;
@@ -4574,8 +4589,10 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		return true;
 	}
 
-	private FaceShape[] BindFaceCurves(AudienceAnimationCatalog.FaceCurve[] curves)
+	private FaceShape[] BindFaceCurves(AudienceAnimationCatalog.FaceCurve[] curves, string variation)
 	{
+		bool strongExpression = AudienceAnimationCatalog.IsStrongBodyReaction(variation) ||
+			AudienceAnimationCatalog.IsStrongFaceReaction(variation);
 		Dictionary<string, (AnimationCurve, float)> dictionary = new Dictionary<string, (AnimationCurve, float)>(StringComparer.OrdinalIgnoreCase);
 		foreach (AudienceAnimationCatalog.FaceCurve faceCurve in curves)
 		{
@@ -4598,7 +4615,11 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 				FaceShape faceShape = new FaceShape
 				{
 					renderer = skinnedMeshRenderer,
-					index = index
+					index = index,
+					// Emphasize expression at seating distance while preserving authored gaze and blink.
+					expressionGain = strongExpression && (key.StartsWith("brow", StringComparison.OrdinalIgnoreCase) ||
+						key.StartsWith("mouth", StringComparison.OrdinalIgnoreCase) ||
+						key.StartsWith("cheek", StringComparison.OrdinalIgnoreCase)) ? 1.20f : 1f
 				};
 				(faceShape.curve, faceShape.curveDuration) = value;
 				list.Add(faceShape);
@@ -4652,7 +4673,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		ambientFaceActive = false;
 		if (faceVocalCue == BackchannelVocalCue.SkepticalHum)
 		{
-			RecordAudienceAudio(skepticalHumClip ? skepticalHumClip : slideCheckHmClip, faceVariation, faceRequestId, 0f, "audio_suppressed", reason);
+			RecordAudienceAudio(skepticalHumClip, faceVariation, faceRequestId, 0f, "audio_suppressed", reason);
 		}
 		else if (faceVocalCue == BackchannelVocalCue.Confusion)
 		{
@@ -5579,12 +5600,12 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		reference3 = Resources.Load<AudioClip>("Study/Audio/ApprovedReactions/" + text3);
 		slideCheckHmClip = ((gender == AudienceGender.Male) ? Resources.Load<AudioClip>("Study/Audio/Confusion/ACT11_Natural_Hm") : null);
 		reservedEvaluationHumClip = Resources.Load<AudioClip>((gender == AudienceGender.Female) ? "Study/Audio/Confusion/EM09_ThinkingHum_Female" : "Study/Audio/Confusion/EM09_ThinkingHum_Male");
-		skepticalHumClip = Resources.Load<AudioClip>((gender == AudienceGender.Female) ? "Study/Audio/SkepticalHum_Female" : "Study/Audio/SkepticalHum_Male");
+		skepticalHumClip = Resources.Load<AudioClip>(ApprovedAudio + (gender == AudienceGender.Female ? "doubt_hum_female" : "02_doubt_hum"));
 		comprehensionClip = null;
 		// Retain an approved, gender-matched voice for listeners without a dedicated take.
 		risingQuestionClip = Resources.Load<AudioClip>(ApprovedAudio + (gender == AudienceGender.Female ? "tc_rising_W02" : "tc_rising_M01"));
 		confusionClip = Resources.Load<AudioClip>("Study/Audio/Confusion/" + (gender == AudienceGender.Female ? "W03_confusion" : "M03_confusion"));
-		approvalClip = Resources.Load<AudioClip>(ApprovedAudio + (gender == AudienceGender.Female ? "approval_W03" : "approval_M03"));
+		approvalClip = Resources.Load<AudioClip>(ApprovedAudio + (gender == AudienceGender.Female ? "assent_hum_female" : "01_assent_hum"));
 		string text4;
 		VocalMouth vocalMouth2;
 		string text5;
@@ -5594,8 +5615,6 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 			if (c >= '1' && c <= '5' && name[8] == '_')
 			{
 				text4 = $"{name[4]}{name[6]}{name[7]}";
-				AudioClip personalApproval = Resources.Load<AudioClip>(ApprovedAudio + "approval_" + text4);
-				if (personalApproval) approvalClip = personalApproval;
 				if (text4 == "M03" || text4 == "W03")
 				{
 					interjectionAhClip = Resources.Load<AudioClip>("Study/Audio/ApprovedReactions/tc_ah_" + name[4]);
@@ -6909,7 +6928,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 				array2 = ((faceVariation == "EM_01.approving_smile") ? ApprovalFace : DisagreementFace);
 			}
 			reference = array2;
-			reactionShapes = BindFaceCurves(faceCurves);
+			reactionShapes = BindFaceCurves(faceCurves, faceVariation);
 		}
 	}
 

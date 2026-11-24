@@ -68,6 +68,9 @@ class VerdictHoldTests(unittest.TestCase):
         _, shown = self.apply(policy, listener, 'utterance_boundary', now=101.5, step=13, original='',
                               metrics=dict(scored_verdict='approval', avg_confidence=.9))
         self.assertEqual(shown, [])
+        self.assertNotIn('audience_01', policy.pending_doubt)
+        _, shown = self.apply(policy, listener, 'utterance_boundary', now=102.5, step=14, original='')
+        self.assertEqual(shown, [])
         policy, listener = StrongReactions(), member(1, valence=-.22)
         self.apply(policy, listener, 'critical_content', metrics=DOUBT, position='during_speech')
         _, shown = self.apply(policy, listener, 'utterance_boundary', now=105.4, step=15, original='')
@@ -133,6 +136,62 @@ class VerdictHoldTests(unittest.TestCase):
         self.assertEqual([item[2] for item in shown], ['DX_01.watch_check'])
 
 
+    def test_a_held_doubt_plays_when_the_speaker_moves_to_the_next_slide(self):
+        policy, listener = StrongReactions(), member(1, valence=-.22)
+        self.apply(policy, listener, 'critical_content', metrics=DOUBT, position='during_speech')
+        _, shown = self.apply(policy, listener, 'during_speech', now=101.2, step=13, original='',
+                              position='during_speech', slide=4)
+        self.assertEqual(shown[0][:3], ('audience_01', 'Body', SKEPTICAL))
+
+    def test_an_ordinary_approval_is_answered_by_the_room(self):
+        policy = StrongReactions()
+        lead = member(1, valence=.10)
+        others = (member(2, valence=.12), member(3, valence=.05), member(4, valence=.02), member(5, valence=-.30))
+        _, shown = self.apply(policy, lead, 'speech_point_approval', others=others, original='RX_11.approving_nod',
+                              metrics=dict(scored_verdict='approval', avg_confidence=.90))
+        self.assertEqual(shown[0][:3], ('audience_01', 'Body', 'RX_11.approving_nod'))
+        echoed = {item[0] for item in shown[1:]}
+        self.assertGreaterEqual(len(echoed), 2)
+        self.assertNotIn('audience_05', echoed)  # a listener who doubts does not smile along
+
+    def test_mood_looks_not_tied_to_a_sentence_are_spread_out(self):
+        policy = StrongReactions()
+        shown = [self.apply(policy, member(slot, valence=-.4), 'during_speech', now=100. + .3 * slot, step=12 + slot,
+                            original='EM_05.cold_monitoring', position='during_speech')[1] for slot in range(1, 6)]
+        self.assertEqual(sum(bool(item) for item in shown), 2)
+        later = self.apply(policy, member(6, valence=-.4), 'during_speech', now=121., step=30,
+                           original='EM_05.cold_monitoring', position='during_speech')[1]
+        self.assertTrue(later)
+        sentence = self.apply(policy, member(7, valence=-.4), 'critical_content', now=121.2, step=31,
+                              original='EM_05.skeptical_monitoring', metrics=DOUBT)[1]
+        self.assertTrue(sentence)  # a look answering the sentence just heard is never held back
+
+
+class ListenerSpreadTests(unittest.TestCase):
+    def test_lenient_listeners_soften_a_negative_verdict_and_impressions_fade(self):
+        from odi.EVC import pipeline, reaction_scheduler, state_engine
+        from study_appraisal import install_study_appraisal
+        install_study_appraisal(pipeline, reaction_scheduler, state_engine, enabled=True)
+        from odi.EVC.schema import AudienceState, SmartStartOptions
+        from odi.EVC.state_engine import initialize_audiences, update_audience_state
+
+        base = initialize_audiences(SmartStartOptions(presentation_title='Spread', audience_count=10), 18)[0]
+        zero = AudienceState(E=0., V=0., C=0.)
+
+        def after(bias, valence, seconds=2.5, state=zero):
+            listener = base.model_copy(update={'state': state, 'profile': base.profile.model_copy(
+                update={'critical_bias': bias})})
+            return update_audience_state(listener, zero, .5, .5, study_population=True,
+                                         speech_duration_s=seconds, content_valence=valence)[0].V
+
+        lenient, reference, strict = after(.22, -.60), after(.34, -.60), after(.62, -.60)
+        self.assertLess(strict, reference)
+        self.assertGreater(lenient, reference + .05)
+        self.assertAlmostEqual(after(.22, .60), after(.22, .60))  # approval is unchanged by this
+        faded = after(.50, 0., seconds=30., state=AudienceState(E=0., V=-.5, C=0.))
+        self.assertAlmostEqual(faded, -.25)
+
+
 class EvaluatorTimeoutTests(unittest.TestCase):
     def test_a_timeout_is_short_and_queued_captures_skip_the_service(self):
         import jev_provider
@@ -193,6 +252,36 @@ class ScoreVerdictTests(unittest.TestCase):
         self.assertEqual(self.verdict(cer=-.40), ('', None))  # one dimension stays an analytical look
         self.assertEqual(self.verdict(cer=-.31, support=-.40, recognition=.70), ('', None))
         self.assertEqual(self.verdict(cer=-.31, support=-.40, tags='content_context:joined_captures'), ('', None))
+
+    def test_the_recognition_gate_follows_a_poorly_recognised_speaker(self):
+        import asyncio
+        from unittest.mock import patch
+        from odi.EVC import pipeline
+        from odi.EVC.schema import SpeechMetrics
+        from note_taking import install_recording_evidence
+
+        current = {}
+
+        async def evaluate(**kwargs):
+            metrics = SpeechMetrics(duration_s=2.0, word_count=8, speech_rate_wps=4, pause_count=0, pause_total_s=0,
+                filler_count=0, repeated_word_count=0, avg_confidence=current['recognition'], vocal_delivery_score=.5)
+            return NS(short_reason='speech_point:understood', missing_inputs=['central_message'], confidence=.22,
+                      content=NS(cer_validity=current['score'], supporting_material=current['score'])), metrics, []
+
+        def verdict(recognition, score):
+            current.update(recognition=recognition, score=score)
+            _, tagged, _ = asyncio.run(pipeline.evaluate_presentation_segment(
+                stt_result=None, context=SegmentContext(client_time_s=50, utterance_position='during_speech')))
+            return tagged.scored_verdict
+
+        with patch.object(pipeline, 'evaluate_presentation_segment', evaluate):
+            install_recording_evidence(pipeline, use_scored_points=True)
+            self.assertEqual(verdict(.66, -.40), '')  # unknown speaker: the usual .75 gate
+            for _ in range(8):
+                verdict(.68, .0)
+            # Eight captures around .68: for this speaker a .66 capture is normal, not noise.
+            self.assertEqual(verdict(.66, -.40), 'doubt')
+            self.assertEqual(verdict(.58, -.40), '')  # never below the floor
 
     def test_a_clear_point_without_weakness_gives_an_ordinary_approval(self):
         self.assertEqual(self.verdict(cer=.05, support=.0, message=.30), ('approval', None))

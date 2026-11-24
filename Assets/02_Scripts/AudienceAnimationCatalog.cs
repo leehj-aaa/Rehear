@@ -38,9 +38,12 @@ public class AudienceAnimationCatalog :
         "EM_01.approving_smile" or "EM_05.restrained_disagreement";
 
     public static bool IsStrongBodyReaction(string id) => id is "RX_19.firm_disagree" or "RX_20.skeptical_really"
-        or "RX_21.oh_i_see" or "RX_22.bright_agree" or "RX_23.amused_chuckle" or "RX_24.slow_head_shake";
+        or "RX_21.oh_i_see" or "RX_22.bright_agree" or "RX_23.amused_chuckle" or "RX_24.slow_head_shake"
+        or "RX_26.note_doubt" or "RX_27.typing_doubt" or "RX_28.not_sure_wobble"
+        or "RX_29.interested_lean_in" or "RX_30.disappointed_sigh";
 
-    public static bool IsStrongFaceReaction(string id) => id is "FX_15.disagree_scowl" or "FX_16.oh_to_smile" or "FX_17.amused_grin";
+    public static bool IsStrongFaceReaction(string id) => id is "FX_15.disagree_scowl" or "FX_16.oh_to_smile" or "FX_17.amused_grin"
+        or "FX_18.impressed_not_bad" or "FX_19.sidelong_doubt";
 
     public static string CanonicalVariationId(string id) =>
         string.Equals(id, "ACT_09.notetaking", StringComparison.OrdinalIgnoreCase)

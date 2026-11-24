@@ -5,7 +5,10 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'Builds/ServerReview/sushisite/sushi-fast'))
-from strong_reactions import AGREE, CHUCKLE, DISAGREE, GRIN, REALIZATION, RECOGNITION, SCOWL, SKEPTICAL, StrongReactions
+from strong_reactions import (
+    AGREE, CHUCKLE, DISAGREE, DISAPPOINTED, GRIN, HESITANT, IMPRESSED, INTERESTED,
+    NOTE_DOUBT, REALIZATION, RECOGNITION, SCOWL, SIDELONG_DOUBT, SKEPTICAL, TYPING_DOUBT, StrongReactions,
+)
 from odi.EVC.schema import AudienceState, SegmentContext, UnityCommand
 
 
@@ -17,12 +20,15 @@ def member(slot, *, valence=0., clarity=.3, action=''):
 
 class StrongReactionTests(unittest.TestCase):
     def apply(self, policy, listener, trigger, *, metrics=None, now=100., step=12, others=(),
-              position='utterance_boundary', valence='', original=True, slide=3):
+              position='utterance_boundary', valence='', original=True, slide=3, with_face=False):
         decision = NS(no_op_reason='quiet')
         command = UnityCommand(agent_id=listener.agent.agent_id, start_time=now, layer='Body',
             action_id='body.review', selected_behavior_id='EM_09', selected_variation_id='EM_09.still_scrutiny',
             sync_group=uuid4(), priority=55, duration=4., intensity=.9, blend_mode='override')
         original = [command] if original else []
+        if with_face:
+            original.append(command.model_copy(update={'layer': 'Face', 'action_id': 'face.faint_smile',
+                            'selected_behavior_id': 'FX_06', 'selected_variation_id': 'FX_06.faint_smile'}))
         trace = NS(intended_trigger=trigger, selected_valence=valence, mapping_rule_id=[], evidence_steps=[step])
         evidence = NS(step=step, is_quiet=False, metrics=metrics or NS(),
             context=SegmentContext(current_slide_index=slide, client_time_s=now-.4, utterance_position=position))
@@ -38,7 +44,38 @@ class StrongReactionTests(unittest.TestCase):
         self.assertEqual((writer.action, writer.action_until), ('ACT_09', 160.))
         result = self.apply(StrongReactions(), writer, 'utterance_boundary', original=False,
                             metrics=NS(critical_issue=True, avg_confidence=.90))
-        self.assertEqual([item[:3] for item in result], [('audience_02', 'Face', SCOWL)])
+        self.assertEqual([item[:3] for item in result], [('audience_02', 'Body', NOTE_DOUBT)])
+        self.assertEqual(writer.action, 'ACT_09')
+
+    def test_typing_doubt_keeps_the_recording_context(self):
+        listener = member(1, valence=-.28, action='ACT_01')
+        result = self.apply(StrongReactions(), listener, 'critical_content', original=False,
+                            metrics=NS(scored_verdict='doubt', argument_relation='unsupported', avg_confidence=.90))
+        self.assertEqual(result[0][1:3], ('Body', TYPING_DOUBT))
+        self.assertEqual(listener.action, 'ACT_01')
+
+    def test_secondary_reactions_distinguish_tentative_support_from_positive_interest(self):
+        for relation, valence, expected in (('limited', .17, HESITANT), ('', .17, INTERESTED)):
+            listener = member(1, valence=valence)
+            result = self.apply(StrongReactions(), listener, 'considering_key_point',
+                                metrics=NS(understood_point=True, recording_cue='key_evidence',
+                                           argument_relation=relation, avg_confidence=.90))
+            self.assertEqual(result[0][1:3], ('Body', expected))
+
+    def test_failed_followup_uses_disappointment_once_in_ninety_seconds(self):
+        policy = StrongReactions()
+        metrics = NS(scored_verdict='doubt', argument_relation='unsupported', argument_strength=-.40, avg_confidence=.91)
+        shown = self.apply(policy, member(1, valence=-.38), 'support_followup_doubted', metrics=metrics)
+        self.assertEqual(shown[0][2], DISAPPOINTED)
+        shown = self.apply(policy, member(2, valence=-.38), 'support_followup_doubted', metrics=metrics, now=120., step=13)
+        self.assertNotEqual(shown[0][2], DISAPPOINTED)
+
+    def test_peers_can_use_each_new_expression_with_its_own_valence(self):
+        for negative, expected in ((True, SIDELONG_DOUBT), (False, IMPRESSED)):
+            peer = member(2, valence=-.02 if negative else .02)
+            scheduler = NS(last_publish_step=13, listeners={peer.agent.agent_id: peer})
+            echo = StrongReactions().room_echo(scheduler, 100., [], negative=negative, body=False)
+            self.assertEqual([command.selected_variation_id for command in echo], [expected])
 
     def test_skepticism_requires_a_doubt_at_boundary_and_alternates(self):
         p = StrongReactions()
@@ -110,9 +147,11 @@ class StrongReactionTests(unittest.TestCase):
         p, listener = StrongReactions(), member(1, valence=.40)
         self.assertEqual(self.apply(p, listener, 'speech_point_approval', position='during_speech',
                                     metrics=NS(scored_verdict='approval', argument_relation='grounded',
-                                               avg_confidence=.90)), [])
-        self.assertEqual(self.apply(p, listener, 'utterance_boundary', now=101., step=13, slide=4,
-                                    metrics=NS(understood_point=True), original=False), [])
-        result = self.apply(p, listener, 'utterance_boundary', now=101., step=13,
+                                               avg_confidence=.90), with_face=True),
+                         [('audience_01', 'Face', 'FX_06.faint_smile', 100.)])
+        # Moving to the next slide closes the point: the held agreement plays there instead of being lost.
+        result = self.apply(p, listener, 'utterance_boundary', now=101., step=13, slide=4,
                             metrics=NS(understood_point=True), original=False)
         self.assertEqual([r[:3] for r in result], [('audience_01', 'Body', AGREE)])
+        self.assertEqual(self.apply(p, listener, 'utterance_boundary', now=101.5, step=14,
+                                    metrics=NS(understood_point=True), original=False), [])

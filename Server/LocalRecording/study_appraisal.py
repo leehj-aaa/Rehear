@@ -230,11 +230,17 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
                 # Modest evidence can clear one listener's standard and leave another in reserve.
                 reserve = max(.02, .04 + .32 * (bias - .30) + .08 * (knowledge - .50))
                 target = max(0., target - reserve)
+            if evidence < 0:
+                # Lenient listeners give a weak point the benefit of the doubt. In a replayed criticised talk all
+                # ten sank to V -.4..-.7 within a minute and stayed, so the room read as hostile, not critical.
+                # Only listeners more lenient than the reference standard (.34) soften the verdict.
+                target *= max(.45, min(1., 1. + 2. * (bias - .34)))
             revision_rate = .70 + .30 * tempo + .22 * (bias if evidence < 0 else 1. - bias)
             retain = base_retention ** (seconds * revision_rate / 2.5)
             target = clamp(target)
         else:
-            retain, target = .5 ** (seconds / 60.), 0.
+            # Without new evidence an impression fades back toward neutral over about half a minute of speech.
+            retain, target = .5 ** (seconds / 30.), 0.
         state = AudienceState(E=engagement, C=clarity, V=retain * agent.state.V + (1. - retain) * target)
         return state, sensitivity
 

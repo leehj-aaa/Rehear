@@ -230,7 +230,7 @@ class RecordingServerTests(unittest.TestCase):
             choices = dict(move='Purpose', evidence_unit='incomplete', humor='ordinary_speech',
                            listener_point='none', listener_comprehension='no_clear_point',
                            recording='none', confusion='no_confusion', clarification='skip',
-                           argument_relation='grounded_rationale', critical_issue='none')
+                           argument_relation='grounded_rationale', critical_issue='none', design_appraisal='none')
             return httpx.Response(200, json={'answers': {
                 field: {'type': 'choice', 'choice': choice, 'confidence': .90,
                         'probabilities': {level: float(level == choice) for level in rubric['criteria']}}
@@ -379,7 +379,8 @@ class RecordingServerTests(unittest.TestCase):
             selections = {'move': 'Methods', 'evidence_unit': completeness, 'humor': 'ordinary_speech',
                           'listener_point': 'understood', 'listener_comprehension': 'clear_point',
                           'recording': 'none', 'confusion': 'no_confusion', 'clarification': 'skip',
-                          'argument_relation': 'none', 'critical_issue': 'none', 'basis_review': basis}
+                          'argument_relation': 'none', 'critical_issue': 'none', 'basis_review': basis,
+                          'design_appraisal': 'none'}
             return httpx.Response(200, json={'answers': {
                 field: {'type': 'choice', 'choice': selected,
                         'confidence': .44 if field in ('listener_point', 'listener_comprehension') else .91,
@@ -681,8 +682,8 @@ class RecordingServerTests(unittest.TestCase):
               patch('live_audience_reply.typecast_key', return_value='')):
             server.create_app(server.ROOT / 'Builds/ServerReview/sushisite/sushi-fast', live_evaluator='jev')
         for position, confidence, cue, clarification, expected in (
-            ('during_speech', .95, 'logical_contradiction', True, 'EM_05.skeptical_monitoring'),
-            ('during_speech', .95, 'logical_contradiction', False, 'RX_05.almost_interject'),
+            ('during_speech', .95, 'logical_contradiction', True, 'RX_19.firm_disagree'),
+            ('during_speech', .95, 'logical_contradiction', False, 'RX_19.firm_disagree'),
             ('utterance_boundary', .95, 'logical_contradiction', True, 'RX_19.firm_disagree'),
             ('utterance_boundary', .72, 'logical_contradiction', True, 'RX_15.puzzled_tilt'),
             ('utterance_boundary', .95, 'concrete_confusion', True, 'RX_15.puzzled_tilt'),
@@ -717,7 +718,7 @@ class RecordingServerTests(unittest.TestCase):
                     self.assertEqual(glance.selected_behavior_id, 'RX_09')
                     self.assertNotEqual(glance.agent_id, main.agent_id)
                     self.assertEqual(scheduler.listeners[glance.agent_id].agent.profile.row, 'rear')
-                    self.assertAlmostEqual(glance.start_time - main.start_time, .45)
+                    self.assertAlmostEqual(glance.start_time - main.start_time, .35)
 
     def test_critical_listening_requires_current_evidence_and_can_accompany_note_taking(self):
         from types import SimpleNamespace
@@ -907,6 +908,8 @@ class RecordingServerTests(unittest.TestCase):
             self.assertEqual(body['state']['latest_speech'], transcripts[index])
             from jev_provider import QUESTIONS, has_current_question
             expected_questions = set(QUESTIONS)
+            if not (body['state'].get('current_slide') or {}).get('text'):
+                expected_questions.discard('explanation_grounding')
             if not has_current_question(transcripts[index], body['state']['recent_segment_notes']):
                 expected_questions.remove('audience_question')
             if body['state']['recent_segment_notes']:
@@ -923,7 +926,8 @@ class RecordingServerTests(unittest.TestCase):
                             'listener_comprehension': 'no_clear_point' if index in (5, 7) else 'clear_point',
                             'supporting_material': 'insufficient_evidence', 'cer_validity': 'insufficient_evidence',
                             'clarification': 'skip', 'support_followup': 'none', 'argument_relation': 'none',
-                            'critical_issue': 'none', 'proposal_review': 'none', 'basis_review': 'insufficient_evidence'}.get(field, 'strong')
+                            'critical_issue': 'none', 'proposal_review': 'none', 'design_appraisal': 'none',
+                            'basis_review': 'insufficient_evidence'}.get(field, 'strong')
                 answers[field] = {'type': 'choice', 'choice': selected, 'confidence': .9,
                                   'probabilities': {key: float(key == selected) for key in question['criteria']}}
             if index == 0:
@@ -1006,7 +1010,7 @@ class RecordingServerTests(unittest.TestCase):
                     speakers.update(listeners)
             for step, timestamp, cue, variations, responses in (
                 (4, 17.0, 'speech_point:approval',
-                 {'EM_01.soft_approval_nod', 'EM_01.approving_smile', 'AL_01.agreement_nod'}, 3),
+                 {'RX_11.approving_nod'}, 1),
                 (5, 25.0, 'recording_cue:result', {'ACT_09.note_taking', 'ACT_01.laptoptyping'}, 4),
                 (6, 29.0, 'recording_cue:result|speech_point:understood',
                  {'CT_01.comprehension_nod'}, 3),
@@ -1036,18 +1040,24 @@ class RecordingServerTests(unittest.TestCase):
                 if not variations:
                     continue
                 self.assertEqual(selected[0]['study_decision']['evidence_steps'][-1], step + 1)
-                # Each response is one listener; the listeners who join are all different.
-                self.assertEqual(len({c['agent_id'] for reply in selected for c in reply['commands']}), responses)
-                for reply in selected:
-                    self.assertEqual(len({c['agent_id'] for c in reply['commands']}), 1)
-                    self.assertTrue({c['selected_variation_id'] for c in reply['commands']
+                # Each response is led by one listener; the leads are all different. An accepted point is the
+                # exception that others answer in the same reply (the room echo); other responses stay single.
+                leads = [reply['commands'][0]['agent_id'] for reply in selected]
+                self.assertEqual(len(set(leads)), responses)
+                for reply, lead in zip(selected, leads):
+                    own = [c for c in reply['commands'] if c['agent_id'] == lead]
+                    others = [c for c in reply['commands'] if c['agent_id'] != lead]
+                    self.assertTrue({c['selected_variation_id'] for c in own
                                      if not c['selected_behavior_id'].startswith('FX_')} <= variations)
+                    if step == 4:
+                        self.assertTrue(others)
+                        self.assertTrue({c['selected_variation_id'] for c in others} <=
+                                        {'RX_11.approving_nod', 'FX_06.faint_smile', 'FX_18.impressed_not_bad'})
+                    else:
+                        self.assertEqual(others, [])
                 if step == 4:
-                    # The fullest agreement goes to exactly one listener; the others smile or nod.
-                    chosen = [c['selected_variation_id'] for reply in selected for c in reply['commands'] if c['layer'] != 'GazeHead']
-                    self.assertEqual(len({r['commands'][0]['agent_id'] for r in selected
-                                          if r['commands'][0]['selected_variation_id'] == 'EM_01.soft_approval_nod'}), 1, chosen)
-                    self.assertEqual(selected[0]['commands'][0]['selected_variation_id'], 'EM_01.soft_approval_nod')
+                    self.assertEqual({c['selected_variation_id'] for c in selected[0]['commands']
+                                      if c['agent_id'] == leads[0]}, {'RX_11.approving_nod', 'FX_06.faint_smile'})
                 if step == 6:
                     triggers = [item['study_decision']['intended_trigger'] for item in selected]
                     self.assertEqual(triggers, ['speech_point_key_understood', 'speech_point_key_follow',

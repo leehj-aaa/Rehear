@@ -122,6 +122,11 @@ class StudyAppraisalTests(unittest.TestCase):
         _, prompt, _ = scheduler._pace_content_reactions(evidence, 25.2, (SimpleNamespace(), key_nod, main))
         self.assertAlmostEqual(prompt[0].start_time, 25.48)
         self.assertEqual(scheduler.last_content_reaction, (26.1, a, 0))
+        for trigger in ('speech_point_approval', 'critical_content'):
+            main.intended_trigger = trigger
+            _, verdict, _ = scheduler._pace_content_reactions(evidence, 25.2, (SimpleNamespace(), second, main), b)
+            self.assertAlmostEqual(verdict[0].start_time, 25.48)
+            self.assertAlmostEqual(verdict[1].start_time - verdict[0].start_time, .10)
 
     def test_study_personas_have_distinct_priors_and_content_response_curves(self):
         from odi.EVC import session_store
@@ -269,7 +274,7 @@ class StudyAppraisalTests(unittest.TestCase):
         neutral = warm.model_copy(update={'state': AudienceState(E=0, V=.4, C=0)})
         after_neutral, _ = update_audience_state(neutral, delta.model_copy(update={'V': 0}), .5, .5,
             study_population=True, speech_duration_s=15, content_valence=0)
-        self.assertAlmostEqual(after_neutral.V, .4 * .5 ** .25)
+        self.assertAlmostEqual(after_neutral.V, .4 * .5 ** .5)  # an impression fades over ~30 s of speech
 
     def test_a_short_explicit_verdict_moves_valence_and_preserves_personal_standards(self):
         from odi.EVC.schema import AudienceState, SmartStartOptions
@@ -481,31 +486,6 @@ class StudyAppraisalTests(unittest.TestCase):
                 if expected:
                     self.assertEqual([c.intensity for c in commands], [1., 1.])
                     self.assertLess(commands[1].start_time, commands[0].start_time)
-
-    def test_unresolved_review_finishes_for_the_original_listener_without_a_verdict(self):
-        from odi.EVC import pipeline
-        from odi.EVC.schema import AudienceState, SmartStartOptions
-        from odi.EVC.state_engine import initialize_audiences
-
-        options = SmartStartOptions(presentation_title='Pending review', audience_count=10)
-        scheduler = pipeline.AudienceReactionScheduler(initialize_audiences(options, 7), 7, .5, .5)
-        listener = next(iter(scheduler.listeners.values()))
-        listener.agent.state = AudienceState(E=.3, V=.1, C=.3)
-        pending = (5, 30., 'claim', True)
-        scheduler.pending_critical_appraisals[listener.agent.agent_id] = pending
-        evidence = SimpleNamespace(step=6, metrics=SimpleNamespace())
-        result = (SimpleNamespace(), [], SimpleNamespace())
-        self.assertIs(scheduler._finish_unresolved_review(listener, evidence, 39., pending, result), result)
-        evidence.metrics.scored_verdict = 'approval'
-        self.assertIs(scheduler._finish_unresolved_review(listener, evidence, 41., pending, result), result)
-        evidence.metrics.scored_verdict = ''
-        _, commands, trace = scheduler._finish_unresolved_review(listener, evidence, 41., pending, result)
-        self.assertEqual([(c.agent_id, c.layer, c.selected_variation_id) for c in commands],
-                         [(listener.agent.agent_id, 'Face', 'face.withheld_approval')])
-        self.assertEqual(trace.intended_trigger, 'support_followup_withheld')
-        self.assertEqual(trace.selected_valence, 'reserved')
-        self.assertEqual(trace.evidence_steps, [5])
-        self.assertNotIn(listener.agent.agent_id, scheduler.pending_critical_appraisals)
 
     def test_prior_doubt_does_not_trigger_a_verdict_on_the_next_neutral_point(self):
         from odi.EVC import pipeline

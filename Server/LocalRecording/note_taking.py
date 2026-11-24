@@ -1,5 +1,7 @@
 """Schedule typing and handwritten notes from fresh speech evidence in the PC study."""
 
+from collections import deque
+from statistics import median
 from uuid import uuid4
 from functools import wraps
 from hashlib import blake2s
@@ -39,6 +41,11 @@ MAX_EVIDENCE_AGE = 5.0
 # the two scores had a median of -.17 and reached +.12 in 2% of scored captures, so approval cannot ask for a
 # positive score: it asks for no weakness plus a clearly stated message.
 SCORE_DOUBT_MAX = -.25
+# Recognition gate for score verdicts, set by how well this speaker is recognised. One headset speaker had 81% of
+# captures under .75, so no verdict could ever form. Follow the speaker's median, never below .62.
+RECOGNITION_GATE = .75
+RECOGNITION_GATE_FLOOR = .62
+RECOGNITION_SAMPLES = 8
 SCORE_APPROVAL_MIN = -.05
 CLEAR_MESSAGE_MIN = .18
 MAX_RECORDERS_PER_POINT = 4
@@ -144,6 +151,13 @@ def install_recording_evidence(pipeline, *, use_scored_points=False):
         deliberate_humor: bool = False
         clarification_appraisal: bool = False
 
+    recent_recognition = deque(maxlen=24)
+
+    def recognition_gate():
+        if len(recent_recognition) < RECOGNITION_SAMPLES:
+            return RECOGNITION_GATE
+        return min(RECOGNITION_GATE, max(RECOGNITION_GATE_FLOOR, median(recent_recognition) - .05))
+
     @wraps(original)
     async def evaluate(*args, **kwargs):
         try:
@@ -170,6 +184,8 @@ def install_recording_evidence(pipeline, *, use_scored_points=False):
             tag == COMPREHENSION_EFFORT_CUE for tag in evaluation_tags)
         preface = use_scored_points and not stitched_judgement and unfinished_preface(getattr(stt_result, 'transcript', ''))
         intelligible = use_scored_points and metrics.avg_confidence >= .55 and metrics.word_count > 0
+        if metrics.word_count >= 2:
+            recent_recognition.append(metrics.avg_confidence)
         hesitation = intelligible and hesitation_only(stt_result)
         unscored_fragment = preface or hesitation
         tags = [] if unscored_fragment else evaluation_tags
@@ -294,7 +310,12 @@ def install_recording_evidence(pipeline, *, use_scored_points=False):
             # In eight headset sessions the qualitative tags gave one approval and no doubt, so no listener ever
             # agreed or objected, while the scores marked weak grounds (<= -.25) on followed points up to five
             # times a talk. The judge's own confidence stays near .2 in every capture, so it cannot gate this.
-            if (not verdict and metrics.avg_confidence >= .75 and argument_scores and sufficient_context and
+            # A joined, understood passage can carry doubt through a noisy final fragment.
+            # Both argument dimensions must point to weakness in this lower-confidence case.
+            joined_doubt = (metrics.avg_confidence >= .66 and understood and STITCHED_CONTENT_CUE in tags and
+                            len(argument_scores) == 2 and max(argument_scores) <= -.12)
+            reliable = recognition_gate()
+            if (not verdict and (metrics.avg_confidence >= reliable or joined_doubt) and argument_scores and sufficient_context and
                     not critical_issue and not slide_confusion and not separate_response):
                 weakest = min(argument_scores)
                 message = (None if 'central_message' in evaluation.missing_inputs
@@ -305,7 +326,7 @@ def install_recording_evidence(pipeline, *, use_scored_points=False):
                     if argument_strength is None:
                         # Listeners weigh the gap against their own standard, as with a tagged relation.
                         argument_strength = weakest
-                elif (argument_relation not in ('limited', 'unsupported') and understood and
+                elif (metrics.avg_confidence >= reliable and argument_relation not in ('limited', 'unsupported') and understood and
                       weakest >= SCORE_APPROVAL_MIN and message is not None and message >= CLEAR_MESSAGE_MIN and
                       design_appraisal != 'specific_concern'):
                     # A clear point with no weakness found: an ordinary accepting nod, not the emphatic one,
