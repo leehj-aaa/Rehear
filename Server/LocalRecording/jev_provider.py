@@ -811,6 +811,20 @@ def incomplete_segment_evaluation(latest):
     return None
 
 
+def warm_up(client, key, model):
+    """Open the connection and wake the judge before a round's first capture.
+
+    In a headset session the first four captures took 2-5 s to evaluate; later ones took about 0.5 s.
+    Best effort: any answer, including an error, leaves the connection open for the round.
+    """
+    try:
+        client.post(ENDPOINT, headers={'Authorization': f'Bearer {key}'},
+                    json={'model': model, 'state': {'latest_speech': 'Warm-up before the presentation starts.'},
+                          'questions': dict(list(QUESTIONS.items())[:1])}, timeout=6.0)
+    except Exception:
+        pass
+
+
 class JevEvaluation:
     def __init__(self, client, key, model):
         self.client = client

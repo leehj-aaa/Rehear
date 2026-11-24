@@ -44,6 +44,7 @@ class StrongReactions:
         self.busy_bodies = {}
         self.pending_approval = {}
         self.pending_doubt = {}
+        self.echo_step = -1
         self.focus_until = float('-inf')
         self.last_face_step = {}
         self.alternate = set()
@@ -295,6 +296,8 @@ class StrongReactions:
                 # The slow head shake is the room's strongest objection and stays the only body.
                 commands.extend(self.room_echo(scheduler, now, commands, negative=face == SCOWL,
                                                body=variant != SLOW_SHAKE))
+                # Lets the scheduler keep these replies a beat apart instead of spacing them as separate events.
+                self.echo_step = evidence.step
                 self.last_face_step[face] = evidence.step
         if variant or peer_added:
             self.focus_until = max(self.focus_until, now + FOCUS_SECONDS)

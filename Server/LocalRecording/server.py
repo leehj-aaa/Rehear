@@ -452,7 +452,9 @@ def create_app(backend, *, live_evaluator=None):
                              getattr(metrics, 'design_appraisal', '') in ('good_fit', 'specific_concern') or
                              getattr(metrics, 'scored_verdict', '') in ('approval', 'doubt') or
                              getattr(metrics, 'logical_contradiction', False) or
-                             getattr(metrics, 'deliberate_humor', False)) else None)
+                             getattr(metrics, 'deliberate_humor', False) or
+                             # A verdict held for the sentence end is answered by the room at this later capture.
+                             self.strong_reactions.echo_step == evidence.step) else None)
             offsets = {}
             for actor, motions in sorted(visible.items(), key=lambda item: min(c.start_time for c in item[1])):
                 requested = min(c.start_time for c in motions)
@@ -1868,6 +1870,7 @@ def create_app(backend, *, live_evaluator=None):
         with create_client() as client:
             evaluation_factory = partial(JevEvaluation, client, jev_key, jev_model) if evaluator == 'jev' else None
             install(routes, client, live_schema, evaluation_factory=evaluation_factory)
+            app.state.evaluator_client = client if evaluator == 'jev' else None
             study_reports.recover()
             async with live_reply.connection():
                 try:
@@ -1911,6 +1914,13 @@ def create_app(backend, *, live_evaluator=None):
         finally:
             visual_flags.reset(token)
         if response.status_code == 200:
+            warm_client = getattr(request.app.state, 'evaluator_client', None)
+            if warm_client is not None and getattr(request.app.state, 'warm_up_evaluator', False):
+                # A round's first captures follow within seconds and took 2-5 s to evaluate from cold.
+                # Wake the judge now, off the request path. Only the real server sets the switch.
+                from asyncio import get_running_loop
+                from jev_provider import warm_up
+                get_running_loop().run_in_executor(None, warm_up, warm_client, jev_key, jev_model)
             response.headers['X-Rehear-Study-Settings'] = settings
             if flags:
                 figures, image_led = zip(*flags)
@@ -1960,6 +1970,7 @@ def main():
             print('PASS: real local EVC routes loaded; credentials present (values hidden).')
             return
         import uvicorn
+        app.state.warm_up_evaluator = True
         print('Local recording: http://127.0.0.1:8093; Azure speech and local study evaluation.', flush=True)
         uvicorn.run(app, host='127.0.0.1', port=8093, access_log=False, log_level='warning',
                     ws='wsproto' if find_spec('wsproto') else 'none', ws_max_size=128 * 1024)
