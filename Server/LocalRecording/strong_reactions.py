@@ -19,6 +19,21 @@ BODY_SECONDS = {DISAGREE: 5.8, SKEPTICAL: 5.8, REALIZATION: 5.8, AGREE: 5.4, CHU
 RECORDING = {'ACT_01', 'ACT_09', 'RX_01', 'RX_02', 'RX_07', 'RX_08', 'RX_13', 'RX_14', 'RX_25'}
 REVIEW_TRIGGERS = {'semantic_confusion', 'working_through_explanation', 'reserved_evaluation',
                    'understanding_check_explanation', 'sustained_fast_speech'}
+# Headset sessions (2026-11-23): a verdict reached mid-sentence was dropped unless the very next capture was a
+# sentence end, which happened once in nine. Hold it for the sentence end; if the speaker keeps going, show it.
+PENDING_BOUNDARY_SECONDS = 3.0
+PENDING_MAX_SECONDS = 5.0
+# The room answers a verdict together, and unrelated fidgets stay out of the way while it does.
+FOCUS_SECONDS = 3.0
+VERDICT_TRIGGERS = {'speech_point_approval', 'critical_content', 'logical_contradiction',
+                    'support_followup_acknowledged', 'support_followup_doubted'}
+UNRELATED_BODIES = {'ACT_03', 'ACT_04', 'ACT_05', 'ACT_06', 'ACT_07', 'ACT_08', 'ACT_12'}
+MILD_DOUBT = 'RX_17.lean_back_doubt'
+MILD_APPROVAL = 'RX_11.approving_nod'
+MILD_SECONDS = {MILD_DOUBT: 6.4, MILD_APPROVAL: 4.6}
+PEER_FROWN = 'FX_14.puzzled_frown'
+PEER_SMILE = 'FX_06.faint_smile'
+FACE_SECONDS = {PEER_SMILE: 2.4}
 
 
 class StrongReactions:
@@ -28,6 +43,8 @@ class StrongReactions:
         self.last_strong = {}
         self.busy_bodies = {}
         self.pending_approval = {}
+        self.pending_doubt = {}
+        self.focus_until = float('-inf')
         self.last_face_step = {}
         self.alternate = set()
         self.last_humor_step = -1
@@ -45,10 +62,10 @@ class StrongReactions:
                 now - self.last_strong.get(key, float('-inf')) >= 15)
 
     def command(self, member, variant, at):
-        body = variant in BODY_SECONDS
+        body = variant in BODY_SECONDS or variant in MILD_SECONDS
         behavior, action = variant.split('.', 1)
         key = member.agent.agent_id
-        duration = BODY_SECONDS.get(variant, 3.4)
+        duration = BODY_SECONDS.get(variant) or MILD_SECONDS.get(variant) or FACE_SECONDS.get(variant, 3.4)
         self.last_variant[key, variant] = self.last_strong[key] = at
         if body:
             member.action, member.action_until = behavior, at + duration
@@ -63,15 +80,44 @@ class StrongReactions:
         return (not was_recording and not self.recording(member, now) and self.available(member, variant, now) and
                 sum(until > now for until in self.busy_bodies.values()) < 2)
 
-    def approval_ready(self, member, evidence, now):
-        prior = self.pending_approval.get(member.agent.agent_id)
-        metrics, context = evidence.metrics, evidence.context
-        return (prior is not None and evidence.step == prior[0] + 1 and context.current_slide_index == prior[1]
-                and 0 < now - prior[2] <= 2.5 and context.utterance_position == 'utterance_boundary'
-                and getattr(metrics, 'understood_point', False) and member.agent.state.V > 0
+    @staticmethod
+    def _pending_due(pending, member, evidence, now):
+        prior = pending.get(member.agent.agent_id)
+        if prior is None:
+            return False
+        context, age = evidence.context, now - prior[2]
+        if evidence.step <= prior[0] or context.current_slide_index != prior[1] or not 0 < age <= PENDING_MAX_SECONDS:
+            return False
+        return context.utterance_position == 'utterance_boundary' or age >= PENDING_BOUNDARY_SECONDS
+
+    def approval_due(self, member, evidence, now):
+        metrics = evidence.metrics
+        return (self._pending_due(self.pending_approval, member, evidence, now) and member.agent.state.V > 0
                 and not any(getattr(metrics, flag, False) for flag in ('critical_issue', 'semantic_confusion',
                                                                      'logical_contradiction', 'separate_response'))
+                and getattr(metrics, 'scored_verdict', '') != 'doubt'
                 and self.body_available(member, AGREE, now))
+
+    def doubt_due(self, member, evidence, now):
+        metrics = evidence.metrics
+        return (self._pending_due(self.pending_doubt, member, evidence, now) and member.agent.state.V <= 0
+                and getattr(metrics, 'scored_verdict', '') != 'approval' and not supported_evidence(metrics)
+                and not any(getattr(metrics, flag, False) for flag in ('semantic_confusion', 'separate_response'))
+                and self.body_available(member, SKEPTICAL, now))
+
+    def approval_ready(self, member, evidence, now):
+        # The scheduler gives the first turn to a listener with a held verdict to finish, of either kind.
+        return self.approval_due(member, evidence, now) or self.doubt_due(member, evidence, now)
+
+    def _forget_stale(self, now):
+        for pending in (self.pending_approval, self.pending_doubt):
+            for key in [key for key, prior in pending.items() if now - prior[2] > PENDING_MAX_SECONDS]:
+                del pending[key]
+
+    @staticmethod
+    def _unrelated(command):
+        behavior = command.selected_behavior_id or ''
+        return command.layer == 'Body' and (behavior.startswith('DX_') or behavior in UNRELATED_BODIES)
 
     def apply(self, scheduler, listener, evidence, now, result, current_action):
         decision, commands, trace = result
@@ -80,6 +126,17 @@ class StrongReactions:
         trigger = trace.intended_trigger
         was_recording = current_action[0] in RECORDING and current_action[1] > now
         same_actor = [c for c in commands if c.agent_id == key]
+        self._forget_stale(now)
+        if now < self.focus_until and any(self._unrelated(c) for c in same_actor):
+            # A fidget right after a verdict reads as the reply to it. Let the verdict stand alone.
+            listener.action, listener.action_until = current_action
+            decision.core_behavior = None
+            decision.no_op_reason = 'verdict_focus'
+            commands = [c for c in commands if c.agent_id != key]
+            trace.mapping_rule_id = [c.selected_variation_id for c in commands] or ['held_for_verdict_focus']
+            return decision, commands, trace
+        if same_actor and trigger in VERDICT_TRIGGERS:
+            self.focus_until = max(self.focus_until, now + FOCUS_SECONDS)
         prior = self.reviews.get(key)
         if same_actor and trigger in REVIEW_TRIGGERS and state.C <= .10:
             self.reviews[key] = (now, context.current_slide_index, state.C, evidence.step)
@@ -113,8 +170,18 @@ class StrongReactions:
                            (assessed_concern and trigger == 'critical_content' or
                             rebuttal and bool(same_actor) and trigger in ('logical_contradiction', 'critical_content') or
                             assessed_fit and trigger in ('key_evidence', 'speech_point_approval')))
-        if (context.utterance_position != 'utterance_boundary' and not design_response or evidence.is_quiet or
-                evidence.step != scheduler.last_publish_step or not 0 <= now - context.client_time_s <= 2.5):
+        if (evidence.is_quiet or evidence.step != scheduler.last_publish_step or
+                not 0 <= now - context.client_time_s <= 2.5):
+            return result
+        applies_pending = self.approval_due(listener, evidence, now)
+        applies_doubt = not applies_pending and self.doubt_due(listener, evidence, now)
+        if (context.utterance_position != 'utterance_boundary' and not design_response and
+                not (applies_pending or applies_doubt)):
+            if (trigger in ('critical_content', 'support_followup_doubted', 'logical_contradiction') and same_actor and
+                    (grounded_doubt or explicit_contradiction) and key not in self.pending_doubt and
+                    self.body_available(listener, SKEPTICAL, now, was_recording)):
+                # The look that is already playing answers at once. The authored body waits for the sentence end.
+                self.pending_doubt[key] = (evidence.step, context.current_slide_index, now)
             return result
 
         if getattr(metrics, 'deliberate_humor', False):
@@ -123,12 +190,14 @@ class StrongReactions:
             self.last_humor_step, self.last_humor = evidence.step, now
             return self.humor(scheduler, now, result)
 
-        applies_pending = self.approval_ready(listener, evidence, now)
         if applies_pending:
             pending_step, _, _ = self.pending_approval.pop(key)
             trigger = 'speech_point_approval'
+        if applies_doubt:
+            self.pending_doubt.pop(key)
+            trigger, grounded_doubt = 'critical_content', True
         if not same_actor:
-            if not (was_recording or applies_pending):
+            if not (was_recording or applies_pending or applies_doubt):
                 return result
             if getattr(metrics, 'logical_contradiction', False):
                 trigger = 'logical_contradiction'
@@ -217,16 +286,43 @@ class StrongReactions:
                         m.agent.state.E >= -.10 and self.available(m, face, now) and
                         (m.agent.state.V <= -.12 if face == SCOWL else m.agent.state.C >= .05)),
                        key=lambda m: (not self.recording(m, now), m.next_at), default=None)
-            if peer is not None and self.last_face_step.get(face) != evidence.step:
+            first_echo = self.last_face_step.get(face) != evidence.step
+            if peer is not None and first_echo:
                 commands.append(self.command(peer, face, now + .37))
                 self.last_face_step[face] = evidence.step
                 peer_added = True
+            if first_echo and variant in BODY_SECONDS:
+                # The slow head shake is the room's strongest objection and stays the only body.
+                commands.extend(self.room_echo(scheduler, now, commands, negative=face == SCOWL,
+                                               body=variant != SLOW_SHAKE))
+                self.last_face_step[face] = evidence.step
         if variant or peer_added:
+            self.focus_until = max(self.focus_until, now + FOCUS_SECONDS)
             trace.intended_trigger = trigger
             trace.mapping_rule_id = [c.selected_variation_id for c in commands]
         if variant:
             scheduler.last_evaluation_end = max(scheduler.last_evaluation_end, now + BODY_SECONDS.get(variant, 3.4))
         return decision, commands, trace
+
+    def room_echo(self, scheduler, now, commands, *, negative, body=True):
+        """Others answer the same verdict: one milder body and up to two milder faces, a beat apart."""
+        occupied = {c.agent_id for c in commands}
+        others = sorted((m for m in scheduler.listeners.values() if m.agent.agent_id not in occupied and
+                         m.agent.state.E >= -.10 and (m.agent.state.V <= .04 if negative else m.agent.state.V >= -.04)),
+                        key=lambda m: (m.agent.state.V if negative else -m.agent.state.V, m.next_at))
+        extra = []
+        mild = MILD_DOUBT if negative else MILD_APPROVAL
+        other_bodies = any(c.layer == 'Body' and not (c.selected_behavior_id or '').startswith('BL_') for c in commands[1:])
+        if body and not other_bodies:
+            peer = next((m for m in others if m.action_until <= now and self.body_available(m, mild, now) and
+                         (m.agent.profile.critical_bias >= .40 if negative else True)), None)
+            if peer is not None:
+                extra.append(self.command(peer, mild, now + .55))
+                occupied.add(peer.agent.agent_id)
+        echo = PEER_FROWN if negative else PEER_SMILE
+        faces = [m for m in others if m.agent.agent_id not in occupied and self.available(m, echo, now)][:2]
+        extra.extend(self.command(member, echo, now + .62 + .25 * index) for index, member in enumerate(faces))
+        return extra
 
     def humor(self, scheduler, now, result):
         decision, existing, trace = result
