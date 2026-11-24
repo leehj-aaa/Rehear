@@ -158,19 +158,18 @@ def report(folder):
         if kind in ('+', '-'):
             moments[(kind, round(now / 4))].append((now, capture, trigger, commands))
     # Unity (StudyRecorder.VerdictPlaybackBlock) drops a verdict command that has not started when the next capture
-    # with words is recognised, or 2.5 s after the speech it answers. A body answering a capture that did not end
-    # the sentence also waits for a live pause, which a log cannot show: those are counted separately.
+    # with words is recognised, or 2.5 s after the speech it answers. Bodies and faces no longer wait for a pause
+    # (study-motion-pacing-v5); only the voices do.
     worded = [c for c in captures if c['speech_metrics']['word_count'] > 0]
     def next_words(capture):
         return next((c.get('received_sec') or c['segment_end_sec'] + .5 for c in worded if c['step'] > capture['step']), 1e9)
-    rows, kept_all, sent_all, lead_lost, wait_pause = [], 0, 0, 0, 0
+    rows, kept_all, sent_all, lead_lost = [], 0, 0, 0
     for (kind, _), group in sorted(moments.items(), key=lambda item: item[1][0][0]):
         sent = {c['agent_id'] for _, _, _, commands in group for c in commands}
         kept = {c['agent_id'] for _, capture, _, commands in group for c in commands
                 if c['start_time'] + .05 < next_words(capture) and c['start_time'] <= capture['speech_end_sec'] + 2.5}
         lead = min(((c['start_time'], c['agent_id']) for _, _, _, commands in group for c in commands))[1]
         kept_all += len(kept); sent_all += len(sent); lead_lost += lead not in kept
-        wait_pause += group[0][1]['utterance_position'] == 'during_speech'
         first = min(c['start_time'] for _, _, _, commands in group for c in commands)
         last = max(c['start_time'] for _, _, _, commands in group for c in commands)
         people = {c['agent_id'] for _, _, _, commands in group for c in commands}
@@ -180,8 +179,7 @@ def report(folder):
         rows.append((kind, first, first - capture['speech_end_sec'], len(people), last - first, bodies, faces))
     if rows:
         print(f'  if the speaker keeps talking, Unity plays {kept_all} of {sent_all} verdict listeners '
-              f'({lead_lost} of {len(rows)} moments lose their first listener); '
-              f'{wait_pause} of {len(rows)} moments answer a mid-sentence capture and also need a pause')
+              f'({lead_lost} of {len(rows)} moments lose their first listener)')
     positive, negative = [r for r in rows if r[0] == '+'], [r for r in rows if r[0] == '-']
     print(f'  verdict moments: {len(rows)}  (positive {len(positive)}, negative {len(negative)})'
           f'  = one every {length / max(1, len(rows)):.0f} s')
