@@ -27,14 +27,13 @@ WORDS = ('자료', '내용', '부분', '방식', '과정', '결과', '사용자'
          '단계', '목표', '요소', '관계', '흐름', '기준', '사례', '역할', '특징', '범위', '조건', '의미', '형태', '수준')
 DIMENSIONS = ('organization', 'supporting_material', 'central_message', 'cer_validity', 'language_clarity',
               'slide_speech_alignment')
-VERDICT = {'speech_point_approval': '+', 'support_followup_acknowledged': '+', 'considering_key_point': '+',
+VERDICT = {'speech_point_approval': '+', 'support_followup_acknowledged': '+', 'considering_key_point': '?',
            'critical_content': '-', 'logical_contradiction': '-', 'support_followup_doubted': '-',
            'support_followup_withheld': '-?', 'reserved_evaluation': '?', 'key_claim': '?', 'key_evidence': '?',
            'result': '?'}
-EXPLICIT = ('RX_11', 'RX_12', 'RX_13', 'RX_14', 'EM_01', 'RX_21', 'RX_22', 'RX_29', 'FX_16', 'FX_18', 'FX_06',
+EXPLICIT = ('RX_11', 'RX_12', 'RX_13', 'RX_14', 'EM_01', 'RX_21', 'RX_22', 'FX_16', 'FX_18', 'FX_06',
             'RX_06', 'RX_15', 'RX_16', 'RX_17', 'RX_19', 'RX_20', 'RX_24', 'RX_26', 'RX_27', 'RX_28', 'RX_30',
             'EM_05', 'FX_14', 'FX_15', 'FX_19', 'FX_02')
-POSITIVE = ('RX_11', 'RX_12', 'RX_13', 'RX_14', 'EM_01', 'RX_21', 'RX_22', 'RX_29', 'FX_16', 'FX_18', 'FX_06')
 
 
 def load(folder):
@@ -158,8 +157,20 @@ def report(folder):
         kind = VERDICT.get(trigger)
         if kind in ('+', '-'):
             moments[(kind, round(now / 4))].append((now, capture, trigger, commands))
-    rows = []
+    # Unity (StudyRecorder.VerdictPlaybackBlock) drops a verdict command that has not started when the next capture
+    # with words is recognised, or 2.5 s after the speech it answers. A body answering a capture that did not end
+    # the sentence also waits for a live pause, which a log cannot show: those are counted separately.
+    worded = [c for c in captures if c['speech_metrics']['word_count'] > 0]
+    def next_words(capture):
+        return next((c.get('received_sec') or c['segment_end_sec'] + .5 for c in worded if c['step'] > capture['step']), 1e9)
+    rows, kept_all, sent_all, lead_lost, wait_pause = [], 0, 0, 0, 0
     for (kind, _), group in sorted(moments.items(), key=lambda item: item[1][0][0]):
+        sent = {c['agent_id'] for _, _, _, commands in group for c in commands}
+        kept = {c['agent_id'] for _, capture, _, commands in group for c in commands
+                if c['start_time'] + .05 < next_words(capture) and c['start_time'] <= capture['speech_end_sec'] + 2.5}
+        lead = min(((c['start_time'], c['agent_id']) for _, _, _, commands in group for c in commands))[1]
+        kept_all += len(kept); sent_all += len(sent); lead_lost += lead not in kept
+        wait_pause += group[0][1]['utterance_position'] == 'during_speech'
         first = min(c['start_time'] for _, _, _, commands in group for c in commands)
         last = max(c['start_time'] for _, _, _, commands in group for c in commands)
         people = {c['agent_id'] for _, _, _, commands in group for c in commands}
@@ -167,12 +178,21 @@ def report(folder):
         faces = [c['selected_variation_id'] for _, _, _, commands in group for c in commands if c['layer'] == 'Face']
         capture = group[0][1]
         rows.append((kind, first, first - capture['speech_end_sec'], len(people), last - first, bodies, faces))
+    if rows:
+        print(f'  if the speaker keeps talking, Unity plays {kept_all} of {sent_all} verdict listeners '
+              f'({lead_lost} of {len(rows)} moments lose their first listener); '
+              f'{wait_pause} of {len(rows)} moments answer a mid-sentence capture and also need a pause')
     positive, negative = [r for r in rows if r[0] == '+'], [r for r in rows if r[0] == '-']
     print(f'  verdict moments: {len(rows)}  (positive {len(positive)}, negative {len(negative)})'
           f'  = one every {length / max(1, len(rows)):.0f} s')
     for kind, first, delay, people, spread, bodies, faces in rows:
         print(f'    {kind} at {first:6.1f}s  {delay:4.1f}s after speech  {people} listeners over {spread:.1f}s  '
               f'body {[b.split(".")[0] for b in bodies]} face {[f.split(".")[0] for f in faces]}')
+    interest = [c['start_time'] - capture['speech_end_sec']
+                for _, capture, _, commands, _ in replies
+                for c in commands if c['selected_variation_id'] == 'RX_29.interested_lean_in']
+    if interest:
+        print(f'  interested lean-in: {len(interest)} commands, latest {max(interest):.2f}s after speech')
     if rows:
         print(f'  delay after speech end: median {statistics.median(r[2] for r in rows):.2f}s, '
               f'max {max(r[2] for r in rows):.2f}s; listeners per moment: median {statistics.median(r[3] for r in rows)}')
