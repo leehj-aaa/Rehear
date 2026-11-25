@@ -118,7 +118,8 @@ class StrongReactions:
                 self.body_available(listener, HESITANT, now)):
             return HESITANT
         if (getattr(metrics, 'recording_cue', '') in ('key_claim', 'key_evidence', 'result', 'method_detail') and
-                relation not in ('unsupported', 'limited') and state.V >= 0. and state.E >= .10 and
+                relation not in ('unsupported', 'limited') and state.V >= (.15 if now < 12. else 0.) and
+                state.E >= .10 and
                 state.C >= -.08 and self.body_available(listener, INTERESTED, now)):
             return INTERESTED
         return ''
