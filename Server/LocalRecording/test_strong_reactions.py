@@ -14,14 +14,14 @@ from odi.EVC.schema import AudienceState, SegmentContext, UnityCommand
 
 
 def member(slot, *, valence=0., clarity=.3, action='', expressivity=.50, responsiveness=.55, critical_bias=.50):
-    return NS(agent=NS(agent_id=f"audience_{slot:02d}", state=AudienceState(E=.32, V=valence, C=clarity),
+    return NS(agent=NS(agent_id=f"audience_{slot:02d}", state=AudienceState(E=.32, V=valence, C=clarity), cooldowns={},
                        profile=NS(critical_bias=critical_bias, expressivity=expressivity, responsiveness=responsiveness)),
               action=action, action_until=160. if action else 0., next_at=1.)
 
 
 class StrongReactionTests(unittest.TestCase):
     def apply(self, policy, listener, trigger, *, metrics=None, now=100., step=12, others=(),
-              position='utterance_boundary', valence='', original=True, slide=3, with_face=False):
+              position='utterance_boundary', valence='', original=True, slide=3, with_face=False, capture_age=.4):
         decision = NS(no_op_reason='quiet')
         command = UnityCommand(agent_id=listener.agent.agent_id, start_time=now, layer='Body',
             action_id='body.review', selected_behavior_id='EM_09', selected_variation_id='EM_09.still_scrutiny',
@@ -32,7 +32,7 @@ class StrongReactionTests(unittest.TestCase):
                             'selected_behavior_id': 'FX_06', 'selected_variation_id': 'FX_06.faint_smile'}))
         trace = NS(intended_trigger=trigger, selected_valence=valence, mapping_rule_id=[], evidence_steps=[step])
         evidence = NS(step=step, is_quiet=False, metrics=metrics or NS(),
-            context=SegmentContext(current_slide_index=slide, client_time_s=now-.4, utterance_position=position))
+            context=SegmentContext(current_slide_index=slide, client_time_s=now-capture_age, utterance_position=position))
         scheduler = NS(listeners={m.agent.agent_id: m for m in (listener, *others)}, last_publish_step=step, last_evaluation_end=0.)
         _, commands, _ = policy.apply(scheduler, listener, evidence, now, (decision, original, trace),
                                      (listener.action, listener.action_until))
@@ -55,13 +55,30 @@ class StrongReactionTests(unittest.TestCase):
         self.assertEqual(result[0][1:3], ('Body', TYPING_DOUBT))
         self.assertEqual(listener.action, 'ACT_01')
 
+    def test_a_listener_already_recording_can_echo_a_grounded_doubt(self):
+        metrics = NS(scored_verdict='doubt', argument_relation='unsupported', avg_confidence=.90)
+        for action, variant in (('ACT_09', NOTE_DOUBT), ('ACT_01', TYPING_DOUBT)):
+            with self.subTest(action=action):
+                reviewer = member(1, valence=-.28)
+                recorder = member(2, valence=-.08, action=action)
+                recorder.agent.cooldowns[action] = 98.
+                shown = self.apply(StrongReactions(), reviewer, 'critical_content', others=(recorder,), metrics=metrics)
+                self.assertIn((recorder.agent.agent_id, 'Body', variant, 100.45), shown)
+                self.assertEqual((recorder.action, recorder.action_until), (action, 160.))
+
     def test_secondary_reactions_distinguish_tentative_support_from_positive_interest(self):
-        for relation, valence, expected in (('limited', .17, HESITANT), ('', .17, INTERESTED)):
+        for relation, cue, valence, expected in (('limited', 'key_evidence', .17, HESITANT),
+                                                ('', 'key_evidence', .05, INTERESTED),
+                                                ('', 'method_detail', .05, INTERESTED)):
             listener = member(1, valence=valence)
             result = self.apply(StrongReactions(), listener, 'considering_key_point',
-                                metrics=NS(understood_point=True, recording_cue='key_evidence',
+                                metrics=NS(understood_point=True, recording_cue=cue,
                                            argument_relation=relation, avg_confidence=.90))
             self.assertEqual(result[0][1:3], ('Body', expected))
+            delayed = self.apply(StrongReactions(), member(1, valence=valence), 'considering_key_point',
+                                 metrics=NS(understood_point=True, recording_cue=cue,
+                                            argument_relation=relation, avg_confidence=.90), capture_age=1.8)
+            self.assertFalse(any(item[2] == expected for item in delayed))
 
     def test_failed_followup_uses_disappointment_once_in_ninety_seconds(self):
         policy = StrongReactions()
@@ -70,6 +87,11 @@ class StrongReactionTests(unittest.TestCase):
         self.assertEqual(shown[0][2], DISAPPOINTED)
         shown = self.apply(policy, member(2, valence=-.38), 'support_followup_doubted', metrics=metrics, now=120., step=13)
         self.assertNotEqual(shown[0][2], DISAPPOINTED)
+
+    def test_an_explicitly_unresolved_followup_can_show_disappointment(self):
+        metrics = NS(challenge_followup_anchor='same-evidence', avg_confidence=.80)
+        shown = self.apply(StrongReactions(), member(1, valence=-.25), 'support_followup_doubted', metrics=metrics)
+        self.assertEqual(shown[0][2], DISAPPOINTED)
 
     def test_peers_can_use_each_new_expression_with_its_own_valence(self):
         for negative, expected in ((True, SIDELONG_DOUBT), (False, IMPRESSED)):

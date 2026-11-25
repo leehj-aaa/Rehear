@@ -120,6 +120,16 @@ class ContextualFaceTests(unittest.TestCase):
         reply = add_contextual_face(scheduler, listener, evidence, 22.8, result)
         self.assertEqual(reply[1][-1].selected_behavior_id, 'FX_08')
 
+    def test_a_specific_doubt_can_show_a_sidelong_look_without_an_emphatic_objection(self):
+        from live_contextual_face import add_contextual_face
+        from strong_reactions import SIDELONG_DOUBT, StrongReactions
+
+        listener, scheduler, evidence, result = self.fixture(V=-.12, scored_verdict='doubt',
+                                                               argument_relation='unsupported')
+        scheduler.strong_reactions = StrongReactions()
+        _, commands, _ = add_contextual_face(scheduler, listener, evidence, 20.1, result)
+        self.assertEqual([c.selected_variation_id for c in commands], [SIDELONG_DOUBT])
+
     def test_two_serious_looks_can_follow_a_method_explanation(self):
         from live_contextual_face import add_contextual_face
 

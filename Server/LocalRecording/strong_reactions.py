@@ -32,6 +32,8 @@ REVIEW_TRIGGERS = {'semantic_confusion', 'working_through_explanation', 'reserve
 # sentence end, which happened once in nine. Hold it for the sentence end; if the speaker keeps going, show it.
 PENDING_BOUNDARY_SECONDS = 3.0
 PENDING_MAX_SECONDS = 5.0
+SECONDARY_REACTION_MAX_DELAY = 1.8
+SECONDARY_REACTION_LEAD = .10
 # The room answers a verdict together, and unrelated fidgets stay out of the way while it does.
 FOCUS_SECONDS = 3.0
 VERDICT_TRIGGERS = {'speech_point_approval', 'critical_content', 'logical_contradiction',
@@ -76,6 +78,7 @@ class StrongReactions:
         self.last_disappointment = float('-inf')
         self.last_secondary_step = -1
         self.last_disagreement_step = -1
+        self.last_recording_doubt_step = -1
 
     @staticmethod
     def recording(listener, now):
@@ -114,9 +117,9 @@ class StrongReactions:
                 (relation == 'limited' or strength is not None and -.25 < strength <= -.12) and
                 self.body_available(listener, HESITANT, now)):
             return HESITANT
-        if (getattr(metrics, 'recording_cue', '') in ('key_claim', 'key_evidence', 'result') and
-                relation not in ('unsupported', 'limited') and state.V >= .15 and state.E >= .22 and
-                state.C >= .02 and self.body_available(listener, INTERESTED, now)):
+        if (getattr(metrics, 'recording_cue', '') in ('key_claim', 'key_evidence', 'result', 'method_detail') and
+                relation not in ('unsupported', 'limited') and state.V >= 0. and state.E >= .10 and
+                state.C >= -.08 and self.body_available(listener, INTERESTED, now)):
             return INTERESTED
         return ''
 
@@ -218,6 +221,8 @@ class StrongReactions:
                            (relation == 'unsupported' or strength is not None and strength <= -.19)))
         assessed_concern = (recognition >= .75 and design_concern and agent.profile.critical_bias >= .45
                             and state.V <= -.18 and state.E >= -.08)
+        unresolved_followup = (recognition >= .74 and bool(getattr(metrics, 'challenge_followup_anchor', '')) and
+                               state.V <= -.22 and agent.profile.critical_bias >= .40)
         if (trigger == 'speech_point_approval' and approval and
                 context.utterance_position == 'during_speech' and same_actor and
                 self.body_available(listener, AGREE, now, was_recording) and AGREE not in self.alternate):
@@ -290,7 +295,8 @@ class StrongReactions:
                 (grounded_doubt and state.V <= -.34 or rebuttal and state.V <= -.26)):
             strong, face = DISAGREE, SCOWL
         elif (trigger in ('critical_content', 'support_followup_doubted') and
-                (grounded_doubt or assessed_concern or state.V <= -.20 and getattr(metrics, 'validation_gap', False))):
+                (grounded_doubt or assessed_concern or state.V <= -.20 and getattr(metrics, 'validation_gap', False) or
+                 trigger == 'support_followup_doubted' and unresolved_followup)):
             strong, face = SKEPTICAL, SCOWL
         elif trigger in ('speech_point_approval', 'support_followup_acknowledged'):
             if (prior and prior[3] < evidence.step and
@@ -304,13 +310,17 @@ class StrongReactions:
             elif approval or applies_pending or assessed_fit:
                 strong, face = AGREE, RECOGNITION
         if not strong and not (negative_event and same_actor):
-            if (evidence.step > self.last_secondary_step and same_actor and current_action[1] <= now and
+            if (now + SECONDARY_REACTION_LEAD <= context.client_time_s + SECONDARY_REACTION_MAX_DELAY and
+                    evidence.step > self.last_secondary_step and same_actor and current_action[1] <= now and
+                    not any(c.layer == 'Body' and (c.selected_behavior_id in RECORDING or
+                            c.selected_behavior_id == 'ACT_02' or c.selected_variation_id in (HESITANT, 'RX_15.puzzled_tilt'))
+                            for c in same_actor) and
                     getattr(metrics, 'understood_point', False) and not verdict and
                     not any(getattr(metrics, flag, False) for flag in ('separate_response', 'critical_issue',
                                                                        'semantic_confusion', 'logical_contradiction'))):
                 secondary = self.secondary_reaction(listener, metrics, now)
                 if secondary:
-                    motion = self.command(listener, secondary, now + .10)
+                    motion = self.command(listener, secondary, now + SECONDARY_REACTION_LEAD)
                     self.last_secondary_step = evidence.step
                     decision.core_behavior = BehaviorChoice(behavior_id=motion.selected_behavior_id,
                         variation_id=secondary, probability=1.)
@@ -332,7 +342,7 @@ class StrongReactions:
                 variant = strong = SLOW_SHAKE
         if recording_variant and variant and self.body_available(listener, recording_variant, now, recording_review=True):
             variant = recording_variant
-        elif (variant in (SKEPTICAL, DISAGREE) and trigger == 'support_followup_doubted' and state.V <= -.34
+        elif (variant in (SKEPTICAL, DISAGREE) and trigger == 'support_followup_doubted' and (state.V <= -.34 or unresolved_followup)
               and now - self.last_disappointment >= 90 and self.body_available(listener, DISAPPOINTED, now, was_recording)):
             variant = DISAPPOINTED
         elif variant and not self.body_available(listener, variant, now, was_recording):
@@ -383,6 +393,21 @@ class StrongReactions:
             if negative_event:
                 face = SCOWL
             occupied = {c.agent_id for c in commands}
+            if (negative_event and (grounded_doubt or explicit_contradiction or rebuttal) and variant != SLOW_SHAKE and
+                    evidence.step != self.last_recording_doubt_step and now + .45 <= latest_echo and
+                    sum(c.layer == 'Body' for c in commands) < 2):
+                recorder = next((m for m in scheduler.listeners.values() if m.agent.agent_id not in occupied and
+                    m.action in RECORDING_DOUBT and m.action_until > now + 1.5 and m.agent.profile.critical_bias >= .42 and
+                    m.agent.state.E >= -.07 and m.agent.state.V <= .04 and
+                    now - m.agent.cooldowns.get(m.action, now) >= 1.25 and
+                    self.body_available(m, RECORDING_DOUBT[m.action], now, recording_review=True)), None)
+                if recorder is not None:
+                    action, original_end = recorder.action, recorder.action_until
+                    commands.append(self.command(recorder, RECORDING_DOUBT[action], now + .45))
+                    recorder.action, recorder.action_until = action, max(original_end, recorder.action_until)
+                    occupied.add(recorder.agent.agent_id)
+                    self.last_recording_doubt_step = evidence.step
+                    peer_added = True
             peer = min((m for m in scheduler.listeners.values() if m.agent.agent_id not in occupied and
                         m.agent.state.E >= -.10 and self.available(m, face, now) and
                         (m.agent.state.V <= -.12 if face == SCOWL else m.agent.state.C >= .05)),

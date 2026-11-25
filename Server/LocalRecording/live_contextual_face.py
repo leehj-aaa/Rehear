@@ -11,7 +11,7 @@ from odi.EVC.schema import UnityCommand
 
 from live_appraisal import VERDICT_CUES, SCRUTINY_BIAS_MIN
 from study_appraisal import preliminary_appraisal
-from strong_reactions import BODY_SECONDS, RECOGNITION, SCOWL
+from strong_reactions import BODY_SECONDS, RECOGNITION, SCOWL, SIDELONG_DOUBT
 
 
 SURPRISE = 'FX_01.brow_surprise'
@@ -22,7 +22,7 @@ SCRUTINY = 'FX_08.brow_knit_focus'
 CHECKING_NOTES = 'FX_09.assess_squint'
 DOUBT = 'FX_11.corner_doubt'
 ABSORBED = 'FX_13.absorbed_focus'
-REVIEW_FACES = {THINKING, SCRUTINY, CHECKING_NOTES, DOUBT, ABSORBED, SCOWL}
+REVIEW_FACES = {THINKING, SCRUTINY, CHECKING_NOTES, DOUBT, ABSORBED, SCOWL, SIDELONG_DOUBT}
 POINT_MAX_AGE = 3.2
 ROOM_FACE_GAP = 2.6
 POINT_JOIN_GAP = .45
@@ -168,6 +168,12 @@ def add_contextual_face(scheduler, listener, evidence, now, result):
                    getattr(metrics, 'logical_contradiction', False)) and strong.available(listener, SCOWL, now))
     if show_scowl:
         face, signal = SCOWL, 'specific_contradiction_or_weak_support'
+    show_sidelong = (strong is not None and face == DOUBT and verdict == 'doubt' and
+                     relation in ('unsupported', 'limited') and agent.profile.critical_bias >= .46 and
+                     state.V <= .12 and now - evidence.context.client_time_s <= 2.2 and
+                     strong.available(listener, SIDELONG_DOUBT, now))
+    if show_sidelong:
+        face, signal = SIDELONG_DOUBT, 'questioning_weak_support'
     if joining and (not important or face == faces_at_point[1][0] or
                     not ({face, faces_at_point[1][0]} & REVIEW_FACES)):
         return result
@@ -176,11 +182,11 @@ def add_contextual_face(scheduler, listener, evidence, now, result):
     if face in REVIEW_FACES and face != ABSORBED and not writing and agent.profile.critical_bias < (.42 if face in (DOUBT, SCOWL) else .32):
         return result
     command = UnityCommand(agent_id=agent.agent_id, start_time=body.start_time if body else now, layer='Face',
-        action_id='face.' + face.split('.', 1)[1], duration=3.4 if show_scowl or show_recognition else 2.4,
+        action_id='face.' + face.split('.', 1)[1], duration=3.4 if show_scowl or show_recognition or show_sidelong else 2.4,
         sync_group=body.sync_group if body else uuid4(), selected_behavior_id=face.split('.')[0],
         selected_variation_id=face, priority=max(63, body.priority + 1) if body else 56,
         blend_mode='additive', intensity=.87 if face in (INTEREST, ASSENT) else .90 if face == ABSORBED else .94)
-    if show_scowl or show_recognition:
+    if show_scowl or show_recognition or show_sidelong:
         strong.last_variant[agent.agent_id, face] = strong.last_strong[agent.agent_id] = now
     scheduler.last_contextual_face = evidence.step, now
     scheduler.contextual_face_by_listener[agent.agent_id] = now

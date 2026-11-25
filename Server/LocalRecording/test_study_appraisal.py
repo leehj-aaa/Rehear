@@ -469,7 +469,8 @@ class StudyAppraisalTests(unittest.TestCase):
                 scheduler = pipeline.AudienceReactionScheduler(initialize_audiences(options, 7), 7, .5, .5)
                 listener = next(iter(scheduler.listeners.values()))
                 listener.agent.state = AudienceState(E=.17, V=.0, C=clarity)
-                evidence = SimpleNamespace(metrics=SimpleNamespace(comprehension_effort=effort),
+                scheduler.last_publish_step = 1
+                evidence = SimpleNamespace(step=1, is_quiet=False, metrics=SimpleNamespace(comprehension_effort=effort),
                     context=SegmentContext(client_time_s=36., utterance_position='during_speech'))
                 layer = 'Body' if fast else 'Face'
                 variant = 'head_tilt_recheck' if fast else 'trying_to_understand'
@@ -480,12 +481,12 @@ class StudyAppraisalTests(unittest.TestCase):
                     priority=50, duration=2., intensity=.70, blend_mode='override' if fast else 'additive')
                 _, commands, _ = scheduler._apply_authored_appraisal(listener, evidence, 36.,
                     (SimpleNamespace(), [original], SimpleNamespace(intended_trigger=trigger)))
-                self.assertEqual([(c.layer, c.selected_variation_id) for c in commands],
-                    [('Body', 'RX_15.puzzled_tilt'), ('Face', 'FX_14.puzzled_frown')] if expected else
-                    [(layer, f'CT_05.{variant}')])
+                expected_commands = [('Body', 'RX_15.puzzled_tilt')] if fast or expected else [(layer, f'CT_05.{variant}')]
                 if expected:
+                    expected_commands.append(('Face', 'FX_14.puzzled_frown'))
                     self.assertEqual([c.intensity for c in commands], [1., 1.])
                     self.assertLess(commands[1].start_time, commands[0].start_time)
+                self.assertEqual([(c.layer, c.selected_variation_id) for c in commands], expected_commands)
 
     def test_prior_doubt_does_not_trigger_a_verdict_on_the_next_neutral_point(self):
         from odi.EVC import pipeline
