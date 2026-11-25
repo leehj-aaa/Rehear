@@ -233,9 +233,8 @@ class StrongReactions:
                 evidence.step != self.echo_step and not self.approval_due(listener, evidence, now) and
                 any(c.layer == 'Body' and (c.selected_behavior_id or '') in ORDINARY_APPROVALS for c in same_actor)):
             # An ordinary accepting nod: the emphatic RX_22 path below is for grounded support only.
-            # A listener the scheduler already added (a second nod or a reviewing look) counts as the body echo.
-            echo = self.room_echo(scheduler, now, commands, negative=False,
-                                  body=not any(c.agent_id != key for c in commands), latest_start=latest_echo)
+            # Count another body acknowledgment when it is already scheduled; a face alone leaves room for a nod.
+            echo = self.room_echo(scheduler, now, commands, negative=False, latest_start=latest_echo)
             if echo:
                 self.echo_step = evidence.step
                 self.focus_until = max(self.focus_until, now + FOCUS_SECONDS)
@@ -414,16 +413,12 @@ class StrongReactions:
             if profile.critical_bias >= .46:
                 return SIDELONG_DOUBT, PEER_SCRUTINY, PEER_FROWN
             return PEER_FROWN, PEER_SCRUTINY
-        if profile.critical_bias >= .56 and state.V < .15:
-            return PEER_SCRUTINY, PEER_SMILE
         if profile.expressivity >= .50 and state.V >= .02:
             return IMPRESSED, PEER_SMILE
-        if state.V >= .15:
-            return PEER_SMILE, IMPRESSED
-        return PEER_SMILE, PEER_SCRUTINY
+        return (PEER_SMILE,)
 
     def room_echo(self, scheduler, now, commands, *, negative, body=True, latest_start=float('inf')):
-        """Answer a shared point with different cues, fitted to each listener's state and style."""
+        """Layer individual responses to the same verdict, with room for shared assent."""
         occupied = {c.agent_id for c in commands}
         used = {c.selected_variation_id for c in commands}
         others = sorted((m for m in scheduler.listeners.values() if m.agent.agent_id not in occupied and
@@ -438,13 +433,11 @@ class StrongReactions:
                 at = now + .43 + .30 * (1 - profile.responsiveness)
                 if at > latest_start or member.action_until > now or (negative and profile.critical_bias < .40):
                     continue
-                # A tentative reviewer wavers; a more convinced one leans back.
-                # An engaged supporter leans in, while a quieter one acknowledges with a nod.
+                # A tentative reviewer wavers; a more convinced one leans back. Supporters can nod together.
+                variant = MILD_APPROVAL
                 if negative:
                     variant = HESITANT if state.V > -.20 and state.C >= -.10 else MILD_DOUBT
-                else:
-                    variant = INTERESTED if state.V >= .12 and state.E >= .20 and INTERESTED not in used else MILD_APPROVAL
-                if variant in used or not self.body_available(member, variant, now):
+                if not self.body_available(member, variant, now):
                     continue
                 extra.append(self.command(member, variant, at, intensity=.74 + .32 * profile.expressivity))
                 occupied.add(member.agent.agent_id)
@@ -457,8 +450,11 @@ class StrongReactions:
             at = now + .57 + .17 * (1 - profile.responsiveness) + .22 * faces
             if at > latest_start:
                 continue
-            for variant in self.echo_face_variants(member, negative):
-                if variant not in used and self.available(member, variant, now):
+            variants = self.echo_face_variants(member, negative)
+            if negative:
+                variants = sorted(variants, key=used.__contains__)
+            for variant in variants:
+                if self.available(member, variant, now):
                     extra.append(self.command(member, variant, at, intensity=.70 + .42 * profile.expressivity))
                     used.add(variant)
                     faces += 1

@@ -9,8 +9,8 @@ import unittest
 import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'Builds/ServerReview/sushisite/sushi-fast'))
-from strong_reactions import (AGREE, MILD_APPROVAL, MILD_DOUBT, PEER_FROWN, PEER_SMILE, SCOWL, SKEPTICAL,
-                              SLOW_SHAKE, StrongReactions)
+from strong_reactions import (AGREE, HESITANT, MILD_APPROVAL, PEER_SCRUTINY, PEER_SMILE, SCOWL, SIDELONG_DOUBT,
+                              SKEPTICAL, SLOW_SHAKE, StrongReactions)
 from odi.EVC.schema import AudienceState, SegmentContext, UnityCommand
 
 DOUBT = dict(scored_verdict='doubt', argument_strength=-.31, avg_confidence=.90)
@@ -18,7 +18,7 @@ DOUBT = dict(scored_verdict='doubt', argument_strength=-.31, avg_confidence=.90)
 
 def member(slot, *, valence=0., clarity=.3, action='', bias=.50):
     return NS(agent=NS(agent_id=f"audience_{slot:02d}", state=AudienceState(E=.32, V=valence, C=clarity),
-                       profile=NS(critical_bias=bias)),
+                       profile=NS(critical_bias=bias, expressivity=.48, responsiveness=.55)),
               action=action, action_until=160. if action else 0., next_at=float(slot))
 
 
@@ -94,8 +94,8 @@ class VerdictHoldTests(unittest.TestCase):
         _, shown = self.apply(policy, lead, 'critical_content', others=others,
                               metrics=dict(DOUBT, argument_relation='unsupported'))
         self.assertEqual([item[1:3] for item in shown], [
-            ('Body', SKEPTICAL), ('Body', 'EM_05.skeptical_monitoring')][:1] + [
-            ('Face', SCOWL), ('Body', MILD_DOUBT), ('Face', PEER_FROWN), ('Face', PEER_FROWN)])
+            ('Body', SKEPTICAL), ('Face', SCOWL), ('Body', HESITANT),
+            ('Face', SIDELONG_DOUBT), ('Face', PEER_SCRUTINY)])
         self.assertNotIn('audience_06', [item[0] for item in shown])  # a listener who is convinced does not frown
         offsets = [item[3] for item in shown]
         self.assertEqual(offsets, sorted(offsets))

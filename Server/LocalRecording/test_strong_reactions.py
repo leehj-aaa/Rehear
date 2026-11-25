@@ -7,7 +7,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'Builds/ServerReview/sushisite/sushi-fast'))
 from strong_reactions import (
     AGREE, CHUCKLE, DISAGREE, DISAPPOINTED, GRIN, HESITANT, IMPRESSED, INTERESTED,
-    NOTE_DOUBT, PEER_FROWN, PEER_SCRUTINY, PEER_SMILE, REALIZATION, RECOGNITION, SCOWL,
+    MILD_APPROVAL, NOTE_DOUBT, PEER_FROWN, PEER_SMILE, REALIZATION, RECOGNITION, SCOWL,
     SIDELONG_DOUBT, SKEPTICAL, TYPING_DOUBT, StrongReactions,
 )
 from odi.EVC.schema import AudienceState, SegmentContext, UnityCommand
@@ -78,19 +78,19 @@ class StrongReactionTests(unittest.TestCase):
             echo = StrongReactions().room_echo(scheduler, 100., [], negative=negative, body=False)
             self.assertEqual([command.selected_variation_id for command in echo], [expected])
 
-    def test_room_echo_gives_supporters_distinct_body_and_face_responses(self):
-        lean = member(1, valence=.25, responsiveness=.73)
+    def test_room_echo_gives_supporters_a_nod_and_positive_faces_with_individual_timing(self):
+        nodding = member(1, valence=.25, responsiveness=.73)
         expressive = member(2, valence=.20, expressivity=.68, responsiveness=.66)
         reserved = member(3, valence=.06, expressivity=.31, critical_bias=.67)
         opposed = member(4, valence=-.25, responsiveness=.74)
-        scheduler = NS(listeners={m.agent.agent_id: m for m in (lean, expressive, reserved, opposed)})
+        scheduler = NS(listeners={m.agent.agent_id: m for m in (nodding, expressive, reserved, opposed)})
 
         echo = StrongReactions().room_echo(scheduler, 100., [], negative=False, latest_start=101.)
 
         self.assertEqual([(c.agent_id, c.layer, c.selected_variation_id) for c in echo], [
-            (lean.agent.agent_id, 'Body', INTERESTED),
+            (nodding.agent.agent_id, 'Body', MILD_APPROVAL),
             (expressive.agent.agent_id, 'Face', IMPRESSED),
-            (reserved.agent.agent_id, 'Face', PEER_SCRUTINY),
+            (reserved.agent.agent_id, 'Face', PEER_SMILE),
         ])
         self.assertGreater(echo[1].intensity, echo[2].intensity)
         self.assertTrue(echo[0].start_time < echo[1].start_time < echo[2].start_time <= 101.)
@@ -107,17 +107,21 @@ class StrongReactionTests(unittest.TestCase):
         echo = StrongReactions().room_echo(scheduler, 100., [], negative=True, body=False, latest_start=100.7)
         self.assertEqual([c.selected_variation_id for c in echo], [SIDELONG_DOUBT])
 
-    def test_room_echo_does_not_duplicate_a_peers_face_or_interrupt_recording(self):
-        smiling = member(1, valence=.03, expressivity=.35, responsiveness=.69)
-        typist = member(2, valence=.03, expressivity=.35, action='ACT_01')
-        scheduler = NS(listeners={m.agent.agent_id: m for m in (smiling, typist)})
+    def test_approval_can_repeat_a_nod_and_smile_without_interrupting_recording(self):
+        lead = member(1, valence=.16, expressivity=.36)
+        smiling = member(2, valence=.03, expressivity=.35, responsiveness=.69)
+        nodding = member(3, valence=.30, expressivity=.58, responsiveness=.72)
+        typist = member(4, valence=.03, expressivity=.35, action='ACT_01')
+        scheduler = NS(listeners={m.agent.agent_id: m for m in (lead, smiling, nodding, typist)})
         policy = StrongReactions()
-        existing = [policy.command(smiling, PEER_SMILE, 100.)]
+        existing = [policy.command(lead, MILD_APPROVAL, 100.), policy.command(lead, PEER_SMILE, 100.)]
 
         echo = policy.room_echo(scheduler, 100., existing, negative=False)
 
         self.assertEqual([(c.agent_id, c.layer, c.selected_variation_id) for c in echo],
-                         [(typist.agent.agent_id, 'Face', PEER_SCRUTINY)])
+                         [(nodding.agent.agent_id, 'Body', MILD_APPROVAL),
+                          (smiling.agent.agent_id, 'Face', PEER_SMILE),
+                          (typist.agent.agent_id, 'Face', PEER_SMILE)])
         self.assertEqual((typist.action, typist.action_until), ('ACT_01', 160.))
 
     def test_skepticism_requires_a_doubt_at_boundary_and_alternates(self):
