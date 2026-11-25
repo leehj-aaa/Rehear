@@ -3163,8 +3163,11 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		variation is "CT_05.confused_glance" or "CT_05.head_tilt_recheck" or "CT_05.trying_to_understand" or "RX_15.puzzled_tilt";
 
 	private string LiveSpeechVocalBlock(BackchannelVocalCue cue, string requestId) =>
-		study.ComprehensionVocalBlock(requestId, studyClock.ElapsedSeconds,
-			allowContinuingPhrase: IsComprehensionVocal(cue) || cue == BackchannelVocalCue.Confusion);
+		LiveSpeechVocalBlock(cue, requestId, out _);
+
+	private string LiveSpeechVocalBlock(BackchannelVocalCue cue, string requestId, out bool softContinuation) =>
+		study.TimelyBackchannelBlock(requestId, studyClock.ElapsedSeconds,
+			IsComprehensionVocal(cue) || cue == BackchannelVocalCue.Confusion, out softContinuation);
 
 	private static bool CanWaitForVocalPause(string block) =>
 		block is "speech_boundary_unconfirmed" or "presenter_resumed_or_mic_unavailable";
@@ -3230,9 +3233,10 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		}
 		bool flag5 = AudienceAnimationCatalog.IsReservedEvaluation(variation) || cue == BackchannelVocalCue.QuietCheck;
 		string text;
+		bool softContinuation = false;
 		if (liveSpeechVocal)
 		{
-			text = LiveSpeechVocalBlock(cue, requestId);
+			text = LiveSpeechVocalBlock(cue, requestId, out softContinuation);
 		}
 		else if (flag && (IsComprehensionVocal(cue) || cue == BackchannelVocalCue.Realization))
 		{
@@ -3268,7 +3272,8 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		}
 		else
 		{
-			if (!PlayVocalReaction(clip, volume, variation, requestId, replaceCurrent: false, !flag3))
+			if (!PlayVocalReaction(clip, softContinuation ? volume * .72f : volume, variation, requestId,
+				replaceCurrent: false, useAudibleOnset: !flag3 || softContinuation, softContinuation: softContinuation))
 			{
 				return;
 			}
@@ -3278,7 +3283,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 				lastBackchannelScene = num2;
 				lastBackchannelStudy = study;
 				lastBackchannelRound = study.Round;
-				nextRoomBackchannelTime = num + (double)clip.length + 0.35;
+				nextRoomBackchannelTime = num + (softContinuation ? Math.Min(clip.length, .65) : clip.length) + .35;
 				if (!flag2)
 				{
 					nextRoomComprehensionAudioTime = (nextRoomConfusionAudioTime = (nextRoomAppraisalAudioTime = 0.0));
@@ -3307,7 +3312,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		}
 	}
 
-	private bool PlayVocalReaction(AudioClip clip, float volume, string variation, string requestId, bool replaceCurrent = false, bool useAudibleOnset = false)
+	private bool PlayVocalReaction(AudioClip clip, float volume, string variation, string requestId, bool replaceCurrent = false, bool useAudibleOnset = false, bool softContinuation = false)
 	{
 		string text;
 		if ((bool)clip)
@@ -3399,7 +3404,10 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		vocalAudio.volume = volume;
 		followComprehensionMouth = flag && comprehensionMouthEnvelope != null;
 		vocalAudio.Play();
-		RecordAudienceAudio(clip, variation, requestId, volume);
+		if (softContinuation)
+			vocalAudio.SetScheduledEndTime(AudioSettings.dspTime + .65);
+		RecordAudienceAudio(clip, variation, requestId, volume,
+			reason: softContinuation ? "short_continuing_phrase" : null);
 		if (study != null)
 		{
 			pendingVocalOutput = clip;

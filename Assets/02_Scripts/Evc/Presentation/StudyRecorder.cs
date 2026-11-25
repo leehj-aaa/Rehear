@@ -168,6 +168,7 @@ namespace Rehear.Evc.Presentation
         internal Func<int, bool> HasPresenterResumed;
         internal Func<bool> HasLiveSpeechPause;
         internal Func<bool> HasLiveComprehensionPause;
+        internal Func<bool> HasLiveBackchannelAudio;
         public bool IsPresenterInLiveSpeechPause => HasLiveSpeechPause?.Invoke() == true;
         private int latestRecognizedSpeechStep;
         private readonly Dictionary<string, int> speechStepByRequest = new();
@@ -383,7 +384,7 @@ namespace Rehear.Evc.Presentation
             entry.mapping_rule_version = settings.mapping_rule_version;
             entry.animation_set_version = settings.animation_set_version;
             entry.log_schema_version = 3;
-            entry.backchannel_plan_version = "multimodal-v9";
+            entry.backchannel_plan_version = "multimodal-v10";
             entry.event_sequence = ++eventSequence;
             bool checkpoint = entry.event_type is "study_started" or "round_assigned" or "round_started" or
                 "finish_button_pressed" or "round_ended" or "study_ended";
@@ -497,6 +498,24 @@ namespace Rehear.Evc.Presentation
                     "presenter_resumed_or_mic_unavailable";
             }
             return "presenter_resumed_or_mic_unavailable";
+        }
+
+        public string TimelyBackchannelBlock(string requestId, double playbackTime, bool allowSoftContinuation,
+            out bool softContinuation)
+        {
+            softContinuation = false;
+            var block = ComprehensionVocalBlock(requestId, playbackTime, allowSoftContinuation);
+            if (!allowSoftContinuation || block is not ("speech_boundary_unconfirmed" or "presenter_resumed_or_mic_unavailable") ||
+                string.IsNullOrEmpty(requestId) || !speechStepByRequest.TryGetValue(requestId, out int step) ||
+                !speechEndByStep.TryGetValue(step, out double speechEnd) || !speechCaptureByStep.ContainsKey(step) ||
+                boundaryCaptureByStep.ContainsKey(step) || HasLiveBackchannelAudio?.Invoke() != true)
+                return block;
+
+            // A quiet listener hum can accompany an unfinished phrase within its original reaction window.
+            double age = playbackTime - speechEnd;
+            if (age < .75 || age > 1.9) return block;
+            softContinuation = true;
+            return null;
         }
 
         public string ContentVocalBlock(string requestId, double playbackTime, double maxDelaySeconds,
@@ -615,6 +634,7 @@ namespace Rehear.Evc.Presentation
             HasPresenterResumed = null;
             HasLiveSpeechPause = null;
             HasLiveComprehensionPause = null;
+            HasLiveBackchannelAudio = null;
             latestRecognizedSpeechStep = 0;
             speechStepByRequest.Clear();
             appraisalStepByRequest.Clear();

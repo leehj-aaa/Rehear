@@ -737,6 +737,14 @@ namespace Rehear.Evc.Tests
                 livePause = false;
                 Assert.That(recorder.ComprehensionVocalBlock("speech-70", 103.4, allowContinuingPhrase: true),
                     Is.EqualTo("speech_boundary_unconfirmed"));
+                var recording = typeof(StudyRecorder).GetField("HasLiveBackchannelAudio", flags);
+                Assert.That(recorder.TimelyBackchannelBlock("speech-70", 103.4, true, out _),
+                    Is.EqualTo("speech_boundary_unconfirmed"));
+                recording.SetValue(recorder, (Func<bool>)(() => true));
+                Assert.That(recorder.TimelyBackchannelBlock("speech-70", 103.4, true, out bool soft), Is.Null);
+                Assert.That(soft, Is.True);
+                Assert.That(recorder.TimelyBackchannelBlock("speech-70", 103.4, false, out _),
+                    Is.EqualTo("appraisal_context_changed"));
                 Assert.That(recorder.ComprehensionVocalBlock("speech-71", 103.7), Is.Null);
                 recorder.StartRound(2, "B", "test topic");
                 Assert.That(recorder.ComprehensionVocalBlock("speech-70", 104.65), Is.Null);
