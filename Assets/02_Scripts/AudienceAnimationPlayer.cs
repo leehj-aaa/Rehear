@@ -115,6 +115,12 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 
 		public bool poseExiting;
 
+		public AnimationMixerPlayable poseExitMixer;
+
+		public AnimationClipPlayable poseExitSource;
+
+		public float poseExitBlendElapsed;
+
 		public double queuedSpeed;
 	}
 
@@ -361,6 +367,8 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 	private const float QuietCheckBlendIn = 0.5f;
 
 	private const float QuietCheckBlendOut = 0.7f;
+
+	private const float PoseExitBlendSeconds = 0.32f;
 
 	private const float QuietDiscomfortVolume = 0.10f;
 
@@ -6268,14 +6276,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 			}
 			if (!awaitingPoseExit)
 			{
-				bool flag2 = target.playable.GetTime() < (double)target.poseHoldRange.x;
-				if (!flag2)
-				{
-					target.playable.SetTime(target.poseHoldRange.y);
-				}
-				float num = ((target.variation == "ACT_09.note_taking") ? (1.55f / Mathf.Max(0.9f, seatFacingTurnVariation)) : 1f);
-				target.playable.SetSpeed(flag2 ? (0f - num) : num);
-				target.poseExiting = true;
+				StartPoseExit(target);
 				awaitingPoseExit = true;
 				transitioning = false;
 				remaining = float.PositiveInfinity;
@@ -6395,7 +6396,66 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		return (velocity < 0f) ? Mathf.Min(tangent, weight / (0f - velocity)) : tangent;
 	}
 
-	private void UpdateAuthoredTransitions()
+	private void StartPoseExit(Voice voice)
+	{
+		float speed = voice.variation == "ACT_09.note_taking" ? 1.55f / Mathf.Max(0.9f, seatFacingTurnVariation) : 1f;
+		voice.poseExiting = true;
+		if (voice.playable.GetTime() < voice.poseHoldRange.x)
+		{
+			voice.playable.SetSpeed(-speed);
+			return;
+		}
+
+		// Keep the last visible pose while the authored release takes over.
+		voice.poseExitSource = voice.playable;
+		voice.poseExitSource.SetSpeed(0.0);
+		voice.playable = AnimationClipPlayable.Create(playableGraph, voice.clip);
+		voice.playable.SetApplyFootIK(false);
+		voice.playable.SetApplyPlayableIK(false);
+		voice.playable.SetTime(voice.poseHoldRange.y);
+		voice.playable.SetSpeed(speed);
+		voice.poseExitMixer = AnimationMixerPlayable.Create(playableGraph, 2);
+		voice.poseExitBlendElapsed = 0f;
+		ConnectVoiceInput(voice, voice.poseExitMixer);
+		playableGraph.Connect(voice.poseExitSource, 0, voice.poseExitMixer, 0);
+		playableGraph.Connect(voice.playable, 0, voice.poseExitMixer, 1);
+		voice.poseExitMixer.SetInputWeight(0, 1f);
+		voice.poseExitMixer.SetInputWeight(1, 0f);
+	}
+
+	private void ConnectVoiceInput(Voice voice, Playable input)
+	{
+		bool hasUpperBodyMask = voice.upperBodyMixer.IsValid();
+		Playable parent = hasUpperBodyMask ? (Playable)voice.upperBodyMixer : (Playable)mixer;
+		int port = hasUpperBodyMask ? 1 : voice.port;
+		float weight = parent.GetInputWeight(port);
+		playableGraph.Disconnect(parent, port);
+		playableGraph.Connect(input, 0, parent, port);
+		parent.SetInputWeight(port, weight);
+	}
+
+	private void UpdatePoseExitBlend(Voice voice, float delta)
+	{
+		if (!voice.poseExitMixer.IsValid())
+		{
+			return;
+		}
+		voice.poseExitBlendElapsed += Mathf.Max(0f, delta);
+		if (voice.poseExitBlendElapsed >= PoseExitBlendSeconds)
+		{
+			playableGraph.Disconnect(voice.poseExitMixer, 1);
+			ConnectVoiceInput(voice, voice.playable);
+			voice.poseExitMixer.Destroy();
+			voice.poseExitSource.Destroy();
+			return;
+		}
+
+		float releaseWeight = Mathf.SmoothStep(0f, 1f, voice.poseExitBlendElapsed / PoseExitBlendSeconds);
+		voice.poseExitMixer.SetInputWeight(0, 1f - releaseWeight);
+		voice.poseExitMixer.SetInputWeight(1, releaseWeight);
+	}
+
+	private void UpdateAuthoredTransitions(float delta)
 	{
 		if (awaitingPoseExit && target != null && target.poseExiting)
 		{
@@ -6417,6 +6477,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		}
 		foreach (Voice voice2 in voices)
 		{
+			UpdatePoseExitBlend(voice2, delta);
 			Vector2 poseHoldRange = voice2.poseHoldRange;
 			double time2 = voice2.playable.GetTime();
 			if (!voice2.poseExiting && poseHoldRange.y > poseHoldRange.x && time2 >= (double)poseHoldRange.y)
@@ -6555,7 +6616,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		{
 			return;
 		}
-		UpdateAuthoredTransitions();
+		UpdateAuthoredTransitions(delta);
 		if (pausedTypingVoice != null && (target != pausedTypingVoice || pausedTypingVoice.poseExiting || (typingPauseRemaining -= delta) <= 0f))
 		{
 			if (pausedTypingVoice.playable.IsValid() && !pausedTypingVoice.poseExiting)
@@ -6621,8 +6682,8 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 			{
 				num2 = (flag2 ? target.shortNodDuration : target.clip.length);
 			}
-			double num3 = ((flag3 || target.authoredNod || (target.variation == "ACT_09.note_taking" && study?.Condition == "A")) ? ((double)num * target.playable.GetSpeed()) : ((double)num));
-			if (target.playable.GetTime() >= (double)num2 - num3)
+			double returnStart = Mathf.Min(num2, target.clip.length - 0.002f) - num * Math.Max(0.0, target.playable.GetSpeed());
+			if (target.playable.GetTime() >= returnStart)
 			{
 				target.returningFromOneShot = true;
 				Voice voice2 = suspendedRecording;
@@ -6693,6 +6754,11 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 					{
 						RecordStudyOffset(voice3, "blend_finished");
 						playableGraph.Disconnect(mixer, voice3.port);
+						if (voice3.poseExitMixer.IsValid())
+						{
+							voice3.poseExitMixer.Destroy();
+							voice3.poseExitSource.Destroy();
+						}
 						if (voice3.upperBodyMixer.IsValid())
 						{
 							voice3.upperBodyMixer.Destroy();
