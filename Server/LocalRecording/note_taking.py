@@ -38,9 +38,8 @@ ROOM_GAP = 7.5
 LISTENER_GAP = 24.0
 HANDWRITING_LISTENER_GAP = 17.0
 FOLLOWED_EXPLANATION_MIN_TIME = 20.0
-FOLLOWED_EXPLANATION_ROOM_GAP = 22.0
-HANDWRITING_FOLLOW_ROOM_GAP = 14.0
-HANDWRITING_PRIORITY_AFTER = 16.0
+FOLLOWED_EXPLANATION_ROOM_GAP = 14.0
+PROCEDURE_RECORDING_ROOM_GAP = 9.0
 MAX_EVIDENCE_AGE = 5.0
 # Keep time for the client to start the clip before its 3.2-second deadline.
 LIVE_RECORDING_MAX_AGE = 2.9
@@ -499,9 +498,9 @@ def recording_target(scheduler, listener, evidence, now, *, cue=None):
             # A new concrete datum merits reopening the laptop sooner than another general explanation.
             listener_gap -= 7.0
     if followed:
-        room_gap = FOLLOWED_EXPLANATION_ROOM_GAP if typing else HANDWRITING_FOLLOW_ROOM_GAP
+        room_gap = FOLLOWED_EXPLANATION_ROOM_GAP
     elif cue == PROCEDURE_RECORDING:
-        room_gap = 14.0 if typing else 9.0
+        room_gap = PROCEDURE_RECORDING_ROOM_GAP
     on_point = recorders_on_point(scheduler, evidence)
     can_join = linked and cue in RECORDING_CUES and cue not in (STRUCTURE_RECORDING, PROCEDURE_RECORDING) and 0 < on_point < MAX_RECORDERS_PER_POINT
     if not typing:
@@ -528,11 +527,11 @@ def recording_target(scheduler, listener, evidence, now, *, cue=None):
 
 
 def preferred_recorder(scheduler, evidence, now, *, cue=FOLLOWED_EXPLANATION):
-    """Give handwriting a turn after a gap, then alternate the two recording media."""
+    """Start with a writer and alternate available recording media across fresh points."""
     last_was_typing = getattr(scheduler, 'last_recording_was_typing', False)
-    needs_handwriting = (getattr(scheduler, 'WEIGHT_STUDY_EVIDENCE_BY_DURATION', True) and
-                         now - getattr(scheduler, 'last_handwriting_time', float('-inf')) >= HANDWRITING_PRIORITY_AFTER)
-    prefer_typing = not (needs_handwriting or last_was_typing)
+    linked = getattr(scheduler, 'WEIGHT_STUDY_EVIDENCE_BY_DURATION', True)
+    has_handwritten = getattr(scheduler, 'last_handwriting_time', float('-inf')) != float('-inf')
+    prefer_typing = not last_was_typing and (has_handwritten or not linked)
     eligible = (listener for listener in scheduler.listeners.values()
                 if recording_target(scheduler, listener, evidence, now, cue=cue) is not None)
     return min(eligible, default=None, key=lambda listener: (

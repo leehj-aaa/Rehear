@@ -157,7 +157,7 @@ public class TutorialManager : MonoBehaviour
 
 	[SerializeField]
 	[Min(1.35f)]
-	private float demonstrationDuration = 2.7f;
+	private float demonstrationDuration = 1.35f;
 
 	[Header("Practice Feedback Sound")]
 	[SerializeField]
@@ -618,7 +618,7 @@ public class TutorialManager : MonoBehaviour
 		{
 			laserPracticeHeld = (((bool)slideLaser && slideLaser.HasHit) ? (laserPracticeHeld + deltaTime) : 0f);
 		}
-		if (!(laserPracticeHeld < 0.75f) && !IsTutorialNarrationPlaying(laserPracticeTts))
+		if (laserPracticeHeld >= 0.75f)
 		{
 			currentStep = TutorialStep.ConfirmRearLaser;
 			controlGuide.Show("뒤 벽면의 빨간 점을 확인하세요", "B 버튼을 누른 채 앞 슬라이드를 가리키고 뒤 벽면을 보세요.\n손목을 움직여 빨간 점이 따라오는지 확인하세요.");
@@ -635,10 +635,7 @@ public class TutorialManager : MonoBehaviour
 	{
 		if (rearLaserMoved)
 		{
-			if (!IsTutorialNarrationPlaying(rearLaserConfirmationTts))
-			{
-				BeginDemonstration(TutorialStep.PausePractice);
-			}
+			BeginDemonstration(TutorialStep.PausePractice);
 			return;
 		}
 		if (!slideLaser || !IsLookingAtRearSlide() || !slideLaser.TryGetWallFocus(out var focus, out var worldPoint) || !xrCamera.TryGetComponent<Camera>(out var component))
@@ -909,7 +906,6 @@ public class TutorialManager : MonoBehaviour
 		}
 		presentationManager.ShowPracticeSlide(AudienceExperiment.StudyTutorialSlide(1));
 		controlGuide.ShowSpeechPractice("발표 연습", "마이크를 확인하고 있어요.");
-		AudienceExperiment.PreloadStudyPresentationFromTutorial();
 		speechPermission = new CancellationTokenSource();
 		Task<bool> permission = AudioSegmentCapture.RequestMicrophonePermissionAsync(speechPermission.Token);
 		float readyBy = Time.unscaledTime + 8f;
@@ -947,17 +943,18 @@ public class TutorialManager : MonoBehaviour
 			controlGuide.ShowSpeechPractice(title, speechContinueAvailable ? (prompt + manualHint) : prompt, speechContinueAvailable);
 			AudioClip narration = TutorialNarration(number == 1 ? "SpeechFirst" : "SpeechSecond");
 			PlayTutorialTts(narration);
-			while (IsTutorialNarrationPlaying(narration) && !speechContinuePressed)
-			{
-				yield return null;
-			}
-			speechInput?.BeginUtterance();
-			float offerButtonAt = Time.unscaledTime + 12f;
+			float offerButtonAt = Time.unscaledTime + 2f;
+			bool listeningStarted = false;
 			bool heardSpeech = false;
 			while (!speechContinuePressed)
 			{
+				if (!listeningStarted && !IsTutorialNarrationPlaying(narration))
+				{
+					speechInput?.BeginUtterance();
+					listeningStarted = true;
+				}
 				bool listening = speechInput?.IsRecording ?? false;
-				if (listening && speechInput.HeardUtterance())
+				if (listeningStarted && listening && speechInput.HeardUtterance())
 				{
 					heardSpeech = true;
 					break;
@@ -969,6 +966,8 @@ public class TutorialManager : MonoBehaviour
 				}
 				yield return null;
 			}
+			if (speechContinuePressed && IsTutorialNarrationPlaying(narration))
+				tutorialTtsAudioSource.Stop();
 			speechContinueAvailable = false;
 			AudienceExperiment.Study?.Record(new StudyEvent
 			{
@@ -976,7 +975,11 @@ public class TutorialManager : MonoBehaviour
 				step = number,
 				source = (heardSpeech ? "microphone" : "manual")
 			});
-			if (number == 2)
+			if (number == 1)
+			{
+				AudienceExperiment.PreloadStudyPresentationFromTutorial();
+			}
+			else
 			{
 				StopSpeechInput();
 			}
@@ -1038,7 +1041,7 @@ public class TutorialManager : MonoBehaviour
 		{
 			RecordPracticeApplause(study, step, "audio_no_output", 0f, "missing_audio_clip");
 		}
-		const float duration = 2.4f;
+		const float duration = 1.3f;
 		float start = Time.unscaledTime;
 		for (float elapsed = 0f; elapsed < duration; elapsed = Time.unscaledTime - start)
 		{
@@ -1065,7 +1068,7 @@ public class TutorialManager : MonoBehaviour
 				? "listener_muted" : speechApplauseSound.loadState != AudioDataLoadState.Loaded
 					? "clip_data_not_loaded" : "no_signal_from_source");
 		StopPracticeApplause();
-		yield return new WaitForSecondsRealtime(0.2f);
+		yield return new WaitForSecondsRealtime(0.1f);
 	}
 
 	private void RecordPracticeApplause(StudyRecorder study, int step, string eventType, float peak, string reason = null)
@@ -1245,6 +1248,8 @@ public class TutorialManager : MonoBehaviour
 		scriptCompletionPending = (slideCompletionPending = false);
 		demonstrating = true;
 		demonstrationReadyAt = Time.unscaledTime + demonstrationDuration;
+		if (tutorialTtsAudioSource)
+			tutorialTtsAudioSource.Stop();
 		stickLatched = true;
 		if ((bool)scriptPanel)
 		{
@@ -1300,10 +1305,16 @@ public class TutorialManager : MonoBehaviour
 		{
 			return false;
 		}
-		if (((now < demonstrationReadyAt) | triggerHeld | gripHeld) || stick.sqrMagnitude > releaseThreshold * releaseThreshold)
+		bool waitingForRelease = currentStep switch
 		{
+			TutorialStep.TriggerPractice => triggerHeld,
+			TutorialStep.PausePractice => gripHeld,
+			TutorialStep.SlidePractice or TutorialStep.RearSlidePractice or TutorialStep.ScriptPractice =>
+				stick.sqrMagnitude > releaseThreshold * releaseThreshold,
+			_ => false
+		};
+		if (now < demonstrationReadyAt || waitingForRelease)
 			return true;
-		}
 		demonstrating = false;
 		controlGuide?.Hide();
 		controllerVisual?.Show(Quest3TutorialControllerVisual.Cue.Hidden);

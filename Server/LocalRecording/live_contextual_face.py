@@ -117,7 +117,8 @@ def add_contextual_face(scheduler, listener, evidence, now, result):
             preliminary <= -.26 and agent.profile.critical_bias >= SCRUTINY_BIAS_MIN and agent.state.V <= -.06):
         face, signal, valence = DOUBT, 'weak_or_conflicting_support', 'mild_negative'
     elif getattr(metrics, 'semantic_confusion', False) or getattr(metrics, 'comprehension_effort', False):
-        face, signal, valence = THINKING, 'unclear_explanation', 'neutral'
+        exacting = agent.profile.critical_bias >= .60 and agent.state.C <= .20
+        face, signal, valence = (SCRUTINY if exacting else THINKING), 'unclear_explanation', 'neutral'
     elif writing and important:
         face, signal, valence = CHECKING_NOTES, 'reviewing_recorded_point', 'neutral'
     elif verdict == 'approval' or supported and relation != 'limited' and (strength is None or strength >= 0):
@@ -131,6 +132,10 @@ def add_contextual_face(scheduler, listener, evidence, now, result):
         face, signal, valence = SCRUTINY, 'focused_on_important_point', 'neutral'
     elif cue in ('key_evidence', 'result'):
         face, signal, valence = INTEREST, 'concrete_evidence_or_result', 'neutral'
+    elif (cue == 'followed_explanation' and getattr(metrics, 'understood_point', False)
+          and now - evidence.context.client_time_s <= 1.8 and agent.state.E >= .15 and agent.state.C >= .04):
+        face = INTEREST if agent.profile.critical_bias < .45 and agent.state.E >= .30 else ABSORBED
+        signal, valence = 'following_explanation', 'neutral'
     elif (cue == 'definition' and getattr(metrics, 'understood_point', False) and
             agent.state.E >= .25 and agent.state.C >= .03):
         face, signal, valence = ABSORBED, 'following_definition', 'neutral'

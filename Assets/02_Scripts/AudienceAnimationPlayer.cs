@@ -6143,6 +6143,9 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		}
 		bool flag5 = !backgroundListening && !flag2 && IsCoreVariation(variationId, oneShot);
 		bool quietCheck = (presentationMotionLimits & sustainedQuiet & oneShot) && variationId == "AL_02.slight_head_tilt_check";
+		bool timedTyping = presentationMotionLimits && study?.Condition == "A" &&
+			variationId == "ACT_01.laptoptyping" && requestedDuration > 0f;
+		float typingSpeed = timedTyping ? Mathf.Clamp(clip.length / requestedDuration, .75f, 1.3f) : 1f;
 		Voice voice = voices.Find((Voice v) => !v.poseExiting && v.variation == variationId && v.clip == clip && v.backgroundListening == backgroundListening && quietCheck == v.quietCheckEnd > 0f && shortNod == v.shortNodDuration > 0f && (!shortNod || !v.returningFromOneShot) && ((!oneShot && clip.isLooping) || v.playable.GetTime() < (double)(clip.length - 0.01f)));
 		if (voice == null)
 		{
@@ -6157,7 +6160,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 			AnimationClipPlayable animationClipPlayable = AnimationClipPlayable.Create(playableGraph, clip);
 			animationClipPlayable.SetApplyFootIK(value: false);
 			animationClipPlayable.SetApplyPlayableIK(value: false);
-			animationClipPlayable.SetSpeed(flag3 ? (clip.length / Mathf.Clamp(requestedDuration, 3.5f, 6f)) : ((presentationMotionLimits && study != null && IsPhoto(variationId)) ? 1.8f : 1f));
+			animationClipPlayable.SetSpeed(timedTyping ? typingSpeed : flag3 ? (clip.length / Mathf.Clamp(requestedDuration, 3.5f, 6f)) : ((presentationMotionLimits && study != null && IsPhoto(variationId)) ? 1.8f : 1f));
 			if (flag5 && clip.isLooping && randomizeIdleStartTime && !variationId.StartsWith("AP_", StringComparison.Ordinal))
 			{
 				uint num = (uint)Animator.StringToHash(name + "|" + variationId);
@@ -6244,7 +6247,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		}
 		else
 		{
-			num7 = (oneShot ? clip.length : Mathf.Max(0.2f, requestedDuration));
+			num7 = timedTyping ? clip.length / typingSpeed : oneShot ? clip.length : Mathf.Max(.2f, requestedDuration);
 		}
 		reference = num7;
 		if (target != voice || !Mathf.Approximately(targetWeight, num6))

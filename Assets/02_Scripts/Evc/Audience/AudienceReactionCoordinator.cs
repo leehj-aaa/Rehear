@@ -423,6 +423,7 @@ namespace Rehear.Evc.Audience
 			trigger is "speech_point_approval" or "speech_point_understood" or "speech_point_key_understood" or
 				"speech_point_key_follow" or "working_through_explanation" or "understanding_check_explanation" or
 				"semantic_confusion" or "critical_content" or "logical_contradiction" or
+				"speech_context_expression" or "considering_key_point" or "reserved_evaluation" or
 				"support_followup_acknowledged" or "support_followup_doubted";
 
 		internal static bool IsRecordingPoint(string trigger)

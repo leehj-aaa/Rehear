@@ -569,7 +569,7 @@ MonoBehaviour:
   practiceAudience: {fileID: 873760695}
   controllerVisual: {fileID: 10327658}
   controlGuide: {fileID: 1752318338}
-  demonstrationDuration: 2.7
+  demonstrationDuration: 1.35
   practiceAudioSource: {fileID: 1830159233}
   stickInputSound: {fileID: 8300000, guid: e938ac33d8b6e9045ac312dc5f75fb10, type: 3}
   gripInputSound: {fileID: 8300000, guid: e938ac33d8b6e9045ac312dc5f75fb10, type: 3}

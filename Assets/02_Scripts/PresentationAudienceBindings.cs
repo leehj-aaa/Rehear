@@ -1340,7 +1340,7 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 		if ((bool)requestedPhotoPlayer && requestedPhotoPlayer.SlidePhotoCount != requestedPhotoCount)
 		{
 			photographedSlides.Add(requestedPhotoSlide);
-			nextRoomPhoto = presentationFlow.Clock.ElapsedSeconds + 5.0;
+			nextRoomPhoto = presentationFlow.Clock.ElapsedSeconds + 4.5;
 			presentationFlow.Study?.Record(new StudyEvent
 			{
 				event_type = "slide_photo_captured",
@@ -1371,7 +1371,7 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 			return;
 		}
 		bool imageLed = presentationFlow.CanStartImageLedPhoto;
-		double minimumVisible = imageLed ? (slide == 0 ? 4.0 : 1.5) : (slide == 0 ? 6.0 : 3.5);
+		double minimumVisible = imageLed ? (slide == 0 ? 4.0 : 1.5) : (slide == 0 ? 6.0 : 2.75);
 		bool explainedVisual = elapsedSeconds < slidePhotoUntil;
 		if (!explainedVisual && presentationFlow.SlideVisibleSeconds < minimumVisible)
 		{

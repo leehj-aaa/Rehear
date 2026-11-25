@@ -136,6 +136,17 @@ class RecordingTests(unittest.TestCase):
         self.assertEqual(scheduler.last_handwriting_time, 22.8)
         self.assertIsNone(preferred_recorder(scheduler, evidence, 23.1, cue='method_detail'))
 
+    def test_next_method_detail_can_go_to_a_typist_after_handwriting(self):
+        scheduler, _, evidence, _ = self.setup_case(cue='method_detail')
+        for index, listener in enumerate(scheduler.listeners.values()):
+            listener.next_at = index
+        scheduler.last_note_time = scheduler.last_handwriting_time = 10.0
+        scheduler.last_recording_was_typing = False
+        evidence.step = 4
+        typist = preferred_recorder(scheduler, evidence, 20.2, cue='method_detail')
+        self.assertIsNotNone(typist)
+        self.assertTrue(typist.agent.profile.has_laptop)
+
     def test_same_point_can_have_two_typists_and_two_handwriters(self):
         scheduler, _, evidence, _ = self.setup_case(index=0)
         evidence.step = 4

@@ -21,6 +21,9 @@ class ContextualFaceTests(unittest.TestCase):
             ('FX_05', {'recording_cue': 'key_evidence', 'critical_bias': .35}),
             ('FX_06', {'supported_point': True}),
             ('FX_07', {'comprehension_effort': True}),
+            ('FX_08', {'comprehension_effort': True, 'critical_bias': .65}),
+            ('FX_13', {'recording_cue': 'followed_explanation', 'understood_point': True, 'E': .22}),
+            ('FX_05', {'recording_cue': 'followed_explanation', 'understood_point': True, 'E': .34, 'critical_bias': .35}),
             ('FX_08', {'recording_cue': 'key_claim'}),
             ('FX_08', {'recording_cue': 'result'}),
             ('FX_09', {'recording_cue': 'result'}),
@@ -46,6 +49,8 @@ class ContextualFaceTests(unittest.TestCase):
         from live_contextual_face import add_contextual_face
 
         for flags, when, quiet in (({}, 20.2, False), ({'recording_cue': 'key_claim'}, 23.4, False),
+                                    ({'recording_cue': 'followed_explanation', 'understood_point': True, 'E': .22}, 22.2, False),
+                                    ({'recording_cue': 'followed_explanation', 'E': .22}, 20.2, False),
                                     ({'hesitation_only': True, 'recording_cue': 'key_claim'}, 20.2, False),
                                     ({'recording_cue': 'key_claim'}, 20.2, True),
                                     ({'unfinished_preface': True, 'recording_cue': 'key_claim'}, 20.2, False)):

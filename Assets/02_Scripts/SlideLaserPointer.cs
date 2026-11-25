@@ -19,6 +19,8 @@ internal sealed class SlideLaserPointer : MonoBehaviour
 	private const float WallDotDiameter = 0.07f;
 
 	private const double AimReacquireSeconds = 0.15;
+	private const double EdgeMissHoldSeconds = .12;
+	private const float SlideEdgeTolerance = .02f;
 
 	private PresentationManager presentation;
 
@@ -185,6 +187,10 @@ internal sealed class SlideLaserPointer : MonoBehaviour
 		{
 			if (!AllowDirectWallAim || !TryIntersect(slideScreen.rectTransform, ray, out mapped, out distance) || !TryMapFocus(slideScreen.uvRect, deskScreen.uvRect, mapped, out focus))
 			{
+				if (HasHit && pointedSlide == deskScreen.texture &&
+					Time.unscaledTimeAsDouble - lastHitAt <= EdgeMissHoldSeconds &&
+					!HasCloserUI(uiHit, deskScreen, Vector3.Distance(ray.origin, aimPoint)))
+					return;
 				Hide();
 				PublishStatus("outside_slide");
 				return;
@@ -198,7 +204,7 @@ internal sealed class SlideLaserPointer : MonoBehaviour
 			return;
 		}
 		double unscaledTimeAsDouble = Time.unscaledTimeAsDouble;
-		if (pointedSlide != deskScreen.texture || (!HasHit && unscaledTimeAsDouble - lastHitAt > 0.15))
+		if (pointedSlide != deskScreen.texture || (!HasHit && unscaledTimeAsDouble - lastHitAt > AimReacquireSeconds))
 		{
 			AimSequence++;
 		}
@@ -300,17 +306,20 @@ internal sealed class SlideLaserPointer : MonoBehaviour
 	internal static bool TryIntersect(RectTransform surface, Ray ray, out Vector2 focus, out float distance)
 	{
 		focus = default;
-		if (!new Plane(surface.forward, surface.position).Raycast(ray, out distance) || distance > 12f)
+		if (!new Plane(surface.forward, surface.position).Raycast(ray, out distance) || distance > MaxReach)
 		{
 			return false;
 		}
 		Rect rect = surface.rect;
 		Vector2 point = surface.InverseTransformPoint(ray.GetPoint(distance));
-		if (!rect.Contains(point))
-		{
+		if (rect.width <= 0f || rect.height <= 0f)
 			return false;
-		}
-		focus = Rect.PointToNormalized(rect, point);
+		var normalized = new Vector2((point.x - rect.xMin) / rect.width, (point.y - rect.yMin) / rect.height);
+		if (normalized.x < -SlideEdgeTolerance || normalized.x > 1f + SlideEdgeTolerance ||
+			normalized.y < -SlideEdgeTolerance || normalized.y > 1f + SlideEdgeTolerance)
+			return false;
+
+		focus = new Vector2(Mathf.Clamp01(normalized.x), Mathf.Clamp01(normalized.y));
 		return true;
 	}
 
