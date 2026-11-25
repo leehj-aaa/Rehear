@@ -133,6 +133,7 @@ public sealed class RehearUiLocalization : MonoBehaviour
 		{ "수고하셨습니다", "Well done" },
 		{ "슬라이드", "Slides" },
 		{ "앞 슬라이드를 보면서\n청중도 바라봐 주세요", "Use the front slide.\nLook at the audience." },
+		{ "고개를 돌려 앞을 봐 주세요", "Turn back toward the audience." },
 		{ "슬라이드 이동", "Change slides" },
 		{ "시작 화면으로 돌아가기", "Back to start" },
 		{ "시작하기", "Start" },

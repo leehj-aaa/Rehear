@@ -432,6 +432,7 @@ namespace Rehear.Evc.Audience
 			case "result":
 			case "summary":
 			case "list_structure":
+			case "method_detail":
 			case "followed_explanation":
 				result = 1;
 				break;

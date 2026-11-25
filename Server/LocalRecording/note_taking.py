@@ -10,7 +10,8 @@ from pathlib import Path
 import re
 from jev_provider import (BASES_TO_REVIEW_CUE, CHALLENGE_FOLLOWUP_CUE, COMPREHENSION_EFFORT_CUE, CORROBORATED_EXPLANATION_CUE, DESIGN_APPRAISAL_CUE, DIMENSIONS, EVALUATION_UNAVAILABLE, LOGICAL_CONTRADICTION_CUE, SLIDE_ATTENTION_CUE,
                           SLIDE_CONFUSION_PREFIX, SLIDE_EVIDENCE_REVIEW_CUE, STITCHED_CONTENT_CUE, SUPPORT_FOLLOWUP_CUE,
-                          _displayed_measurement, _displayed_method_link, speech_anchor)
+                          _displayed_measurement, _displayed_method_link, evaluation_state,
+                          speech_anchor, transcript_context)
 from live_appraisal import CONCRETE_REVIEW_BASES
 from live_pace import hesitation_bridge, hesitation_only, unfinished_preface
 from qwen_provider import CONTENT_SCORE_FIELDS, DELIVERY_SCORE_FIELDS
@@ -21,8 +22,9 @@ NOTEBOOK_RATIO = max(0.0, min(1.0, json.loads(_CONFIG_PATH.read_text(encoding='u
 
 
 STRUCTURE_RECORDING = 'list_structure'
-RECORDING_CUES = frozenset(('definition', 'key_claim', 'key_evidence', 'result', 'summary', STRUCTURE_RECORDING))
-PROMPT_RECORDING_CUES = frozenset(('definition', 'key_evidence', 'result', STRUCTURE_RECORDING))
+PROCEDURE_RECORDING = 'method_detail'
+RECORDING_CUES = frozenset(('definition', 'key_claim', 'key_evidence', 'result', 'summary', STRUCTURE_RECORDING, PROCEDURE_RECORDING))
+PROMPT_RECORDING_CUES = RECORDING_CUES - {'summary'}
 FOLLOWED_EXPLANATION = 'followed_explanation'
 CRITICAL_RECORDING = 'critical_recording'
 OPENING_RECORDING_CUES = frozenset(('key_evidence', 'result', STRUCTURE_RECORDING))
@@ -34,9 +36,14 @@ FOLLOWED_EXPLANATION_CLARITY_MIN = -.05
 ENGAGEMENT_MIN = .0
 ROOM_GAP = 7.5
 LISTENER_GAP = 24.0
+HANDWRITING_LISTENER_GAP = 17.0
 FOLLOWED_EXPLANATION_MIN_TIME = 20.0
 FOLLOWED_EXPLANATION_ROOM_GAP = 22.0
+HANDWRITING_FOLLOW_ROOM_GAP = 14.0
+HANDWRITING_PRIORITY_AFTER = 16.0
 MAX_EVIDENCE_AGE = 5.0
+# Keep time for the client to start the clip before its 3.2-second deadline.
+LIVE_RECORDING_MAX_AGE = 2.9
 # Verdicts from the two argument scores alone (recognition >= .75). Across eight headset sessions the weaker of
 # the two scores had a median of -.17 and reached +.12 in 2% of scored captures, so approval cannot ask for a
 # positive score.
@@ -78,6 +85,51 @@ _HYPOTHETICAL_ACCURACY = re.compile(
 _ASPIRATIONAL_OUTCOME = re.compile(
     r'기를\s*(?:기대|바라)|것을\s*목표|(?:할|될)\s*것이라고\s*기대'
     r'|\b(?:we hope|we expect|we aim|our goal|we hypothesi[sz]e)\b', re.I)
+
+_KOREAN_RECORDING_END = re.compile(r'(?:습니다|입니다|됩니다|합니다|었어요|았어요|했죠|했다|된다|이다|고요|거든요|죠)$')
+_METHOD_FORM = re.compile(r'(?:하는|되는|할\s*수\s*있는)\s+(?:방식|방법|구조|원리)(?:으로|로|입니다)?\s*$')
+_RECORDING_OUTCOME = re.compile(
+    r'(?:감소|증가|개선|차이가\s*(?:있|없)|더\s*(?:높|낮|빠르|느리)|나타났|줄었|늘었|확인됐|확인되었)')
+_RECORDING_MEASURE = re.compile(
+    r'(?:\d+(?:[.,]\d+)?\s*(?:%|퍼센트|초|분|시간|명|건|회|점|배|밀리초|미터|센티미터|킬로그램)|'
+    r'평균|중앙값|표본|참여자|비교\s*조건|실험\s*결과|측정\s*결과|기존\s*(?:방식|방법|조건)|두\s*조건)')
+_PROCEDURE_BASIS = re.compile(
+    r'(?:기준으로|에\s*따라|때마다|대상으로|단위로|하기\s*위해|지\s*않도록|할\s*수\s*있도록|'
+    r'사용해(?:서)?|적용해(?:서)?|활용해(?:서)?|분리해(?:서)?|비교해(?:서)?|연결해(?:서)?|바탕으로|통해(?:서)?|대신에?|중에서)')
+_PROCEDURE_ACTION = re.compile(
+    r'(?:분류|비교|측정|수집|계산|분리|제어|조정|변환|구현|연결|제시|입력|출력|추정|선택|기록|적용|구성|설계|배치|표현|'
+    r'활용|반영|결정|생성|설정|수정|변경|개발|처리|제작|분석|평가|선정|추가|제거|조합|통합|구분)'
+    r'\s*(?:했|합|됩|됐|되었|하였|하는|하고|하여|해\s*|하도록|한\s*것|할\s*수)')
+
+
+def completed_recording_detail(latest, thought):
+    """Recognize a completed, substantive Korean result or method in the captured words."""
+    latest = latest.strip()
+    if latest.endswith(('?', '？')):
+        return ''
+    if len(thought.split()) < 5 or _ASPIRATIONAL_OUTCOME.search(thought):
+        return ''
+    final = latest.rstrip('.!。！ ')
+    prior_length = len(thought) - len(latest)
+    if (_KOREAN_RECORDING_END.search(final) and
+            _RECORDING_OUTCOME.search(thought) and _RECORDING_MEASURE.search(thought)):
+        return 'result'
+    for basis in _PROCEDURE_BASIS.finditer(thought):
+        if len(thought[:basis.start()].split()) < 2:
+            continue
+        if (_KOREAN_RECORDING_END.search(final) or _METHOD_FORM.search(thought.rstrip('.!。！ '))) and any(
+            action.end() > prior_length or _METHOD_FORM.search(final)
+            for action in _PROCEDURE_ACTION.finditer(thought, basis.end())
+        ):
+            return PROCEDURE_RECORDING
+    return ''
+
+
+def explains_a_method(latest, thought, move):
+    """A sustained explanation can be worth noting before the speaker stops."""
+    return (move in ('Methods', 'Framework', 'Rationale') and not latest.endswith(('?', '？')) and
+            len(latest.split()) >= 2 and len(thought.split()) >= 9 and
+            _PROCEDURE_BASIS.search(thought) is not None)
 
 
 def has_list_structure(transcript):
@@ -203,13 +255,19 @@ def install_recording_evidence(pipeline, *, use_scored_points=False):
                 metrics.avg_confidence >= .75 and
                 not any(tag.startswith(('live_question:', 'confusion_cue:', SLIDE_CONFUSION_PREFIX)) or
                         tag == 'deliberate_humor' for tag in tags) and
-                has_list_structure(transcript) and not transcript.endswith(('?', '？')) and
+                not transcript.endswith(('?', '？')) and
                 not any(transcript.casefold().rstrip('.') == note.strip().casefold().rstrip('.')
                         for note in kwargs.get('segment_notes', ())[-4:])):
-            cue = STRUCTURE_RECORDING
-            evaluation = evaluation.model_copy(update={
-                'short_reason': '|'.join((f'recording_cue:{cue}', *filter(None, tags))),
-            })
+            scope = transcript_context.get()
+            thought = evaluation_state({'latest_speech': transcript})[0]['current_thought'] if scope else transcript
+            cue = STRUCTURE_RECORDING if has_list_structure(transcript) else completed_recording_detail(transcript, thought)
+            if (not cue and not any(tag.startswith('speech_point:') for tag in tags) and
+                    explains_a_method(transcript, thought, getattr(evaluation, 'move', ''))):
+                cue = PROCEDURE_RECORDING
+            if cue:
+                evaluation = evaluation.model_copy(update={
+                    'short_reason': '|'.join((f'recording_cue:{cue}', *filter(None, tags))),
+                })
         point = ''
         understood = supported = False
         if use_scored_points and not any(tag.startswith('live_question:') for tag in tags):
@@ -427,19 +485,25 @@ def recording_target(scheduler, listener, evidence, now, *, cue=None):
         # Jotting down a marked datum can help someone whose overall clarity is still near neutral.
         clarity_min = FOLLOWED_EXPLANATION_CLARITY_MIN if followed else HANDWRITING_CLARITY_MIN
     engagement_min = (TYPING_ENGAGEMENT_MIN if typing else ENGAGEMENT_MIN) if linked else .34
-    if linked and typing and cue in ('definition', 'key_claim', 'key_evidence', 'result') and state.C >= .14:
-        # A listener can record an intelligible new point while otherwise only loosely engaged.
-        engagement_min = -.24
+    if linked and cue in PROMPT_RECORDING_CUES and state.C >= clarity_min:
+        # An intelligible detail can be worth jotting down even with near-neutral engagement.
+        engagement_min = min(engagement_min, -.12)
+        if typing and state.C >= .14:
+            engagement_min = -.24
     room_gap, listener_gap = (ROOM_GAP, LISTENER_GAP) if linked else (35.0, 65.0)
     if linked:
+        if not typing:
+            listener_gap = HANDWRITING_LISTENER_GAP
         listener_gap += 11.0 * recording_habit(agent)
         if typing and cue == 'key_evidence' and getattr(evidence.metrics, 'design_appraisal', '') == 'good_fit':
             # A new concrete datum merits reopening the laptop sooner than another general explanation.
             listener_gap -= 7.0
     if followed:
-        room_gap = FOLLOWED_EXPLANATION_ROOM_GAP
+        room_gap = FOLLOWED_EXPLANATION_ROOM_GAP if typing else HANDWRITING_FOLLOW_ROOM_GAP
+    elif cue == PROCEDURE_RECORDING:
+        room_gap = 14.0 if typing else 9.0
     on_point = recorders_on_point(scheduler, evidence)
-    can_join = linked and cue in RECORDING_CUES and cue != STRUCTURE_RECORDING and 0 < on_point < MAX_RECORDERS_PER_POINT
+    can_join = linked and cue in RECORDING_CUES and cue not in (STRUCTURE_RECORDING, PROCEDURE_RECORDING) and 0 < on_point < MAX_RECORDERS_PER_POINT
     if not typing:
         listeners = scheduler.listeners.values() if isinstance(scheduler.listeners, dict) else scheduler.listeners
         count = round(len(scheduler.listeners) * NOTEBOOK_RATIO)
@@ -454,7 +518,7 @@ def recording_target(scheduler, listener, evidence, now, *, cue=None):
             (context.utterance_position == 'silence_or_pause' and
              not (linked and getattr(evidence.metrics, 'recording_intelligible', False))) or
             state.C < clarity_min or state.E < engagement_min or
-            not 0 <= now - context.client_time_s <= MAX_EVIDENCE_AGE or
+            not 0 <= now - context.client_time_s <= (LIVE_RECORDING_MAX_AGE if linked else MAX_EVIDENCE_AGE) or
             (not can_join and (on_point > 0 or now - scheduler.last_note_time < room_gap)) or
             now - agent.cooldowns.get(behavior, -1000.0) < listener_gap or
             listener.action_until > now or now < listener.last_recovery + scheduler.RECOVERY_DURATION):
@@ -464,12 +528,15 @@ def recording_target(scheduler, listener, evidence, now, *, cue=None):
 
 
 def preferred_recorder(scheduler, evidence, now, *, cue=FOLLOWED_EXPLANATION):
-    """Give the other recording medium the first turn when both are available."""
+    """Give handwriting a turn after a gap, then alternate the two recording media."""
     last_was_typing = getattr(scheduler, 'last_recording_was_typing', False)
+    needs_handwriting = (getattr(scheduler, 'WEIGHT_STUDY_EVIDENCE_BY_DURATION', True) and
+                         now - getattr(scheduler, 'last_handwriting_time', float('-inf')) >= HANDWRITING_PRIORITY_AFTER)
+    prefer_typing = not (needs_handwriting or last_was_typing)
     eligible = (listener for listener in scheduler.listeners.values()
                 if recording_target(scheduler, listener, evidence, now, cue=cue) is not None)
     return min(eligible, default=None, key=lambda listener: (
-        listener.agent.profile.has_laptop == last_was_typing, listener.next_at))
+        listener.agent.profile.has_laptop != prefer_typing, listener.next_at))
 
 
 def add_note_taking(scheduler, listener, evidence, now, result, command_type, choice_type, *, cue=None):
@@ -495,8 +562,8 @@ def add_note_taking(scheduler, listener, evidence, now, result, command_type, ch
                     5.7 + 4.0 * personal_pace + 3.3 * detail +
                     1.6 * engagement + 1.1 * clarity + .8 * appraisal)
         duration = round(min(14.0 if typing else 16.5, max(5.0 if typing else 5.7, duration)), 2)
-        delay = (0.06 if typing else 0.12) + .60 * personal_pace + .16 * (1.0 - clarity)
-        start_time += min(delay, max(0.0, MAX_EVIDENCE_AGE - (now - evidence.context.client_time_s)))
+        delay = (0.06 if typing else 0.10) + .28 * personal_pace + .12 * (1.0 - clarity)
+        start_time += min(delay, max(0.0, LIVE_RECORDING_MAX_AGE - (now - evidence.context.client_time_s)))
     command = command_type(agent_id=agent.agent_id, start_time=start_time, layer='Body',
                            action_id='body.laptop_typing' if typing else 'body.note_taking',
                            duration=duration, sync_group=uuid4(), selected_behavior_id=behavior,
@@ -504,6 +571,8 @@ def add_note_taking(scheduler, listener, evidence, now, result, command_type, ch
     choice = choice_type(behavior_id=behavior, variation_id=variation, probability=1.0)
     scheduler.last_note_time = now
     scheduler.last_recording_was_typing = typing
+    if not typing:
+        scheduler.last_handwriting_time = now
     scheduler.recorders_on_last_point = recorders_on_point(scheduler, evidence) + 1
     scheduler.last_recording_step = getattr(evidence, 'step', None)
     agent.cooldowns[behavior] = start_time
@@ -516,6 +585,7 @@ def add_note_taking(scheduler, listener, evidence, now, result, command_type, ch
     study_decision.mapping_rule_id = [variation]
     study_decision.trigger_threshold.update(recording_clarity_min=clarity_min,
         recording_engagement_min=engagement_min, recording_room_gap_sec=room_gap,
-        recording_listener_gap_sec=listener_gap, recording_max_evidence_age_sec=MAX_EVIDENCE_AGE,
+        recording_listener_gap_sec=listener_gap, recording_max_evidence_age_sec=(
+            LIVE_RECORDING_MAX_AGE if getattr(scheduler, 'WEIGHT_STUDY_EVIDENCE_BY_DURATION', True) else MAX_EVIDENCE_AGE),
         recording_duration_sec=duration, recording_start_delay_sec=round(start_time - now, 3))
     return decision, [command], study_decision

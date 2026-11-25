@@ -190,7 +190,7 @@ def has_composed_visual(page, image_info, text, line_count):
         vivid = sum(max(color) - min(color) >= 28 for color in rgb) / len(rgb)
         textured = contrast >= 64 and dominance <= .68 and edges >= .03
         vivid_subject = vivid >= .14 and contrast >= 37 and edges >= .016
-        if line_count <= 14 and area >= .28 and (textured or vivid_subject):
+        if line_count <= 16 and area >= .22 and (textured or vivid_subject):
             return True
         if textured:
             panels.append(box)
@@ -247,6 +247,35 @@ def has_corrupt_text(text):
     invalid = sum(character == '\ufffd' or unicodedata.category(character) in ('Cc', 'Cs', 'Co')
                   for character in text)
     return invalid >= 2 and invalid / max(1, len(text)) >= .015
+
+
+_RESULT_HEADING = re.compile(
+    r'결과|발견|성과|효과|비교|\b(?:results?|findings?|outcomes?|impact|effects?|comparison)\b', re.I)
+_PROSPECTIVE_HEADING = re.compile(
+    r'예상|기대|가설|목표|계획|\b(?:expected|anticipated|potential|projected|goals?|hypothes\w*|planned)\b', re.I)
+_RESULT_METRIC = re.compile(
+    r'(?<![\w.])\d+(?:[.,]\d+)?\s*(?:%|퍼센트|초|분|시간|배|점|ms\b|s\b|seconds?\b|minutes?\b|'
+    r'×|x\b|points?\b)', re.I)
+_RESULT_STATEMENT = re.compile(
+    r'높았|낮았|줄었|늘었|증가했|감소했|개선됐|개선되었|나타났|확인됐|확인되었|차이가\s*(?:있었|없었)|'
+    r'\b(?:increased|decreased|reduced|improved|outperformed|took less|took more)\b', re.I)
+
+
+def has_result_callout(page, lines, figure):
+    """Recognize a result heading with visual evidence, a key figure or a short finding."""
+    height = page.rect.height
+    entries = [(line['bbox'][1], max(span['size'] for span in line['spans']) / height,
+                ' '.join(span['text'] for span in line['spans']).strip())
+               for line in lines if line['spans']]
+    headings = [text for top, size, text in entries if top <= .34 * height and size >= .035]
+    if (not any(_RESULT_HEADING.search(text) for text in headings) or
+            any(_PROSPECTIVE_HEADING.search(text) for text in headings)):
+        return False
+    if figure:
+        return True
+    return any(size >= .045 and (_RESULT_METRIC.search(text) or
+               len(text) >= 12 and _RESULT_STATEMENT.search(text))
+               for _, size, text in entries)
 
 
 def with_prepared_pdfs(extract, *, capacity=4):
@@ -333,8 +362,10 @@ def extract_local_pdf(path):
             comparison = has_comparison_panels(page, lines)
             image_led = (figure and is_image_led_slide(page, images, text, len(lines))) or \
                 has_composed_visual(page, images, text, len(lines))
+            result_callout = not corrupt and len(lines) <= 16 and has_result_callout(page, lines, figure)
             observations = {'text_layer_available': bool(spans) and not corrupt, 'prominent_figure': figure or image_led or comparison,
-                            'image_led_visual': image_led or comparison, 'comparison_panels': comparison}
+                            'image_led_visual': image_led or comparison, 'comparison_panels': comparison,
+                            'result_callout': result_callout}
             if spans:
                 relative_size = median(span['size'] for span in spans) / page.rect.height
                 small_text = sum(len(span['text'].strip()) for span in spans

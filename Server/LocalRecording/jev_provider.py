@@ -150,7 +150,10 @@ QUESTIONS['recording'] = {
                     'without its point still adds nothing to record. Give the same priority to a central conclusion or '
                     'implication when it is newly made clear. For example, after reporting shorter wait times, '
                     '“the redesign saved time but did not improve accuracy” completes a takeaway about what the result means. '
-                    'For a design or arts talk, a specific interpretation or proposed technique and its intended effect can be central without quantitative evidence. Do not count signposting or verbatim restatement as a new key point.',
+                    'For a design or arts talk, a specific interpretation or proposed technique and its intended effect can be central without quantitative evidence. '
+                    'A newly explained method step, selection criterion, or design constraint that would help a listener reproduce or compare the approach counts as key evidence. '
+                    'Judge the whole current_thought when the latest words complete it, even if the last speech fragment is short. '
+                    'Do not count signposting or verbatim restatement as a new key point.',
 }
 LOGICAL_CONTRADICTION_CUE = 'confusion_cue:logical_contradiction'
 COMPREHENSION_EFFORT_CUE = 'comprehension_effort'

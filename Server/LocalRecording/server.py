@@ -20,7 +20,7 @@ import types
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
-LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v145'
+LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v149'
 SHARED_POINT_REACTIONS = frozenset((
     'speech_point_approval', 'speech_point_key_understood', 'speech_point_key_follow',
     'support_followup_acknowledged', 'support_followup_doubted', 'critical_content',
@@ -147,6 +147,7 @@ def create_app(backend, *, live_evaluator=None):
         ENABLE_CLEAR_SPEECH_BACKCHANNEL = evaluator == 'jev'
         CORE_CHANGE_MIN = .05 if evaluator == 'jev' else AudienceReactionScheduler.CORE_CHANGE_MIN
         last_note_time = -1000.0
+        last_handwriting_time = float('-inf')
         last_speech_point_step = 0
         last_approval = ''
         last_slide_attention = float('-inf')
@@ -1827,8 +1828,9 @@ def create_app(backend, *, live_evaluator=None):
         if flags is not None and path.suffix.lower() == '.pdf':
             for slide in slides:
                 observations = getattr(slide, 'layout_observations', {})
-                flags.append(('1' if observations.get('prominent_figure') else '0',
-                              '1' if observations.get('image_led_visual') else '0'))
+                featured = observations.get('image_led_visual') or observations.get('result_callout')
+                flags.append(('1' if featured or observations.get('prominent_figure') else '0',
+                              '1' if featured else '0'))
         return slides
 
     routes.extract_slides = extract_study_slides

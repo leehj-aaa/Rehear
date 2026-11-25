@@ -2,7 +2,7 @@ import unittest
 
 import pymupdf
 
-from slide_context import has_comparison_panels, has_composed_visual
+from slide_context import has_comparison_panels, has_composed_visual, has_result_callout
 
 
 class SlidePhotoLayoutTest(unittest.TestCase):
@@ -30,6 +30,30 @@ class SlidePhotoLayoutTest(unittest.TestCase):
             for left in (70, 345, 620):
                 page.insert_image(pymupdf.Rect(left, 130, left + 35, 165), pixmap=self.detailed_panel())
             self.assertFalse(has_composed_visual(page, page.get_image_info(), 'A row of icons', 24))
+
+    def test_a_substantial_captioned_image_can_trigger_a_photo(self):
+        with pymupdf.open() as deck:
+            page = deck.new_page(width=800, height=450)
+            page.insert_image(pymupdf.Rect(390, 95, 665, 410), pixmap=self.detailed_panel(), keep_proportion=False)
+            self.assertTrue(has_composed_visual(page, page.get_image_info(), 'Prototype with annotations', 16))
+
+    def test_result_callouts_need_a_visible_finding(self):
+        for heading, body, size, figure, expected in (
+            ('Results', '28% faster', 36, False, True),
+            ('Main finding', 'Response time decreased', 23, False, True),
+            ('Comparison', '', 23, True, True),
+            ('Expected results', '28% faster', 36, False, False),
+            ('Results', '28% faster', 13, False, False),
+            ('Results', '2026', 36, False, False),
+            ('Agenda', '28% faster', 36, False, False),
+        ):
+            with self.subTest(heading=heading, body=body, size=size, figure=figure), pymupdf.open() as deck:
+                page = deck.new_page(width=800, height=450)
+                page.insert_text((60, 60), heading, fontsize=26)
+                if body:
+                    page.insert_text((60, 220), body, fontsize=size)
+                lines = [line for block in page.get_text('dict')['blocks'] for line in block.get('lines', [])]
+                self.assertEqual(expected, has_result_callout(page, lines, figure))
 
     def test_matching_comparison_headings_need_distinct_content(self):
         with pymupdf.open() as deck:

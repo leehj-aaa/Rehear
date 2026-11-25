@@ -1286,9 +1286,10 @@ class RecordingServerTests(unittest.TestCase):
             ('note cooldown', 10, 9, 'recording', True, {'CT_01.comprehension_nod'}, 3),
             ('note cue only', 10, 9, 'recording', False, set(), 0),
             ('opening key claim', 10, -1000, 'recording', True, {'CT_01.comprehension_nod'}, 3),
-            ('ordinary explanation after a long gap', 60, -1000, 'understood', True, {'ACT_01.laptoptyping'}, 1),
+            ('ordinary explanation after a long gap', 60, -1000, 'understood', True, {'ACT_09.note_taking'}, 1),
             ('ordinary explanation after earlier typing', 60, 19, 'understood', True, {'ACT_09.note_taking'}, 1),
-            ('ordinary explanation soon after a note', 60, 40, 'understood', True, {'CT_01.comprehension_nod'}, 1),
+            ('ordinary explanation 20 seconds after a note', 60, 40, 'understood', True, {'ACT_09.note_taking'}, 1),
+            ('ordinary explanation soon after a note', 60, 48, 'understood', True, {'CT_01.comprehension_nod'}, 1),
             ('ordinary opening explanation', 10, -1000, 'understood', True, {'CT_01.comprehension_nod'}, 1),
         ):
             with self.subTest(label=label):

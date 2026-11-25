@@ -87,8 +87,12 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 		DeskSlide,
 		Script,
 		Counter,
-		WallSlide
+		WallSlide,
+		RearRoom
 	}
+
+	private static bool IsRearGaze(GazePromptTarget target) =>
+		target is GazePromptTarget.WallSlide or GazePromptTarget.RearRoom;
 
 	private sealed class EyeContactGate
 	{
@@ -155,6 +159,10 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 		private const double PromptDwell = 10.0;
 
 		private const double WallDwell = 3.0;
+		private const double RepeatRearDwell = 1.0;
+		private const double RearRepeatWindow = 25.0;
+		private const double PersistentRearDwell = 5.0;
+
 
 		private GazePromptTarget readingTarget;
 
@@ -177,12 +185,16 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 		private double lastSample;
 
 		private double lastPromptLook;
+		private double rearLookSince = double.NaN;
+		private double lastSustainedRearLook = double.NegativeInfinity;
+		private bool repeatedRearLook;
 
 		public bool Visible { get; private set; }
+		public bool StrongRearPrompt { get; private set; }
 
 		public bool VoiceDue(double now)
 		{
-			return Visible && !spokeForThisLook && now - visibleSince >= 4.0 && now >= nextVoiceAt;
+			return Visible && !spokeForThisLook && now - visibleSince >= (StrongRearPrompt ? 1.0 : VoiceDelay) && now >= nextVoiceAt;
 		}
 
 		public float AccentAmount(double now)
@@ -210,9 +222,10 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 		{
 			if (target != GazePromptTarget.None && readingTarget != target)
 			{
+				bool stillRearward = IsRearGaze(readingTarget) && IsRearGaze(target);
 				readingTarget = target;
-				dwell = target == GazePromptTarget.WallSlide ? WallDwell : PromptDwell;
-				if (!Visible)
+				dwell = IsRearGaze(target) ? WallDwell : PromptDwell;
+				if (!Visible && !stillRearward)
 				{
 					readingSince = double.NaN;
 				}
@@ -224,24 +237,54 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 			return !Visible && now - readingSince >= dwell && now - readingSince < dwell + 2.0;
 		}
 
-		public string Observe(double now, bool tracking, bool reading, bool seesAudience, bool eligible, bool canKeepShowing, bool waitForSpeechPause, bool recentPause)
+		private void ObserveRearLook(double now, bool tracking, bool canKeepShowing, bool lookingRearward)
 		{
-			if (!tracking || now < lastSample || now - lastSample > 0.35)
+			if (!tracking || !canKeepShowing || now < lastSample)
+				lastSustainedRearLook = double.NegativeInfinity;
+			if (!tracking || !canKeepShowing || !lookingRearward || now < lastSample || now - lastSample > MaxTrackingGap)
+				rearLookSince = double.NaN;
+			if (!tracking || !canKeepShowing || !lookingRearward)
+			{
+				repeatedRearLook = false;
+				return;
+			}
+			if (double.IsNaN(rearLookSince))
+			{
+				rearLookSince = now;
+				repeatedRearLook = now - lastSustainedRearLook <= RearRepeatWindow;
+			}
+			if (now - rearLookSince >= RepeatRearDwell)
+				lastSustainedRearLook = now;
+		}
+
+		public string Observe(double now, bool tracking, GazePromptTarget target, bool seesAudience, bool eligible, bool canKeepShowing, bool waitForSpeechPause, bool recentPause)
+		{
+			bool reading = target != GazePromptTarget.None;
+			bool lookingRearward = IsRearGaze(target) && !seesAudience;
+			ObserveRearLook(now, tracking, canKeepShowing, lookingRearward);
+			bool strongRear = lookingRearward && (repeatedRearLook || now - rearLookSince >= PersistentRearDwell);
+			if (!tracking || now < lastSample || now - lastSample > MaxTrackingGap)
 			{
 				readingSince = double.NaN;
 			}
-			if ((!tracking | seesAudience) || !canKeepShowing || (!reading && now - lastPromptLook > 0.35))
+			if ((!tracking | seesAudience) || !canKeepShowing || (!reading && now - lastPromptLook > MaxTrackingGap))
 			{
 				readingSince = double.NaN;
 			}
 			lastSample = now;
 			if (Visible)
 			{
-				if ((tracking & canKeepShowing & reading) && !seesAudience)
+				if ((tracking & canKeepShowing & reading) && !seesAudience && (!StrongRearPrompt || lookingRearward))
 				{
+					if (strongRear && !StrongRearPrompt)
+					{
+						StrongRearPrompt = true;
+						return "rear_escalated";
+					}
 					return null;
 				}
 				Visible = false;
+				StrongRearPrompt = false;
 				readingSince = double.NaN;
 				if (!tracking || !canKeepShowing)
 				{
@@ -258,14 +301,16 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 			{
 				readingSince = now;
 			}
-			if (!eligible || now - readingSince < dwell || (waitForSpeechPause && !recentPause && now - readingSince < dwell + 2.0))
+			double requiredDwell = lookingRearward && repeatedRearLook ? RepeatRearDwell : dwell;
+			if (!eligible || now - readingSince < requiredDwell || (waitForSpeechPause && !recentPause && now - readingSince < requiredDwell + 2.0))
 			{
 				return null;
 			}
 			Visible = true;
+			StrongRearPrompt = strongRear;
 			visibleSince = now;
 			spokeForThisLook = false;
-			return "shown";
+			return strongRear ? "rear_escalated" : "shown";
 		}
 	}
 
@@ -573,7 +618,7 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 
 	private string promptGazeVoiceLanguage;
 
-	private readonly EyeContactGate eyeContactGate = new EyeContactGate(0.24, 0.75);
+	private readonly EyeContactGate eyeContactGate = new EyeContactGate(0.18, 0.75);
 
 	private double nextEyeContactDiagnostic;
 
@@ -1293,7 +1338,7 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 		if ((bool)requestedPhotoPlayer && requestedPhotoPlayer.SlidePhotoCount != requestedPhotoCount)
 		{
 			photographedSlides.Add(requestedPhotoSlide);
-			nextRoomPhoto = presentationFlow.Clock.ElapsedSeconds + 16.0;
+			nextRoomPhoto = presentationFlow.Clock.ElapsedSeconds + 6.0;
 			presentationFlow.Study?.Record(new StudyEvent
 			{
 				event_type = "slide_photo_captured",
@@ -1323,8 +1368,8 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 		{
 			return;
 		}
-		double minimumVisible = slide == 0 ? 8.0 : 3.0;
-		const double imagePhotoWindow = 17.0;
+		double minimumVisible = slide == 0 ? 8.0 : 2.0;
+		const double imagePhotoWindow = 22.0;
 		double slideVisibleSeconds = presentationFlow.SlideVisibleSeconds;
 		bool imageLed = elapsedSeconds >= slidePhotoUntil && presentationFlow.CanStartImageLedPhoto &&
 			slideVisibleSeconds >= minimumVisible && slideVisibleSeconds < minimumVisible + imagePhotoWindow;
@@ -1771,7 +1816,11 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 		float num4 = float.NegativeInfinity;
 		int num5 = -1;
 		float num6 = 20f;
+		int nearbyEyeContact = -1;
+		float nearbyEyeAlignment = 0f;
 		bool flag4 = false;
+		Vector3 audienceCenter = Vector3.zero;
+		int visibleAudience = 0;
 		for (int i = 0; i < cachedGazes.Length; i++)
 		{
 			AudienceGazeController audienceGazeController = cachedGazes[i];
@@ -1781,6 +1830,18 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 			}
 			flag4 = true;
 			Vector3 eyeContactCenter = audienceGazeController.EyeContactCenter;
+			audienceCenter += eyeContactCenter;
+			visibleAudience++;
+			if (canUseContextGaze && !flag2 && !flag3 && num < 0 &&
+				MutualGazeHeadHitDistance(ray, eyeContactCenter) < num2)
+			{
+				float alignment = Vector3.Dot(ray.direction, (eyeContactCenter - ray.origin).normalized);
+				if (alignment > nearbyEyeAlignment)
+				{
+					nearbyEyeAlignment = alignment;
+					nearbyEyeContact = i;
+				}
+			}
 			if (flag && !flag2 && !flag3 && num < 0)
 			{
 				float num7 = AudienceHeadHitDistance(ray, eyeContactCenter, 0.14f, 0.35f, 0.7f);
@@ -1840,9 +1901,14 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 		{
 			gazePromptTarget = GazePromptTarget.WallSlide;
 		}
+		if (flag && gazePromptTarget == GazePromptTarget.None && num10 < 0 && visibleAudience > 0 &&
+			IsRearwardHeading(ray.direction, audienceCenter / visibleAudience - ray.origin))
+		{
+			gazePromptTarget = GazePromptTarget.RearRoom;
+		}
 		if (flag)
 		{
-			PresenterGazeTarget target = flag2 || flag3 || gazePromptTarget != GazePromptTarget.None
+			PresenterGazeTarget target = flag2 || flag3 || (gazePromptTarget is not (GazePromptTarget.None or GazePromptTarget.RearRoom))
 				? PresenterGazeTarget.Slide
 				: num10 >= 0 ? PresenterGazeTarget.Audience : flag4 ? PresenterGazeTarget.Away : PresenterGazeTarget.Unavailable;
 			presentationFlow.ObservePresenterGaze(target);
@@ -1856,7 +1922,14 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 		{
 			SubmitSlideFocus(focus, "presenter_looked_at_screen");
 		}
-		if (((num < 0) | flag3 | flag2) || gazePromptTarget != GazePromptTarget.None)
+		int eyeContactCandidate = num;
+		if (eyeContactCandidate < 0 && text == null && !flag2 && !flag3 &&
+			gazePromptTarget == GazePromptTarget.None && nearbyEyeContact >= 0 &&
+			CanSeeEyeContactTarget(ray.origin, nearbyEyeContact))
+		{
+			eyeContactCandidate = nearbyEyeContact;
+		}
+		if (eyeContactCandidate < 0 || flag3 || flag2 || gazePromptTarget != GazePromptTarget.None)
 		{
 			PresentationAudienceBindings presentationAudienceBindings = this;
 			int candidate = num12;
@@ -1873,19 +1946,41 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 			eyeContactGate.Observe(-1, eligible: false, elapsedSeconds);
 			return;
 		}
-		AudienceGazeController audienceGazeController2 = cachedGazes[num];
-		bool flag5 = presentationFlow.Study != null && (bool)audienceGazeController2 && audienceGazeController2.CanMeetPresenterGaze;
-		if (!eyeContactGate.Observe(num, flag5, elapsedSeconds))
+		AcknowledgePresenterLook(eyeContactCandidate, elapsedSeconds);
+	}
+
+	private bool CanSeeEyeContactTarget(Vector3 origin, int candidate)
+	{
+		Vector3 toEyes = cachedGazes[candidate].EyeContactCenter - origin;
+		return !Physics.Raycast(origin, toEyes.normalized, out var hit, Mathf.Max(0f, toEyes.magnitude - 0.02f),
+				-5, QueryTriggerInteraction.Ignore) ||
+			hit.transform.IsChildOf(seating.members[candidate].transform) ||
+			(headTrackingRoot && hit.transform.IsChildOf(headTrackingRoot));
+	}
+
+	private void AcknowledgePresenterLook(int candidate, double elapsedSeconds)
+	{
+		if (!CanUseContextGaze || presentationFlow.Study == null)
 		{
-			RecordEyeContactProbe(num, flag5 ? "awaiting_dwell_or_held" : "listener_occupied", elapsedSeconds);
 			return;
 		}
-		AudienceGazeController.EyeContactStyle eyeContactStyle = audienceGazeController2.ChooseEyeContactStyle(presentationFlow.Study.Condition == "A", UnityEngine.Random.value);
-		RecordEyeContactProbe(num, eyeContactStyle.ToString(), elapsedSeconds);
-		if (eyeContactStyle != AudienceGazeController.EyeContactStyle.None)
+		AudienceGazeController gaze = cachedGazes[candidate];
+		bool canReciprocate = gaze && gaze.CanMeetPresenterGaze;
+		if (!eyeContactGate.Observe(candidate, canReciprocate, elapsedSeconds))
 		{
-			presentationFlow.SubmitLocalReactions(CreateEyeContactCommands(seating.members[num].AgentId, (float)elapsedSeconds, eyeContactStyle), "presenter_looked_at_listener", (Func<bool>)null);
+			RecordEyeContactProbe(candidate, canReciprocate ? "awaiting_dwell_or_held" : "listener_occupied", elapsedSeconds);
+			return;
 		}
+		AudienceGazeController.EyeContactStyle eyeContactStyle =
+			gaze.ChooseEyeContactStyle(presentationFlow.Study.Condition == "A", UnityEngine.Random.value);
+		if (eyeContactStyle == AudienceGazeController.EyeContactStyle.None)
+		{
+			// An available, reserved listener can briefly acknowledge the look without a nod or smile.
+			eyeContactStyle = AudienceGazeController.EyeContactStyle.GazeThenAway;
+		}
+		RecordEyeContactProbe(candidate, eyeContactStyle.ToString(), elapsedSeconds);
+		presentationFlow.SubmitLocalReactions(CreateEyeContactCommands(seating.members[candidate].AgentId,
+			(float)elapsedSeconds, eyeContactStyle), "presenter_looked_at_listener");
 	}
 
 	private void RecordEyeContactProbe(int candidate, string reason, double now, string occluder = null)
@@ -1989,6 +2084,14 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 		return (gazePromptTarget == GazePromptTarget.None) ? GazePromptTarget.Counter : gazePromptTarget;
 	}
 
+	private static bool IsRearwardHeading(Vector3 heading, Vector3 towardAudience)
+	{
+		Vector3 horizontalHeading = Vector3.ProjectOnPlane(heading, Vector3.up);
+		Vector3 horizontalAudience = Vector3.ProjectOnPlane(towardAudience, Vector3.up);
+		return horizontalHeading.sqrMagnitude >= .25f && horizontalAudience.sqrMagnitude > .01f &&
+			Vector3.Dot(horizontalHeading.normalized, horizontalAudience.normalized) <= -.174f;
+	}
+
 	private void UpdatePromptGazeReminder(bool tracked, GazePromptTarget target, bool seesAudience)
 	{
 		if (!presentationFlow || presentationFlow.Study == null)
@@ -1998,13 +2101,13 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 		double elapsedSeconds = presentationFlow.Clock.ElapsedSeconds;
 		bool flag = target != GazePromptTarget.None;
 		bool canKeepPresenterGazePrompt = presentationFlow.CanKeepPresenterGazePrompt;
-		bool canShowPresenterGazePrompt = target == GazePromptTarget.WallSlide
+		bool canShowPresenterGazePrompt = IsRearGaze(target)
 			? canKeepPresenterGazePrompt
 			: presentationFlow.CanShowPresenterGazePrompt;
 		promptGazeReminder.SetReadingTarget(target);
 		bool flag2 = target == GazePromptTarget.Script || target == GazePromptTarget.Counter;
 		bool recentPause = (flag2 & canShowPresenterGazePrompt & tracked & flag) && promptGazeReminder.WaitingForPause(elapsedSeconds) && presentationFlow.HasPresenterGazePromptSpeechPause;
-		string text = promptGazeReminder.Observe(elapsedSeconds, tracked, flag, seesAudience, canShowPresenterGazePrompt, canKeepPresenterGazePrompt, flag2, recentPause);
+		string text = promptGazeReminder.Observe(elapsedSeconds, tracked, target, seesAudience, canShowPresenterGazePrompt, canKeepPresenterGazePrompt, flag2, recentPause);
 		if (!canKeepPresenterGazePrompt && (bool)promptGazeVoice && promptGazeVoice.isPlaying)
 		{
 			promptGazeVoice.Stop();
@@ -2016,7 +2119,7 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 				int layer = (deskSlideSurface ? deskSlideSurface.gameObject.layer : gameObject.layer);
 				promptGazeCaption = CreatePromptGazeCaption(GetOrCreateCenteredGazeHud(layer));
 			}
-			if (text == "shown")
+			if (text is "shown" or "rear_escalated")
 			{
 				promptCaptionTarget = target;
 			}
@@ -2028,22 +2131,27 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 				string text2 = target switch
 				{
 					GazePromptTarget.DeskSlide => "←", 
-					GazePromptTarget.WallSlide => ArrowTowardAudience(), 
+					GazePromptTarget.WallSlide or GazePromptTarget.RearRoom => ArrowTowardAudience(),
 					_ => "↖", 
 				};
 				if (1 == 0)
 				{
 				}
 				string text3 = text2;
-				promptGazeLabel.text = RehearUiLocalization.Translate(target == GazePromptTarget.WallSlide
-					? "앞 슬라이드를 보면서\n청중도 바라봐 주세요"
+				bool strongRear = promptGazeReminder.StrongRearPrompt;
+				promptGazeLabel.text = RehearUiLocalization.Translate(strongRear
+					? "고개를 돌려 앞을 봐 주세요"
+					: IsRearGaze(target) ? "앞 슬라이드를 보면서\n청중도 바라봐 주세요"
 					: "청중도 바라보면서 발표해 주세요");
 				promptGazeArrow.text = text3;
 				float t = promptGazeReminder.AccentAmount(elapsedSeconds);
-				promptGazeArrow.color = Color.Lerp(new Color32(232, 239, 250, byte.MaxValue), new Color32(112, 184, byte.MaxValue, byte.MaxValue), t);
+				promptGazeArrow.color = strongRear ? new Color32(255, 196, 103, byte.MaxValue)
+					: Color.Lerp(new Color32(232, 239, 250, byte.MaxValue), new Color32(112, 184, byte.MaxValue, byte.MaxValue), t);
 				if ((bool)promptGazePanelMaterial)
 				{
-					Color color = Color.Lerp(new Color32(92, 96, 105, byte.MaxValue), new Color32(41, 148, byte.MaxValue, byte.MaxValue), t);
+					Color color = strongRear ? new Color32(255, 159, 61, byte.MaxValue)
+						: Color.Lerp(new Color32(92, 96, 105, byte.MaxValue), new Color32(41, 148, byte.MaxValue, byte.MaxValue), t);
+					promptGazePanelMaterial.SetFloat("_BorderWidth", strongRear ? 6f : 3f);
 					promptGazePanelMaterial.SetColor("_BorderColor", (QualitySettings.activeColorSpace == ColorSpace.Linear) ? color.linear : color);
 				}
 			}
@@ -2060,7 +2168,8 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 			}
 			presentationFlow.Study.Record(new StudyEvent
 			{
-				event_type = (promptGazeReminder.Visible ? "presenter_gaze_prompt_shown" : "presenter_gaze_prompt_dismissed"),
+				event_type = text == "rear_escalated" ? "presenter_gaze_prompt_escalated"
+					: promptGazeReminder.Visible ? "presenter_gaze_prompt_shown" : "presenter_gaze_prompt_dismissed",
 				time_sec = elapsedSeconds,
 				slide_index = presentationFlow.CurrentSlideIndex,
 				source = GazePromptSource(promptCaptionTarget),
@@ -2080,6 +2189,7 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 			GazePromptTarget.DeskSlide => "desk_slide", 
 			GazePromptTarget.Script => "podium_script", 
 			GazePromptTarget.Counter => "podium_counter", 
+			GazePromptTarget.RearRoom => "rear_room",
 			_ => "wall_slide", 
 		};
 		if (1 == 0)
@@ -2257,6 +2367,11 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 	private static float FaceHitDistance(Ray ray, Vector3 center)
 	{
 		return AudienceHeadHitDistance(ray, center, 0.12f, 0.26f, 0.49f);
+	}
+
+	private static float MutualGazeHeadHitDistance(Ray ray, Vector3 center)
+	{
+		return AudienceHeadHitDistance(ray, center, 0.18f, 0.35f, 0.86f);
 	}
 
 	private static float AudienceHeadHitDistance(Ray ray, Vector3 center, float scale, float minRadius, float maxRadius)
