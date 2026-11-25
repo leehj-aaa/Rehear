@@ -587,7 +587,9 @@ namespace Rehear.Evc.Audience
 			{
 				return BackchannelVocalCue.KeyPointComprehension;
 			}
-			if (trigger == "speech_point_understood" && command.layer == "Body" && selected_variation_id == "CT_01.comprehension_nod" && evcStateDto.E >= -0.2f && evcStateDto.C >= -0.1f)
+			if (trigger == "speech_point_understood" && command.layer == "Body" &&
+				(selected_variation_id is "CT_01.comprehension_nod" or "CT_01.stable_comprehension") &&
+				evcStateDto.E >= -0.2f && evcStateDto.C >= -0.1f)
 			{
 				return BackchannelVocalCue.FollowingComprehension;
 			}
@@ -609,6 +611,11 @@ namespace Rehear.Evc.Audience
 				return BackchannelVocalCue.RecheckHum;
 			}
 			if ((trigger == "considering_key_point" || trigger == "working_through_explanation") && selected_variation_id == "CT_05.trying_to_understand")
+			{
+				return BackchannelVocalCue.Confusion;
+			}
+			if (trigger == "working_through_explanation" && command.layer == "Body" &&
+				selected_variation_id == "EM_02.curious_head_tilt" && evcStateDto.E >= 0.1f && evcStateDto.C <= 0.1f)
 			{
 				return BackchannelVocalCue.Confusion;
 			}

@@ -467,15 +467,22 @@ namespace Rehear.Evc.Presentation
 
         public const double ComprehensionVocalMaxDelaySeconds = 2.2;
 
-        public string ComprehensionVocalBlock(string requestId, double playbackTime)
+        public string ComprehensionVocalBlock(string requestId, double playbackTime, bool allowContinuingPhrase = false)
         {
             if (Condition != "A") return null;
             if (string.IsNullOrEmpty(requestId) || !speechStepByRequest.TryGetValue(requestId, out int step) ||
                 !speechEndByStep.TryGetValue(step, out double speechEnd))
                 return "speech_boundary_unconfirmed";
-            if (latestRecognizedSpeechStep > step) return "appraisal_context_changed";
             if (playbackTime < speechEnd || playbackTime > speechEnd + ComprehensionVocalMaxDelaySeconds)
                 return "speech_backchannel_expired";
+            if (latestRecognizedSpeechStep > step)
+            {
+                // A streaming segment split can advance the step within the same unfinished phrase.
+                if (!allowContinuingPhrase || latestRecognizedSpeechStep != step + 1 ||
+                    boundaryCaptureByStep.ContainsKey(step))
+                    return "appraisal_context_changed";
+                return HasLiveComprehensionPause?.Invoke() == true ? null : "speech_boundary_unconfirmed";
+            }
 
             if (boundaryCaptureByStep.TryGetValue(step, out int captureEnd))
             {

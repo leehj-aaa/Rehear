@@ -2795,7 +2795,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 					PlaySkepticalHum(faceVariation, faceRequestId);
 					break;
 				case BackchannelVocalCue.Confusion:
-					PlayConfusionReaction(faceVariation, faceRequestId);
+					PlayConfusionReaction(faceVariation, faceRequestId, backchannelVocalCue);
 					break;
 				case BackchannelVocalCue.Realization:
 					if ((bool)realizationClip)
@@ -2981,7 +2981,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		}
 		if (liveSpeechVocal && studyClock != null)
 		{
-			string block = study.ComprehensionVocalBlock(target.vocalRequestId, studyClock.ElapsedSeconds);
+			string block = LiveSpeechVocalBlock(vocalCue, target.vocalRequestId);
 			if (CanWaitForVocalPause(block))
 				return;
 		}
@@ -3061,7 +3061,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 			ClearPendingComprehension("audience_speech_or_pause");
 			return;
 		}
-		string block = study.ComprehensionVocalBlock(pendingComprehensionVoice.vocalRequestId, studyClock.ElapsedSeconds);
+		string block = LiveSpeechVocalBlock(pendingComprehensionVoice.vocalCue, pendingComprehensionVoice.vocalRequestId);
 		if (Time.unscaledTimeAsDouble > pendingComprehensionUntil)
 		{
 			ClearPendingComprehension(block ?? "speech_backchannel_expired");
@@ -3156,10 +3156,14 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 
 	private static bool IsLiveSpeechVocal(BackchannelVocalCue cue, string variation) =>
 		IsComprehensionVocal(cue) || cue is BackchannelVocalCue.Approval or BackchannelVocalCue.SkepticalHum ||
-		(cue == BackchannelVocalCue.Confusion && IsQuestioningTilt(variation));
+		(cue == BackchannelVocalCue.Confusion && (IsQuestioningTilt(variation) || variation == "EM_02.curious_head_tilt"));
 
 	private static bool IsQuestioningTilt(string variation) =>
 		variation is "CT_05.confused_glance" or "CT_05.head_tilt_recheck" or "CT_05.trying_to_understand" or "RX_15.puzzled_tilt";
+
+	private string LiveSpeechVocalBlock(BackchannelVocalCue cue, string requestId) =>
+		study.ComprehensionVocalBlock(requestId, studyClock.ElapsedSeconds,
+			allowContinuingPhrase: IsComprehensionVocal(cue) || cue == BackchannelVocalCue.Confusion);
 
 	private static bool CanWaitForVocalPause(string block) =>
 		block is "speech_boundary_unconfirmed" or "presenter_resumed_or_mic_unavailable";
@@ -3167,7 +3171,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 	private bool WaitingForAppraisalPause(BackchannelVocalCue cue, string variation, string requestId)
 	{
 		if (study?.Condition == "A" && studyClock != null && IsLiveSpeechVocal(cue, variation))
-			return CanWaitForVocalPause(study.ComprehensionVocalBlock(requestId, studyClock.ElapsedSeconds));
+			return CanWaitForVocalPause(LiveSpeechVocalBlock(cue, requestId));
 		if (cue == BackchannelVocalCue.Realization && study?.Condition == "A" && studyClock != null)
 			return study.ComprehensionVocalBlock(requestId, studyClock.ElapsedSeconds) == "speech_boundary_unconfirmed";
 		int result;
@@ -3185,7 +3189,8 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 
 	private void PlayConfusionReaction(string variation, string requestId, BackchannelVocalCue cue = BackchannelVocalCue.Legacy)
 	{
-		bool flag = (bool)risingQuestionClip && IsQuestioningTilt(variation);
+		bool flag = (bool)risingQuestionClip && (IsQuestioningTilt(variation) ||
+			(cue == BackchannelVocalCue.Confusion && variation == "EM_02.curious_head_tilt"));
 		AudienceAnimationPlayer audienceAnimationPlayer = this;
 		AudioClip clip = (flag ? risingQuestionClip : ConfusionReactionClip);
 		float volume;
@@ -3224,7 +3229,11 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		}
 		bool flag5 = AudienceAnimationCatalog.IsReservedEvaluation(variation) || cue == BackchannelVocalCue.QuietCheck;
 		string text;
-		if (liveSpeechVocal || (flag && (IsComprehensionVocal(cue) || cue == BackchannelVocalCue.Realization)))
+		if (liveSpeechVocal)
+		{
+			text = LiveSpeechVocalBlock(cue, requestId);
+		}
+		else if (flag && (IsComprehensionVocal(cue) || cue == BackchannelVocalCue.Realization))
 		{
 			text = study.ComprehensionVocalBlock(requestId, num);
 		}
@@ -6336,7 +6345,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 			// Keep the same speech point eligible while the listener returns to their resting pose.
 			if (next == core && study?.Condition == "A" && IsLiveSpeechVocal(vocalCue, target.variation) &&
 				target.vocalRequestId != null && studyClock != null &&
-				CanWaitForVocalPause(study.ComprehensionVocalBlock(target.vocalRequestId, studyClock.ElapsedSeconds)))
+				CanWaitForVocalPause(LiveSpeechVocalBlock(vocalCue, target.vocalRequestId)))
 			{
 				ClearPendingComprehension("superseded_by_new_motion");
 				pendingComprehensionVoice = target;

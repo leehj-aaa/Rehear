@@ -27,7 +27,9 @@ namespace Rehear.Evc.Tests
     public sealed class EvcPipelineTests
     {
         [TestCase("speech_point_understood", "CT_01.comprehension_nod", .50f, -.20f, .40f, BackchannelVocalCue.FollowingComprehension)]
-        [TestCase("speech_point_understood", "CT_01.stable_comprehension", .50f, -.20f, .40f, BackchannelVocalCue.Silent)]
+        [TestCase("speech_point_understood", "CT_01.stable_comprehension", .22f, -.01f, .08f, BackchannelVocalCue.FollowingComprehension)]
+        [TestCase("working_through_explanation", "EM_02.curious_head_tilt", .13f, 0f, -.07f, BackchannelVocalCue.Confusion)]
+        [TestCase("during_speech", "EM_02.curious_head_tilt", .13f, 0f, -.07f, BackchannelVocalCue.Silent)]
         [TestCase("speech_point_key_understood", "CT_01.comprehension_nod", .50f, -.20f, .40f, BackchannelVocalCue.KeyPointComprehension)]
         [TestCase("support_followup_acknowledged", "CT_01.comprehension_nod", .50f, -.20f, .40f, BackchannelVocalCue.Silent)]
         [TestCase("utterance_boundary", "CT_04.clarity_recovery_01", .50f, .05f, .40f, BackchannelVocalCue.Comprehension)]
@@ -728,7 +730,10 @@ namespace Rehear.Evc.Tests
                 Assert.That(recorder.ComprehensionVocalBlock("speech-70", 104.65), Is.EqualTo("speech_backchannel_expired"));
                 Recognize(71, 103.26, "utterance_boundary", 24000);
                 Assert.That(recorder.ComprehensionVocalBlock("speech-70", 103.4), Is.EqualTo("appraisal_context_changed"));
+                Assert.That(recorder.ComprehensionVocalBlock("speech-70", 103.4, allowContinuingPhrase: true), Is.Null);
                 livePause = false;
+                Assert.That(recorder.ComprehensionVocalBlock("speech-70", 103.4, allowContinuingPhrase: true),
+                    Is.EqualTo("speech_boundary_unconfirmed"));
                 Assert.That(recorder.ComprehensionVocalBlock("speech-71", 103.7), Is.Null);
                 recorder.StartRound(2, "B", "test topic");
                 Assert.That(recorder.ComprehensionVocalBlock("speech-70", 104.65), Is.Null);
