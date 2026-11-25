@@ -2784,7 +2784,8 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		{
 			return;
 		}
-		if (faceVariation != null && faceAge >= 0.2f)
+		float faceVocalOnset = study?.Condition == "A" && IsLiveSpeechVocal(faceVocalCue, faceVariation) ? .08f : .2f;
+		if (faceVariation != null && faceAge >= faceVocalOnset)
 		{
 			BackchannelVocalCue backchannelVocalCue = faceVocalCue;
 			if (!WaitingForAppraisalPause(backchannelVocalCue, faceVariation, faceRequestId))
@@ -3047,7 +3048,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 	{
 		float volume = study != null ? .085f : voice.recoveryAudioCueTime > 0f ? .016f : .026f;
 		if (voice.vocalCue == BackchannelVocalCue.FollowingComprehension)
-			volume = .068f;
+			volume = study?.Condition == "A" ? .085f : .068f;
 		PlayQuietBackchannel(comprehensionClip, volume, ref nextComprehensionAudioTime,
 			voice.variation, voice.vocalRequestId, voice.vocalCue);
 	}
@@ -3120,7 +3121,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 
 	private void PlayApprovalHum(string variation, string requestId)
 	{
-		PlayQuietBackchannel(approvalClip, 0.047f, ref nextThinkingAudioTime, variation, requestId, BackchannelVocalCue.Approval);
+		PlayQuietBackchannel(approvalClip, study?.Condition == "A" ? 0.063f : 0.047f, ref nextThinkingAudioTime, variation, requestId, BackchannelVocalCue.Approval);
 	}
 
 	private static bool IsAppraisalVocal(BackchannelVocalCue cue, string variation)
@@ -3196,7 +3197,7 @@ public class AudienceAnimationPlayer : MonoBehaviour, IAudienceStateReceiver, IA
 		float volume;
 		if (flag)
 		{
-			volume = study?.Condition == "A" && cue == BackchannelVocalCue.Confusion ? 0.052f : 0.038f;
+			volume = study?.Condition == "A" && cue == BackchannelVocalCue.Confusion ? 0.065f : 0.038f;
 		}
 		else
 		{

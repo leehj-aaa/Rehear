@@ -376,6 +376,7 @@ namespace Rehear.Evc.Audience
 				num2 = 1;
 			}
 			bool flag8 = (byte)num2 != 0 || deliveryCue;
+			bool immediateContent = study?.Condition == "A" && IsImmediateContentBackchannel(text);
 			bool alignVerdict = text is "speech_point_approval" or "critical_content" or
 				"support_followup_acknowledged" or "support_followup_doubted" or "semantic_confusion" or "logical_contradiction";
 			string request_id = response.request_id;
@@ -415,8 +416,14 @@ namespace Rehear.Evc.Audience
 			{
 				speechPoint = 1;
 			}
-			HandleCommands(request_id, commands, independent: true, (byte)sustainedQuiet != 0, (byte)speechPoint != 0 || deliveryCue, text == "sustained_quiet_check" || text == "sustained_quiet_disengagement" || text == "sustained_quiet_rear_conversation", flag, flag2, flag4, flag8 || text == "sustained_quiet_check" || text == "sustained_quiet_rear_conversation", isCurrent, immediateLocalResponse: false, flag3, alignVerdict);
+			HandleCommands(request_id, commands, independent: true, (byte)sustainedQuiet != 0, (byte)speechPoint != 0 || deliveryCue || immediateContent, text == "sustained_quiet_check" || text == "sustained_quiet_disengagement" || text == "sustained_quiet_rear_conversation", flag, flag2, flag4, flag8 || immediateContent || text == "sustained_quiet_check" || text == "sustained_quiet_rear_conversation", isCurrent, immediateLocalResponse: false, flag3, alignVerdict);
 		}
+
+		internal static bool IsImmediateContentBackchannel(string trigger) =>
+			trigger is "speech_point_approval" or "speech_point_understood" or "speech_point_key_understood" or
+				"speech_point_key_follow" or "working_through_explanation" or "understanding_check_explanation" or
+				"semantic_confusion" or "critical_content" or "logical_contradiction" or
+				"support_followup_acknowledged" or "support_followup_doubted";
 
 		internal static bool IsRecordingPoint(string trigger)
 		{
@@ -586,6 +593,12 @@ namespace Rehear.Evc.Audience
 			if (trigger == "speech_point_key_understood" && command.layer == "Body" && selected_variation_id == "CT_01.comprehension_nod" && evcStateDto.E >= -0.2f && evcStateDto.C >= -0.25f)
 			{
 				return BackchannelVocalCue.KeyPointComprehension;
+			}
+			if (trigger == "followed_explanation" && command.layer == "Body" &&
+				(selected_variation_id is "ACT_09.note_taking" or "ACT_01.laptoptyping") &&
+				evcStateDto.E >= -0.2f && evcStateDto.C >= -0.1f)
+			{
+				return BackchannelVocalCue.FollowingComprehension;
 			}
 			if (trigger == "speech_point_understood" && command.layer == "Body" &&
 				(selected_variation_id is "CT_01.comprehension_nod" or "CT_01.stable_comprehension") &&

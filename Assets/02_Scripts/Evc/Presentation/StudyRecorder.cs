@@ -383,7 +383,7 @@ namespace Rehear.Evc.Presentation
             entry.mapping_rule_version = settings.mapping_rule_version;
             entry.animation_set_version = settings.animation_set_version;
             entry.log_schema_version = 3;
-            entry.backchannel_plan_version = "multimodal-v8";
+            entry.backchannel_plan_version = "multimodal-v9";
             entry.event_sequence = ++eventSequence;
             bool checkpoint = entry.event_type is "study_started" or "round_assigned" or "round_started" or
                 "finish_button_pressed" or "round_ended" or "study_ended";
