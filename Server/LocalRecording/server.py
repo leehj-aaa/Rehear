@@ -20,7 +20,7 @@ import types
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
-LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v153'
+LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v154'
 SHARED_POINT_REACTIONS = frozenset((
     'speech_point_approval', 'speech_point_key_understood', 'speech_point_key_follow',
     'support_followup_acknowledged', 'support_followup_doubted', 'critical_content',
@@ -127,7 +127,7 @@ def create_app(backend, *, live_evaluator=None):
     from slide_context import with_pdf_ocr, with_prepared_pdfs
     from study_finish import install as install_study_reports
     from study_appraisal import STUDY_STATE_VERSION, install_study_appraisal, salient_followed_point, supported_evidence
-    from strong_reactions import StrongReactions
+    from strong_reactions import HESITANT, StrongReactions
 
     if evaluator == 'jev' and not all(hasattr(AudienceReactionScheduler, setting) for setting in
             ('ENABLE_COMPREHENSION_NOD_DURING_SPEECH', 'CORE_SYNCHRONIZATION_WINDOW',
@@ -223,6 +223,7 @@ def create_app(backend, *, live_evaluator=None):
             self.last_critical_look = None
             self.last_authored_appraisal = float('-inf')
             self.last_confusion_tilt = ''
+            self.last_visible_recheck = (float('-inf'), '')
             self.last_scored_approval = (0, float('-inf'))
             self.last_content_reaction = (float('-inf'), None, None)
             self.pending_critical_appraisals = {}
@@ -706,13 +707,18 @@ def create_app(backend, *, live_evaluator=None):
                       getattr(metrics, 'comprehension_effort', False) and agent.state.C <= -.10)
             strained = (trigger == 'sustained_fast_speech' and agent.state.E >= -.10 and agent.state.C <= -.16)
             clear_difficulty = trigger == 'semantic_confusion' or effort or strained
-            if not clear_difficulty and trigger not in ('logical_contradiction', 'critical_content',
-                                                        'support_followup_doubted'):
-                return result
-            if now - self.last_authored_appraisal < 8.0:
+            evaluative_look = clear_difficulty or trigger in ('logical_contradiction', 'critical_content',
+                                                              'support_followup_doubted')
+            evaluative_look = evaluative_look and now - self.last_authored_appraisal >= 8.0
+            body = next((c for c in commands if c.layer == 'Body' and c.agent_id == agent.agent_id), None)
+            recheck = (trigger in ('sustained_fast_speech', 'understanding_check_explanation') and
+                       body is not None and body.selected_variation_id == 'CT_05.head_tilt_recheck' and
+                       evidence.step == self.last_publish_step and not evidence.is_quiet and
+                       0 <= now - evidence.context.client_time_s <= 1.45 and
+                       now - self.last_visible_recheck[0] >= 12.)
+            if not (recheck or evaluative_look):
                 return result
             boundary = evidence.context.utterance_position == 'utterance_boundary'
-            body = next((c for c in commands if c.layer == 'Body' and c.agent_id == agent.agent_id), None)
             face_basis = next((c for c in commands if c.layer == 'Face' and c.agent_id == agent.agent_id), None)
             if body is None and (not clear_difficulty or face_basis is None):
                 return result
@@ -720,7 +726,15 @@ def create_app(backend, *, live_evaluator=None):
 
             used = []
             variation, duration = '', 0.
-            if now - agent.cooldowns.get('authored_appraisal_body', float('-inf')) >= 20.0:
+            if recheck:
+                # The scheduler already identified a concrete check. Make that turn legible in VR.
+                last_variant = self.last_visible_recheck[1]
+                if (trigger == 'understanding_check_explanation' or last_variant == 'RX_15.puzzled_tilt') and (
+                        now - evidence.context.client_time_s <= 1.20 and last_variant != HESITANT):
+                    variation, duration = HESITANT, 5.8
+                else:
+                    variation, duration = 'RX_15.puzzled_tilt', 5.0
+            elif now - agent.cooldowns.get('authored_appraisal_body', float('-inf')) >= 20.0:
                 if trigger in ('logical_contradiction', 'critical_content') and agent.state.E < 0:
                     variation, duration = 'RX_16.double_take', 5.6
                 elif (boundary and agent.state.V <= 0 and trigger != 'semantic_confusion' and
@@ -746,18 +760,21 @@ def create_app(backend, *, live_evaluator=None):
                 body = replacement
                 decision.core_behavior = BehaviorChoice(behavior_id=behavior, variation_id=variation, probability=1.)
                 listener.action, listener.action_until = behavior, body.start_time + duration
-                agent.cooldowns['authored_appraisal_body'] = now
+                if evaluative_look:
+                    agent.cooldowns['authored_appraisal_body'] = now
+                if variation in ('RX_15.puzzled_tilt', HESITANT):
+                    self.last_visible_recheck = now, variation
                 used.append(body)
 
             if boundary and trigger == 'semantic_confusion' and body is not None:
                 self.last_confusion_tilt = body.selected_variation_id
 
             face_variant, face_action, face_duration = '', '', 0.
-            if ((clear_difficulty or not boundary and
+            if (evaluative_look and (clear_difficulty or not boundary and
                     (trigger != 'support_followup_doubted' or agent.state.C < .10)) and
                     now - agent.cooldowns.get('FX_14', float('-inf')) >= 20.0):
                 face_variant, face_action, face_duration = 'FX_14.puzzled_frown', 'face.puzzled_frown', 3.4
-            elif clear_difficulty and now - agent.cooldowns.get('FX_02', float('-inf')) >= 20.0:
+            elif evaluative_look and clear_difficulty and now - agent.cooldowns.get('FX_02', float('-inf')) >= 20.0:
                 face_variant, face_action, face_duration = 'FX_02.one_brow_doubt', 'face.questioning_brow', 2.0
 
             if face_variant:
@@ -780,7 +797,8 @@ def create_app(backend, *, live_evaluator=None):
                     commands.append(peer)
                     used.append(peer)
             if used:
-                self.last_authored_appraisal = now
+                if evaluative_look:
+                    self.last_authored_appraisal = now
                 self.last_evaluation_end = max(self.last_evaluation_end,
                     max(c.start_time + c.duration for c in used))
                 trace.mapping_rule_id = [c.selected_variation_id for c in commands]

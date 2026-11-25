@@ -169,6 +169,34 @@ class ReservedEvaluationTests(unittest.TestCase):
         self.assertEqual(len(writing), 1)
         self.assertNotIn(writing[0].agent_id, (body.agent_id, focus.agent_id))
 
+    def test_a_fresh_pace_recheck_can_use_a_visible_tilt_without_adding_another_reaction(self):
+        from odi.EVC.schema import AudienceState, SegmentContext, UnityCommand
+
+        self.reactions(speech_point='', recording_cue='')
+        scheduler = self.scheduler
+        first, second = list(scheduler.listeners.values())[:2]
+        for listener in (first, second):
+            listener.agent.state = AudienceState(E=.22, V=.02, C=.06)
+
+        def recheck(listener, step, now, capture_age=.50):
+            scheduler.last_publish_step = step
+            evidence = SimpleNamespace(step=step, is_quiet=False, metrics=SimpleNamespace(),
+                context=SegmentContext(client_time_s=now - capture_age, utterance_position='during_speech'))
+            original = UnityCommand(agent_id=listener.agent.agent_id, start_time=now, layer='Body',
+                action_id='body.head_tilt_recheck', duration=2.3, sync_group=uuid4(), selected_behavior_id='CT_05',
+                selected_variation_id='CT_05.head_tilt_recheck', priority=50, intensity=.96, blend_mode='override')
+            decision = SimpleNamespace(core_behavior=None)
+            trace = SimpleNamespace(intended_trigger='sustained_fast_speech', mapping_rule_id=[])
+            _, commands, _ = scheduler._apply_authored_appraisal(listener, evidence, now, (decision, [original], trace))
+            self.assertEqual(len(commands), 1)
+            self.assertLessEqual(commands[0].start_time, now + .12)
+            return commands[0].selected_variation_id
+
+        self.assertEqual(recheck(first, 8, 60.), 'RX_15.puzzled_tilt')
+        self.assertEqual(recheck(second, 9, 70.), 'CT_05.head_tilt_recheck')
+        self.assertEqual(recheck(second, 10, 75., capture_age=1.6), 'CT_05.head_tilt_recheck')
+        self.assertEqual(recheck(second, 11, 80.), 'RX_28.not_sure_wobble')
+
     def test_analytical_listener_weighs_well_supported_key_evidence(self):
         found = self.reactions(recording_cue='key_evidence', argument_strength=.60,
                                argument_relation='grounded', understood_point=True)
