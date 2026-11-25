@@ -7,14 +7,15 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'Builds/ServerReview/sushisite/sushi-fast'))
 from strong_reactions import (
     AGREE, CHUCKLE, DISAGREE, DISAPPOINTED, GRIN, HESITANT, IMPRESSED, INTERESTED,
-    NOTE_DOUBT, REALIZATION, RECOGNITION, SCOWL, SIDELONG_DOUBT, SKEPTICAL, TYPING_DOUBT, StrongReactions,
+    NOTE_DOUBT, PEER_FROWN, PEER_SCRUTINY, PEER_SMILE, REALIZATION, RECOGNITION, SCOWL,
+    SIDELONG_DOUBT, SKEPTICAL, TYPING_DOUBT, StrongReactions,
 )
 from odi.EVC.schema import AudienceState, SegmentContext, UnityCommand
 
 
-def member(slot, *, valence=0., clarity=.3, action=''):
+def member(slot, *, valence=0., clarity=.3, action='', expressivity=.50, responsiveness=.55, critical_bias=.50):
     return NS(agent=NS(agent_id=f"audience_{slot:02d}", state=AudienceState(E=.32, V=valence, C=clarity),
-                       profile=NS(critical_bias=.50)),
+                       profile=NS(critical_bias=critical_bias, expressivity=expressivity, responsiveness=responsiveness)),
               action=action, action_until=160. if action else 0., next_at=1.)
 
 
@@ -76,6 +77,48 @@ class StrongReactionTests(unittest.TestCase):
             scheduler = NS(last_publish_step=13, listeners={peer.agent.agent_id: peer})
             echo = StrongReactions().room_echo(scheduler, 100., [], negative=negative, body=False)
             self.assertEqual([command.selected_variation_id for command in echo], [expected])
+
+    def test_room_echo_gives_supporters_distinct_body_and_face_responses(self):
+        lean = member(1, valence=.25, responsiveness=.73)
+        expressive = member(2, valence=.20, expressivity=.68, responsiveness=.66)
+        reserved = member(3, valence=.06, expressivity=.31, critical_bias=.67)
+        opposed = member(4, valence=-.25, responsiveness=.74)
+        scheduler = NS(listeners={m.agent.agent_id: m for m in (lean, expressive, reserved, opposed)})
+
+        echo = StrongReactions().room_echo(scheduler, 100., [], negative=False, latest_start=101.)
+
+        self.assertEqual([(c.agent_id, c.layer, c.selected_variation_id) for c in echo], [
+            (lean.agent.agent_id, 'Body', INTERESTED),
+            (expressive.agent.agent_id, 'Face', IMPRESSED),
+            (reserved.agent.agent_id, 'Face', PEER_SCRUTINY),
+        ])
+        self.assertGreater(echo[1].intensity, echo[2].intensity)
+        self.assertTrue(echo[0].start_time < echo[1].start_time < echo[2].start_time <= 101.)
+
+    def test_skeptical_peers_keep_different_expressions_and_respect_the_deadline(self):
+        skeptical = member(1, valence=-.18, critical_bias=.66, responsiveness=.70)
+        uncertain = member(2, valence=-.02, critical_bias=.28, responsiveness=.52, action='ACT_09')
+        scheduler = NS(listeners={m.agent.agent_id: m for m in (skeptical, uncertain)})
+
+        echo = StrongReactions().room_echo(scheduler, 100., [], negative=True, body=False, latest_start=101.)
+        self.assertEqual([c.selected_variation_id for c in echo], [SIDELONG_DOUBT, PEER_FROWN])
+        self.assertEqual((uncertain.action, uncertain.action_until), ('ACT_09', 160.))
+
+        echo = StrongReactions().room_echo(scheduler, 100., [], negative=True, body=False, latest_start=100.7)
+        self.assertEqual([c.selected_variation_id for c in echo], [SIDELONG_DOUBT])
+
+    def test_room_echo_does_not_duplicate_a_peers_face_or_interrupt_recording(self):
+        smiling = member(1, valence=.03, expressivity=.35, responsiveness=.69)
+        typist = member(2, valence=.03, expressivity=.35, action='ACT_01')
+        scheduler = NS(listeners={m.agent.agent_id: m for m in (smiling, typist)})
+        policy = StrongReactions()
+        existing = [policy.command(smiling, PEER_SMILE, 100.)]
+
+        echo = policy.room_echo(scheduler, 100., existing, negative=False)
+
+        self.assertEqual([(c.agent_id, c.layer, c.selected_variation_id) for c in echo],
+                         [(typist.agent.agent_id, 'Face', PEER_SCRUTINY)])
+        self.assertEqual((typist.action, typist.action_until), ('ACT_01', 160.))
 
     def test_skepticism_requires_a_doubt_at_boundary_and_alternates(self):
         p = StrongReactions()

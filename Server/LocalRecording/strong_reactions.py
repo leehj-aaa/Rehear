@@ -42,7 +42,9 @@ MILD_APPROVAL = 'RX_11.approving_nod'
 MILD_SECONDS = {MILD_DOUBT: 6.4, MILD_APPROVAL: 4.6}
 PEER_FROWN = 'FX_14.puzzled_frown'
 PEER_SMILE = 'FX_06.faint_smile'
-FACE_SECONDS = {PEER_SMILE: 2.4}
+PEER_SCRUTINY = 'FX_08.brow_knit_focus'
+FACE_SECONDS = {PEER_SMILE: 2.4, PEER_FROWN: 2.8, PEER_SCRUTINY: 3.0}
+VERDICT_RESPONSE_MAX_AGE = 2.5
 # An ordinary accepting nod (RX_11/RX_12/EM_01/AL_01 from the scheduler) used to be one listener alone while a doubt
 # brought four or five: in five replayed talks approval was barely visible. Let the room answer it as well.
 ORDINARY_APPROVALS = {'RX_11', 'RX_12', 'RX_13', 'RX_14', 'EM_01', 'AL_01'}
@@ -84,7 +86,7 @@ class StrongReactions:
         return (now - self.last_variant.get((key, variant), float('-inf')) >= 40 and
                 now - self.last_strong.get(key, float('-inf')) >= 15)
 
-    def command(self, member, variant, at):
+    def command(self, member, variant, at, *, intensity=1.):
         body = variant in BODY_SECONDS or variant in MILD_SECONDS
         behavior, action = variant.split('.', 1)
         key = member.agent.agent_id
@@ -97,7 +99,7 @@ class StrongReactions:
         return UnityCommand(agent_id=key, start_time=at, layer='Body' if body else 'Face',
             action_id=('body.' if body else 'face.') + action, duration=duration,
             selected_variation_id=variant, selected_behavior_id=behavior, sync_group=uuid4(),
-            priority=70, intensity=1., blend_mode='override' if body else 'additive')
+            priority=70, intensity=intensity, blend_mode='override' if body else 'additive')
 
     def body_available(self, member, variant, now, was_recording=False, *, recording_review=False):
         return ((recording_review or not was_recording and not self.recording(member, now)) and
@@ -163,6 +165,7 @@ class StrongReactions:
         decision, commands, trace = result
         agent = listener.agent
         key, state, metrics, context = agent.agent_id, agent.state, evidence.metrics, evidence.context
+        latest_echo = context.client_time_s + VERDICT_RESPONSE_MAX_AGE
         trigger = trace.intended_trigger
         was_recording = current_action[0] in RECORDING and current_action[1] > now
         same_actor = [c for c in commands if c.agent_id == key]
@@ -232,7 +235,7 @@ class StrongReactions:
             # An ordinary accepting nod: the emphatic RX_22 path below is for grounded support only.
             # A listener the scheduler already added (a second nod or a reviewing look) counts as the body echo.
             echo = self.room_echo(scheduler, now, commands, negative=False,
-                                  body=not any(c.agent_id != key for c in commands))
+                                  body=not any(c.agent_id != key for c in commands), latest_start=latest_echo)
             if echo:
                 self.echo_step = evidence.step
                 self.focus_until = max(self.focus_until, now + FOCUS_SECONDS)
@@ -244,7 +247,7 @@ class StrongReactions:
                             rebuttal and bool(same_actor) and trigger in ('logical_contradiction', 'critical_content') or
                             assessed_fit and trigger in ('key_evidence', 'speech_point_approval')))
         if (evidence.is_quiet or evidence.step != scheduler.last_publish_step or
-                not 0 <= now - context.client_time_s <= 2.5):
+                not 0 <= now - context.client_time_s <= VERDICT_RESPONSE_MAX_AGE):
             return result
         applies_pending = self.approval_due(listener, evidence, now)
         applies_doubt = not applies_pending and self.doubt_due(listener, evidence, now)
@@ -385,14 +388,14 @@ class StrongReactions:
                         (m.agent.state.V <= -.12 if face == SCOWL else m.agent.state.C >= .05)),
                        key=lambda m: (not self.recording(m, now), m.next_at), default=None)
             first_echo = self.last_face_step.get(face) != evidence.step
-            if peer is not None and first_echo:
+            if peer is not None and first_echo and now + .37 <= latest_echo:
                 commands.append(self.command(peer, face, now + .37))
                 self.last_face_step[face] = evidence.step
                 peer_added = True
             if first_echo and variant in BODY_SECONDS and self.echo_step != evidence.step:
                 # The slow head shake is the room's strongest objection and stays the only body.
                 commands.extend(self.room_echo(scheduler, now, commands, negative=face == SCOWL,
-                                               body=variant != SLOW_SHAKE))
+                                               body=variant != SLOW_SHAKE, latest_start=latest_echo))
                 # Lets the scheduler keep these replies a beat apart instead of spacing them as separate events.
                 self.echo_step = evidence.step
                 self.last_face_step[face] = evidence.step
@@ -404,25 +407,64 @@ class StrongReactions:
             scheduler.last_evaluation_end = max(scheduler.last_evaluation_end, now + BODY_SECONDS.get(variant, 3.4))
         return decision, commands, trace
 
-    def room_echo(self, scheduler, now, commands, *, negative, body=True):
-        """Others answer the same verdict: one milder body and up to two milder faces, a beat apart."""
+    @staticmethod
+    def echo_face_variants(member, negative):
+        profile, state = member.agent.profile, member.agent.state
+        if negative:
+            if profile.critical_bias >= .46:
+                return SIDELONG_DOUBT, PEER_SCRUTINY, PEER_FROWN
+            return PEER_FROWN, PEER_SCRUTINY
+        if profile.critical_bias >= .56 and state.V < .15:
+            return PEER_SCRUTINY, PEER_SMILE
+        if profile.expressivity >= .50 and state.V >= .02:
+            return IMPRESSED, PEER_SMILE
+        if state.V >= .15:
+            return PEER_SMILE, IMPRESSED
+        return PEER_SMILE, PEER_SCRUTINY
+
+    def room_echo(self, scheduler, now, commands, *, negative, body=True, latest_start=float('inf')):
+        """Answer a shared point with different cues, fitted to each listener's state and style."""
         occupied = {c.agent_id for c in commands}
+        used = {c.selected_variation_id for c in commands}
         others = sorted((m for m in scheduler.listeners.values() if m.agent.agent_id not in occupied and
                          m.agent.state.E >= -.10 and (m.agent.state.V <= .04 if negative else m.agent.state.V >= -.04)),
-                        key=lambda m: (m.agent.state.V if negative else -m.agent.state.V, m.next_at))
+                        key=lambda m: (self.last_strong.get(m.agent.agent_id, float('-inf')),
+                                       -m.agent.profile.responsiveness, -m.agent.state.E, m.next_at))
         extra = []
-        mild = MILD_DOUBT if negative else MILD_APPROVAL
-        other_bodies = any(c.layer == 'Body' and not (c.selected_behavior_id or '').startswith('BL_') for c in commands[1:])
-        if body and not other_bodies:
-            peer = next((m for m in others if m.action_until <= now and self.body_available(m, mild, now) and
-                         (m.agent.profile.critical_bias >= .40 if negative else True)), None)
-            if peer is not None:
-                extra.append(self.command(peer, mild, now + .55))
-                occupied.add(peer.agent.agent_id)
-        echo = (SIDELONG_DOUBT if negative else IMPRESSED) if scheduler.last_publish_step % 2 else (
-            PEER_FROWN if negative else PEER_SMILE)
-        faces = [m for m in others if m.agent.agent_id not in occupied and self.available(m, echo, now)][:2]
-        extra.extend(self.command(member, echo, now + .62 + .25 * index) for index, member in enumerate(faces))
+        body_count = sum(c.layer == 'Body' and not (c.selected_behavior_id or '').startswith('BL_') for c in commands)
+        if body and body_count < 2:
+            for member in others:
+                profile, state = member.agent.profile, member.agent.state
+                at = now + .43 + .30 * (1 - profile.responsiveness)
+                if at > latest_start or member.action_until > now or (negative and profile.critical_bias < .40):
+                    continue
+                # A tentative reviewer wavers; a more convinced one leans back.
+                # An engaged supporter leans in, while a quieter one acknowledges with a nod.
+                if negative:
+                    variant = HESITANT if state.V > -.20 and state.C >= -.10 else MILD_DOUBT
+                else:
+                    variant = INTERESTED if state.V >= .12 and state.E >= .20 and INTERESTED not in used else MILD_APPROVAL
+                if variant in used or not self.body_available(member, variant, now):
+                    continue
+                extra.append(self.command(member, variant, at, intensity=.74 + .32 * profile.expressivity))
+                occupied.add(member.agent.agent_id)
+                break
+        faces = 0
+        for member in others:
+            if member.agent.agent_id in occupied:
+                continue
+            profile = member.agent.profile
+            at = now + .57 + .17 * (1 - profile.responsiveness) + .22 * faces
+            if at > latest_start:
+                continue
+            for variant in self.echo_face_variants(member, negative):
+                if variant not in used and self.available(member, variant, now):
+                    extra.append(self.command(member, variant, at, intensity=.70 + .42 * profile.expressivity))
+                    used.add(variant)
+                    faces += 1
+                    break
+            if faces == 2:
+                break
         return extra
 
     def humor(self, scheduler, now, result):
