@@ -1340,7 +1340,7 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 		if ((bool)requestedPhotoPlayer && requestedPhotoPlayer.SlidePhotoCount != requestedPhotoCount)
 		{
 			photographedSlides.Add(requestedPhotoSlide);
-			nextRoomPhoto = presentationFlow.Clock.ElapsedSeconds + 6.0;
+			nextRoomPhoto = presentationFlow.Clock.ElapsedSeconds + 5.0;
 			presentationFlow.Study?.Record(new StudyEvent
 			{
 				event_type = "slide_photo_captured",
@@ -1370,16 +1370,13 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 		{
 			return;
 		}
-		double minimumVisible = slide == 0 ? 8.0 : 2.0;
-		const double imagePhotoWindow = 22.0;
-		double slideVisibleSeconds = presentationFlow.SlideVisibleSeconds;
-		bool imageLed = elapsedSeconds >= slidePhotoUntil && presentationFlow.CanStartImageLedPhoto &&
-			slideVisibleSeconds >= minimumVisible && slideVisibleSeconds < minimumVisible + imagePhotoWindow;
-		if (elapsedSeconds >= slidePhotoUntil && !imageLed)
+		bool imageLed = presentationFlow.CanStartImageLedPhoto;
+		double minimumVisible = imageLed ? (slide == 0 ? 4.0 : 1.5) : (slide == 0 ? 6.0 : 3.5);
+		bool explainedVisual = elapsedSeconds < slidePhotoUntil;
+		if (!explainedVisual && presentationFlow.SlideVisibleSeconds < minimumVisible)
 		{
 			return;
 		}
-		double val = imageLed ? elapsedSeconds + minimumVisible + imagePhotoWindow - slideVisibleSeconds : slidePhotoUntil;
 		foreach (AudienceAnimationPlayer presentationPlayer in presentationPlayers)
 		{
 			if ((bool)presentationPlayer && presentationPlayer.HasSlidePhoto)
@@ -1420,7 +1417,7 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 				}, imageLed ? "image_led_slide_photo" : "important_visual_slide_photo", () =>
 					player && player.CanPhotographSlide && presentationFlow.CanStartSlidePhoto &&
 					presentationFlow.CurrentSlideIndex == slide && wallSlideImage && wallSlideImage.isActiveAndEnabled &&
-					wallSlideImage.texture && presentationFlow.Clock.ElapsedSeconds < val);
+					wallSlideImage.texture && !photographedSlides.Contains(slide));
 				nextPhotoListener = (num3 + 1) % members.Length;
 				break;
 			}

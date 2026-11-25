@@ -690,7 +690,7 @@ namespace Rehear.Evc.Tests
         }
 
         [Test]
-        public void ComprehensionVocal_ExpiresAtTheOriginalClauseAndCannotFollowResumedSpeech()
+        public void ComprehensionVocal_UsesAFreshPauseWithinTheOriginalClauseDeadline()
         {
             using var recorder = new StudyRecorder(StudyRecorder.TestParticipantId,
                 new StudyEvent { task_duration_sec = 60 }, null);
@@ -716,9 +716,12 @@ namespace Rehear.Evc.Tests
                 Assert.That(recorder.ComprehensionVocalBlock("speech-53", 79.4), Is.EqualTo("speech_boundary_unconfirmed"));
                 livePause = true;
                 Assert.That(recorder.ComprehensionVocalBlock("speech-53", 79.99), Is.Null);
-                Assert.That(recorder.ComprehensionVocalBlock("speech-53", 80.75), Is.EqualTo("speech_backchannel_expired"));
+                Assert.That(recorder.ComprehensionVocalBlock("speech-53", 81.10), Is.EqualTo("speech_backchannel_expired"));
                 presenterResumed = true;
+                livePause = false;
                 Assert.That(recorder.ComprehensionVocalBlock("speech-53", 80.03), Is.EqualTo("presenter_resumed_or_mic_unavailable"));
+                livePause = true;
+                Assert.That(recorder.ComprehensionVocalBlock("speech-53", 80.75), Is.Null);
                 presenterResumed = false;
 
                 Recognize(70, 102.05, "during_speech", 16000);

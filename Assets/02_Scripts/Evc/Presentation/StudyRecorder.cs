@@ -465,7 +465,7 @@ namespace Rehear.Evc.Presentation
                 !boundaryCaptureByStep.ContainsKey(step);
         }
 
-        public const double ComprehensionVocalMaxDelaySeconds = 1.5;
+        public const double ComprehensionVocalMaxDelaySeconds = 2.2;
 
         public string ComprehensionVocalBlock(string requestId, double playbackTime)
         {
@@ -478,9 +478,17 @@ namespace Rehear.Evc.Presentation
                 return "speech_backchannel_expired";
 
             if (boundaryCaptureByStep.TryGetValue(step, out int captureEnd))
-                return HasPresenterResumed?.Invoke(captureEnd) == false ? null : "presenter_resumed_or_mic_unavailable";
-            if (speechCaptureByStep.TryGetValue(step, out captureEnd) && HasPresenterResumed?.Invoke(captureEnd) == false)
-                return HasLiveComprehensionPause?.Invoke() == true ? null : "speech_boundary_unconfirmed";
+            {
+                if (HasPresenterResumed?.Invoke(captureEnd) == false || HasLiveComprehensionPause?.Invoke() == true)
+                    return null;
+                return "presenter_resumed_or_mic_unavailable";
+            }
+            if (speechCaptureByStep.TryGetValue(step, out captureEnd))
+            {
+                if (HasLiveComprehensionPause?.Invoke() == true) return null;
+                return HasPresenterResumed?.Invoke(captureEnd) == false ? "speech_boundary_unconfirmed" :
+                    "presenter_resumed_or_mic_unavailable";
+            }
             return "presenter_resumed_or_mic_unavailable";
         }
 

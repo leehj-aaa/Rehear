@@ -587,7 +587,7 @@ namespace Rehear.Evc.Audience
 			{
 				return BackchannelVocalCue.KeyPointComprehension;
 			}
-			if (trigger == "speech_point_understood" && command.layer == "Body" && selected_variation_id == "CT_01.comprehension_nod" && evcStateDto.E >= -0.05f && evcStateDto.C >= 0.05f)
+			if (trigger == "speech_point_understood" && command.layer == "Body" && selected_variation_id == "CT_01.comprehension_nod" && evcStateDto.E >= -0.2f && evcStateDto.C >= -0.1f)
 			{
 				return BackchannelVocalCue.FollowingComprehension;
 			}
