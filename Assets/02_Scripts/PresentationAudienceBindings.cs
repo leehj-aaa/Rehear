@@ -356,7 +356,9 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 
 		public string ConfirmedThrough;
 
-		public bool IsClarification => Cue == "clarify";
+		public bool IsInvitedQuestion => Cue == "invite_question";
+
+		public bool IsClarification => Cue == "clarify" || IsInvitedQuestion;
 
 		public double Deadline
 		{
@@ -2820,14 +2822,14 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 			UsedWavFallback = usedWavFallback,
 			SlideIndex = ((latestSpeech.RequestId == requestId) ? latestSpeech.SlideIndex : presentationFlow.CurrentSlideIndex)
 		};
-		if ((liveReply.IsClarification && (elapsedSeconds < nextClarificationTime || clarificationAnswer != null)) || (clarificationAnswer != null && (bool)clarificationAnswer.Acknowledgment))
+		if ((liveReply.IsClarification && ((!liveReply.IsInvitedQuestion && elapsedSeconds < nextClarificationTime) || clarificationAnswer != null)) || (clarificationAnswer != null && (bool)clarificationAnswer.Acknowledgment))
 		{
 			return;
 		}
-		if (!liveReply.IsClarification)
+		if (!liveReply.IsClarification || liveReply.IsInvitedQuestion)
 		{
 			LiveReply liveReply2 = currentReply;
-			if (liveReply2 != null && liveReply2.IsClarification && !liveReply2.ReservedTurn)
+			if (liveReply2 != null && liveReply2.IsClarification && !liveReply2.IsInvitedQuestion && !liveReply2.ReservedTurn)
 			{
 				EndLiveReply("presenter_invited_reply");
 			}
@@ -2851,7 +2853,7 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 			return;
 		}
 		currentReply = liveReply;
-		if (!liveReply.IsClarification)
+		if (!liveReply.IsClarification || liveReply.IsInvitedQuestion)
 		{
 			StartLiveReplyRequest(liveReply, elapsedSeconds);
 		}
@@ -2859,8 +2861,9 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 
 	private void StartLiveReplyRequest(LiveReply reply, double now)
 	{
-		string appraiser = ((!reply.IsClarification) ? null : presentationFlow.Study?.AppraisingListenerForSpeech(reply.RequestId));
-		if (reply.IsClarification && appraiser == null && now - reply.Received < 0.3)
+		bool spontaneousClarification = reply.IsClarification && !reply.IsInvitedQuestion;
+		string appraiser = spontaneousClarification ? presentationFlow.Study?.AppraisingListenerForSpeech(reply.RequestId) : null;
+		if (spontaneousClarification && appraiser == null && now - reply.Received < 0.3)
 		{
 			return;
 		}

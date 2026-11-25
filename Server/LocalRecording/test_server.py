@@ -669,6 +669,54 @@ class RecordingServerTests(unittest.TestCase):
                     result = evaluator.evaluate({'latest_speech': latest, 'recent_segment_notes': list(history),
                                                  'utterance_position': position, 'speech_metrics': {'avg_confidence': recognition}})
                     self.assertEqual(result.short_reason, 'live_question:open_question' if should_reply else '')
+            invited = evaluator.evaluate({'latest_speech': '질문 있으시면은 자유롭.',
+                                          'utterance_position': 'during_speech',
+                                          'speech_metrics': {'avg_confidence': .90}})
+            self.assertIn('live_question:invite_question', invited.short_reason.split('|'))
+
+    def test_explicit_invitation_is_distinct_from_direct_and_reported_questions(self):
+        from jev_provider import invites_audience_questions
+
+        for invitation in ('혹시 질문 있으신가요?', '질문 있으시면은 자유롭.', 'Any questions?', '各位有问题吗？'):
+            self.assertTrue(invites_audience_questions(invitation), invitation)
+        self.assertTrue(invites_audience_questions('있으신가요?', ('그럼 혹시 질문이.',)))
+        for statement in ('추천 알고리즘을 아시나요?', '질문이 없으시다면 넘어가겠습니다.',
+                          '설문에는 질문이 있으신가요를 넣었습니다.', '질문이 있으시면 조교에게 연락하세요.'):
+            self.assertFalse(invites_audience_questions(statement), statement)
+
+    def test_invited_question_is_grounded_in_preceding_spoken_claim(self):
+        from fastapi import FastAPI
+        from unittest.mock import AsyncMock
+
+        from live_audience_reply import LiveAudienceReply
+        from live_clarification import install_clarification
+
+        async def run():
+            session, source = uuid4(), uuid4()
+            prior = '두 그룹의 반응 빈도를 비교했습니다.'
+            response = SimpleNamespace(step=2, evaluation=SimpleNamespace(short_reason='live_question:invite_question'),
+                                       latest_speech='질문 있으시면은 자유롭.', current_slide_index=1, accepted_client_time_s=20)
+            record = SimpleNamespace(step=2, presentation_status='running', request_cache={source: response},
+                                     slides=[], transcript_segments=[
+                                         SimpleNamespace(step=1, client_time_s=14, text=prior, slide_index=0)])
+            app = FastAPI()
+            speech = LiveAudienceReply('fixture-key')
+            speech.client = None
+            speech.synthesize = AsyncMock(return_value=b'\x20\x10' * 1600)
+            routes = SimpleNamespace(session_store=SimpleNamespace(get_authorized_session=AsyncMock(return_value=record)),
+                                     _required_token=lambda token: token, _http_error=lambda error: error)
+            install_clarification(app, routes, speech)
+            path = f'/odi/xreal_rehear/evc/sessions/{session}/live-clarification/{source}?actor=M01'
+            question = '반응 빈도는 어떤 기준으로 세셨나요?'
+            with patch('live_clarification.decide', new_callable=AsyncMock) as draft:
+                draft.return_value = ('{"anchor":"' + prior + '","reference":"반응 빈도","question":"' + question + '"}')
+                async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url='http://test') as client:
+                    result = await client.post(path, headers={'X-EVC-Session-Token': 'fixture-token'})
+                self.assertEqual(result.status_code, 200)
+                self.assertEqual(draft.await_args.args[2]['latest_speech'], prior)
+                self.assertEqual(speech.synthesize.await_args.args[-1], question)
+
+        asyncio.run(run())
 
     def test_grounded_contradiction_selects_one_visible_reaction(self):
         from types import SimpleNamespace

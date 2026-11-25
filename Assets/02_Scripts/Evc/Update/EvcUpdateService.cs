@@ -433,6 +433,7 @@ namespace Rehear.Evc.Update
 						case "live_question:audio_check":
 						case "live_question:simple_ack":
 						case "live_question:open_question":
+						case "live_question:invite_question":
 							num2 = 1;
 							break;
 						}

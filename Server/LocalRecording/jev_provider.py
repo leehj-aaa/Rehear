@@ -206,6 +206,7 @@ SLIDE_CONFUSION_QUESTION = {
 }
 QUESTION_CUE = 'live_question:'
 CLARIFICATION_CUE = 'clarify'
+INVITED_QUESTION_CUE = 'invite_question'
 QUESTION_INTENT_THRESHOLD = .82
 ADDRESSED_QUESTION_INTENT_THRESHOLD = .74
 DIRECT_LISTENER_QUESTION_INTENT_THRESHOLD = .65
@@ -239,6 +240,26 @@ _QUESTION_ZH = re.compile(r'(?:吗|呢|对不对|是不是|有没有|可不可�
                           r'怎么|为什么|什么|谁|哪[里个些]|多少|几[个人项次种]')
 _PERMISSION_ZH = re.compile(r'(?:能|可以|能不能|可不可以|要不要)(?:开始|继续|接着讲|进入下一部分)(?:吗|了吧)?$')
 _ROOM_ADDRESS_ZH = re.compile(r'大家|各位|你们|在座的')
+_QUESTION_INVITATION = re.compile(
+    r'^(?:(?:그럼|혹시|마지막으로|이제|여러분|그리고)[,，]?\s*)*'
+    r'(?:질문(?:이|은)?\s*(?:혹시\s*)?'
+    r'(?:있으(?:신가요|실까요|십니까|세요)|있(?:나요|어요|습니까))\s*[.?？!。…]*$'
+    r'|질문(?:이|은)?\s*(?:있으시면(?:은)?|있다면)'
+    r'(?:\s*(?:자유롭|편하|말씀|물어|질문).*|\s*[.?？!。…]*)$'
+    r'|질문(?:을|도)?\s*(?:받겠습니다|해주세요|해 주세요|해주시면 됩니다)\s*[.?？!。…]*$)'
+    r'|^(?:(?:now|so|finally)[, ]+)*(?:any questions|(?:do|does) (?:you|anyone) have any questions)'
+    r'\s*[.?!]*$|^(?:(?:现在|最后|请问|大家|各位)[，, ]*)*(?:有(?:什么|没有)?问题吗|欢迎提问|请提问)'
+    r'\s*[.。?？!！]*$', re.IGNORECASE
+)
+
+
+def invites_audience_questions(latest, fragments=()):
+    text = ' '.join(latest.split())
+    if _QUESTION_INVITATION.fullmatch(text):
+        return True
+    if fragments and fragments[-1].rstrip(' .。').endswith(('질문', '질문이', '질문은')):
+        return bool(_QUESTION_INVITATION.fullmatch(f"{fragments[-1].rstrip(' .。')} {text}"))
+    return False
 
 
 def is_question_tail(text):
@@ -853,8 +874,9 @@ class JevEvaluation:
         if joined_question:
             state['reconstructed_listener_question'] = joined_question
         wh_fragment = addressed_wh_fragment(latest, fragments)
-        complete_question = has_current_question(latest, fragments)
-        questions = QUESTIONS if complete_question else {
+        question_invitation = invites_audience_questions(latest, fragments)
+        complete_question = question_invitation or has_current_question(latest, fragments)
+        questions = QUESTIONS if complete_question and not question_invitation else {
             key: rubric for key, rubric in QUESTIONS.items() if key != 'audience_question'
         }
         if history:
@@ -996,7 +1018,10 @@ class JevEvaluation:
                         state.get('assembled_from_captures') and evidence == 'completed_content'):
                     slide_attention = True
             question = 'no_answer_expected'
-            if complete_question and not repeated and 'audience_question' in answers:
+            if question_invitation and not repeated and recognition >= .72:
+                question = INVITED_QUESTION_CUE
+                cue = '|'.join(filter(None, (cue, QUESTION_CUE + question)))
+            elif complete_question and not repeated and 'audience_question' in answers:
                 choice, probabilities, confidence = _choice(answers['audience_question'], QUESTION_CRITERIA)
                 threshold = QUESTION_INTENT_THRESHOLD
                 if choice == 'open_question':
