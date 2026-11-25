@@ -440,8 +440,10 @@ class StrongReactions:
                     variant = HESITANT if state.V > -.20 and state.C >= -.10 else MILD_DOUBT
                 if not self.body_available(member, variant, now):
                     continue
-                focused = (not negative and profile.critical_bias >= .56 and state.V >= .15 and
-                           state.C >= .08 and self.available(member, PEER_SCRUTINY, now))
+                # The point already passed the room's approval gate. A thoughtful peer can assent mildly
+                # while still weighing the evidence, provided they followed it and are not opposed.
+                focused = (not negative and profile.critical_bias >= .48 and state.V >= -.025 and
+                           state.C >= 0. and self.available(member, PEER_SCRUTINY, now))
                 nod = self.command(member, variant, at, intensity=.74 + .32 * profile.expressivity)
                 extra.append(nod)
                 if focused:

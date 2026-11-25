@@ -79,7 +79,7 @@ class StrongReactionTests(unittest.TestCase):
             self.assertEqual([command.selected_variation_id for command in echo], [expected])
 
     def test_room_echo_gives_supporters_a_nod_and_positive_faces_with_individual_timing(self):
-        nodding = member(1, valence=.25, responsiveness=.73)
+        nodding = member(1, valence=.25, critical_bias=.40, responsiveness=.73)
         expressive = member(2, valence=.20, expressivity=.68, responsiveness=.66)
         reserved = member(3, valence=.06, expressivity=.31, critical_bias=.67)
         opposed = member(4, valence=-.25, responsiveness=.74)
@@ -108,7 +108,7 @@ class StrongReactionTests(unittest.TestCase):
         self.assertEqual([c.selected_variation_id for c in echo], [SIDELONG_DOUBT])
 
     def test_focused_assent_is_synchronized_with_the_same_listeners_nod(self):
-        focused = member(1, valence=.24, critical_bias=.67, responsiveness=.72)
+        focused = member(1, valence=-.02, clarity=.04, critical_bias=.50, responsiveness=.72)
         smiling = member(2, valence=.12, expressivity=.35)
         scheduler = NS(listeners={m.agent.agent_id: m for m in (focused, smiling)})
         nod, brow, smile = StrongReactions().room_echo(scheduler, 100., [], negative=False)
@@ -125,7 +125,7 @@ class StrongReactionTests(unittest.TestCase):
     def test_approval_can_repeat_a_nod_and_smile_without_interrupting_recording(self):
         lead = member(1, valence=.16, expressivity=.36)
         smiling = member(2, valence=.03, expressivity=.35, responsiveness=.69)
-        nodding = member(3, valence=.30, expressivity=.58, responsiveness=.72)
+        nodding = member(3, valence=.30, critical_bias=.40, expressivity=.58, responsiveness=.72)
         typist = member(4, valence=.03, expressivity=.35, action='ACT_01')
         scheduler = NS(listeners={m.agent.agent_id: m for m in (lead, smiling, nodding, typist)})
         policy = StrongReactions()
