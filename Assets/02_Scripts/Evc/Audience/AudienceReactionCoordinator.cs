@@ -1101,9 +1101,15 @@ namespace Rehear.Evc.Audience
 			commands.Sort((UnityCommandDto left, UnityCommandDto right) => right.priority.CompareTo(left.priority));
 			HashSet<string> touchedLayers = new HashSet<string>(StringComparer.Ordinal);
 			double recordingEnd = default;
+			bool approvalNodAccepted = false;
 			for (int index2 = 0; index2 < commands.Count; index2++)
 			{
 				UnityCommandDto command7 = commands[index2];
+				if (command7.action_id == "face.focused_assent" && !approvalNodAccepted)
+				{
+					RecordCommand(requestId, command7, "approval_nod_not_played");
+					continue;
+				}
 				string layerKey = command7.agent_id + "|" + command7.layer;
 				if (command7.layer == "Body")
 				{
@@ -1133,6 +1139,7 @@ namespace Rehear.Evc.Audience
 					EvcSafeDiagnostics.CommandDropped(requestId, command7.agent_id, command7.layer, reason);
 					continue;
 				}
+				approvalNodAccepted |= command7.layer == "Body" && command7.selected_variation_id == "RX_11.approving_nod";
 				RecordCommand(requestId, command7, null);
 				if (study != null && IsVisibleMotion(command7) && !IsContextualFace(command7))
 				{

@@ -440,7 +440,15 @@ class StrongReactions:
                     variant = HESITANT if state.V > -.20 and state.C >= -.10 else MILD_DOUBT
                 if not self.body_available(member, variant, now):
                     continue
-                extra.append(self.command(member, variant, at, intensity=.74 + .32 * profile.expressivity))
+                focused = (not negative and profile.critical_bias >= .56 and state.V >= .15 and
+                           state.C >= .08 and self.available(member, PEER_SCRUTINY, now))
+                nod = self.command(member, variant, at, intensity=.74 + .32 * profile.expressivity)
+                extra.append(nod)
+                if focused:
+                    # Worn with the nod, the knitted brow signals concentrated assent.
+                    expression = self.command(member, PEER_SCRUTINY, at, intensity=.60 + .22 * profile.expressivity)
+                    extra.append(expression.model_copy(update={'action_id': 'face.focused_assent',
+                        'duration': 2.1, 'sync_group': nod.sync_group, 'priority': nod.priority - 1}))
                 occupied.add(member.agent.agent_id)
                 break
         faces = 0

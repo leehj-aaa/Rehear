@@ -7,7 +7,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'Builds/ServerReview/sushisite/sushi-fast'))
 from strong_reactions import (
     AGREE, CHUCKLE, DISAGREE, DISAPPOINTED, GRIN, HESITANT, IMPRESSED, INTERESTED,
-    MILD_APPROVAL, NOTE_DOUBT, PEER_FROWN, PEER_SMILE, REALIZATION, RECOGNITION, SCOWL,
+    MILD_APPROVAL, NOTE_DOUBT, PEER_FROWN, PEER_SCRUTINY, PEER_SMILE, REALIZATION, RECOGNITION, SCOWL,
     SIDELONG_DOUBT, SKEPTICAL, TYPING_DOUBT, StrongReactions,
 )
 from odi.EVC.schema import AudienceState, SegmentContext, UnityCommand
@@ -106,6 +106,21 @@ class StrongReactionTests(unittest.TestCase):
 
         echo = StrongReactions().room_echo(scheduler, 100., [], negative=True, body=False, latest_start=100.7)
         self.assertEqual([c.selected_variation_id for c in echo], [SIDELONG_DOUBT])
+
+    def test_focused_assent_is_synchronized_with_the_same_listeners_nod(self):
+        focused = member(1, valence=.24, critical_bias=.67, responsiveness=.72)
+        smiling = member(2, valence=.12, expressivity=.35)
+        scheduler = NS(listeners={m.agent.agent_id: m for m in (focused, smiling)})
+        nod, brow, smile = StrongReactions().room_echo(scheduler, 100., [], negative=False)
+
+        self.assertEqual(nod.selected_variation_id, MILD_APPROVAL)
+        self.assertEqual((brow.action_id, brow.selected_variation_id), ('face.focused_assent', PEER_SCRUTINY))
+        self.assertEqual((brow.agent_id, brow.start_time, brow.sync_group), (nod.agent_id, nod.start_time, nod.sync_group))
+        self.assertLess(brow.priority, nod.priority)
+        self.assertEqual(smile.selected_variation_id, PEER_SMILE)
+
+        faces = StrongReactions().room_echo(scheduler, 100., [], negative=False, body=False)
+        self.assertNotIn('face.focused_assent', [c.action_id for c in faces])
 
     def test_approval_can_repeat_a_nod_and_smile_without_interrupting_recording(self):
         lead = member(1, valence=.16, expressivity=.36)
