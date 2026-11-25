@@ -164,6 +164,19 @@ def has_composed_visual(page, image_info, text, line_count):
         return False
     crops = {tuple(Rect(item['bbox']) & bounds) for item in image_info}
     crops = sorted((Rect(box) for box in crops), key=lambda box: -box.get_area())
+    # Some PDF exporters split a collage or diagram into many small image objects.
+    # Count their visible union so overlapping masks do not inflate the coverage.
+    tiles = [box for box in crops
+             if .006 <= box.get_area() / page_area < .14
+             and box.width >= .025 * bounds.width and box.height >= .025 * bounds.height]
+    if len(tiles) >= 6 and line_count <= 18:
+        columns, rows = 32, 18
+        xs = [bounds.x0 + (col + .5) * bounds.width / columns for col in range(columns)]
+        ys = [bounds.y0 + (row + .5) * bounds.height / rows for row in range(rows)]
+        covered = sum(any(box.x0 <= x <= box.x1 and box.y0 <= y <= box.y1 for box in tiles)
+                      for y in ys for x in xs)
+        if covered >= .24 * columns * rows:
+            return True
     display = None
     panels = []
     for box in crops:
@@ -191,6 +204,9 @@ def has_composed_visual(page, image_info, text, line_count):
         textured = contrast >= 64 and dominance <= .68 and edges >= .03
         vivid_subject = vivid >= .14 and contrast >= 37 and edges >= .016
         if line_count <= 16 and area >= .22 and (textured or vivid_subject):
+            return True
+        if (line_count <= 14 and area >= .10 and textured and edges >= .08
+                and box.width >= .23 * bounds.width and box.height >= .22 * bounds.height):
             return True
         if textured:
             panels.append(box)

@@ -37,6 +37,25 @@ class SlidePhotoLayoutTest(unittest.TestCase):
             page.insert_image(pymupdf.Rect(390, 95, 665, 410), pixmap=self.detailed_panel(), keep_proportion=False)
             self.assertTrue(has_composed_visual(page, page.get_image_info(), 'Prototype with annotations', 16))
 
+    def test_tiled_images_count_as_one_visual_when_they_cover_the_slide(self):
+        for tile_gap, expected in ((95, True), (3, False)):
+            with self.subTest(tile_gap=tile_gap), pymupdf.open() as deck:
+                page = deck.new_page(width=800, height=450)
+                for row in range(3):
+                    for column in range(4):
+                        left = 80 + column * tile_gap
+                        top = 60 + row * tile_gap
+                        page.insert_image(pymupdf.Rect(left, top, left + 88, top + 85),
+                                          pixmap=self.detailed_panel(), keep_proportion=False)
+                self.assertEqual(expected, has_composed_visual(page, page.get_image_info(), 'Visual examples', 11))
+
+    def test_a_detailed_medium_image_can_trigger_a_photo(self):
+        with pymupdf.open() as deck:
+            page = deck.new_page(width=800, height=450)
+            page.insert_image(pymupdf.Rect(350, 100, 647, 237),
+                              pixmap=self.detailed_panel(), keep_proportion=False)
+            self.assertTrue(has_composed_visual(page, page.get_image_info(), 'Image with caption', 9))
+
     def test_result_callouts_need_a_visible_finding(self):
         for heading, body, size, figure, expected in (
             ('Results', '28% faster', 36, False, True),
