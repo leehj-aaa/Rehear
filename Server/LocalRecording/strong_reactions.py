@@ -233,8 +233,9 @@ class StrongReactions:
                 evidence.step != self.echo_step and not self.approval_due(listener, evidence, now) and
                 any(c.layer == 'Body' and (c.selected_behavior_id or '') in ORDINARY_APPROVALS for c in same_actor)):
             # An ordinary accepting nod: the emphatic RX_22 path below is for grounded support only.
-            # Count another body acknowledgment when it is already scheduled; a face alone leaves room for a nod.
-            echo = self.room_echo(scheduler, now, commands, negative=False, latest_start=latest_echo)
+            # Keep the scheduler's choice when it already gives a peer a role in this reaction.
+            echo = self.room_echo(scheduler, now, commands, negative=False,
+                                  body=not any(c.agent_id != key for c in commands), latest_start=latest_echo)
             if echo:
                 self.echo_step = evidence.step
                 self.focus_until = max(self.focus_until, now + FOCUS_SECONDS)
