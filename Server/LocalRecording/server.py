@@ -129,7 +129,8 @@ def create_app(backend, *, live_evaluator=None):
     from speech_language import install_mandarin_metrics
     from slide_context import with_pdf_ocr, with_prepared_pdfs
     from study_finish import install as install_study_reports
-    from study_appraisal import STUDY_STATE_VERSION, install_study_appraisal, salient_followed_point, supported_evidence
+    from study_appraisal import (SEGMENT_STATE_VERSION, STUDY_STATE_VERSION, install_study_appraisal,
+                                 salient_followed_point, supported_evidence)
     from strong_reactions import HESITANT, StrongReactions
 
     if evaluator == 'jev' and not all(hasattr(AudienceReactionScheduler, setting) for setting in
@@ -1891,7 +1892,7 @@ def create_app(backend, *, live_evaluator=None):
                                       RUBRIC_VERSION) if evaluator == 'jev' else hashlib.sha256(
             system_message(live_schema, LIVE_EVALUATION_PROMPT).encode('utf-8')).hexdigest(),
         'temperature': '' if evaluator == 'jev' else str(TEMPERATURE),
-        'evc_state_version': STUDY_STATE_VERSION if evaluator == 'jev' else 'segment-v1',
+        'evc_state_version': STUDY_STATE_VERSION if evaluator == 'jev' else SEGMENT_STATE_VERSION,
         'reaction_policy_version': LIVE_REACTION_POLICY_VERSION if evaluator == 'jev' else 'note-taking-boredom-v2',
         'speech_provider': 'azure',
         'live_audience_reply': bool(voice_key),

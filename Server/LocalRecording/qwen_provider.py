@@ -6,6 +6,7 @@ import os
 from urllib.parse import urlsplit
 import httpx
 
+from delivery_appraisal import DELIVERY_VALENCE_CHOICES, DELIVERY_VALENCE_INSTRUCTIONS, delivery_cue
 from move_appraisal import CONTENT_SCORE_FIELDS, move_appraisal_instructions
 
 TEMPERATURE = 0.2
@@ -39,6 +40,9 @@ def live_evaluation_schema():
         confidence: FiniteFloat = Field(default=0.7, description='Evaluation confidence, 0 to 1')
         deliberate_humor: bool = False
         recording_cue: Literal['none', 'key_claim', 'key_evidence', 'result', 'summary'] = 'none'
+        evidence_transparency: Literal['transparent', 'misleading', 'unobserved'] = Field(
+            default='unobserved', description='How the current speech reports the source or status of evidence.')
+        evidence_transparency_confidence: FiniteFloat = Field(default=0., ge=0., le=1.)
 
     return LiveEvaluation
 
@@ -129,6 +133,9 @@ def install(routes, client, live_schema, *, evaluation_factory=None):
         *(f'{label}: {definition}' for label, definition in move_rubric['criteria'].items()),
         'Use the same move for the move field and the content appraisal below.',
         move_appraisal_instructions(*CONTENT_SCORE_FIELDS),
+        'Evaluate evidence_transparency separately from the content scores.',
+        DELIVERY_VALENCE_INSTRUCTIONS,
+        *(f'{label}: {definition}' for label, definition in DELIVERY_VALENCE_CHOICES.items()),
         '''
 Return the evaluation itself as a flat JSON object. Use the exact English enum string for move, keep all keys as written, and do not return a schema, properties, or translated labels.
 For example, a segment with no assessable speech can be represented by {"move":"Unknown","scores":[0,0,0,0,0,0],"confidence":0,"missing_inputs":["organization","supporting_material","central_message","cer_validity","language_clarity","slide_speech_alignment"],"deliberate_humor":false,"recording_cue":"none"}.
@@ -146,15 +153,21 @@ For example, a segment with no assessable speech can be represented by {"move":"
                 scores = generate(live_schema, LIVE_EVALUATION_PROMPT + '\n\n' + move_prompt,
                                   state, client=client, temperature=0)
                 by_field = dict(zip(LIVE_SCORE_FIELDS, scores.scores, strict=True))
+                reason = HUMOR_CUE if scores.deliberate_humor else ''
+                if not scores.deliberate_humor:
+                    if scores.recording_cue != 'none' and scores.confidence >= .7:
+                        reason = 'recording_cue:' + scores.recording_cue
+                    transparency = delivery_cue(scores.evidence_transparency,
+                                                scores.evidence_transparency_confidence,
+                                                state.get('speech_metrics', {}).get('avg_confidence', 0.))
+                    reason = '|'.join(filter(None, (reason, transparency)))
                 # Retain a transcript excerpt as context for the next evaluation.
                 return SegmentEvaluation(move=scores.move, confidence=scores.confidence,
                                          missing_inputs=scores.missing_inputs,
                                          content={field: by_field[field] for field in CONTENT_SCORE_FIELDS},
                                          delivery={field: by_field[field] for field in DELIVERY_SCORE_FIELDS},
                                          segment_note=latest[:240],
-                                         short_reason=HUMOR_CUE if scores.deliberate_humor else (
-                                             'recording_cue:' + scores.recording_cue
-                                             if scores.recording_cue != 'none' and scores.confidence >= .7 else ''))
+                                         short_reason=reason)
             except RuntimeError as error:
                 raise evaluation.EvaluationProviderError(str(error)) from None
 

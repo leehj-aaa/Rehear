@@ -9,6 +9,7 @@ from difflib import SequenceMatcher
 
 import httpx
 
+from delivery_appraisal import DELIVERY_VALENCE_CHOICES, DELIVERY_VALENCE_INSTRUCTIONS, delivery_cue
 from evidence_linked_appraisal import evidence_guarded_signals, evidence_questions, validate_scores
 from live_pace import hesitation_fragment, unfinished_preface
 from move_appraisal import move_appraisal_instructions
@@ -420,6 +421,10 @@ for field in ARGUMENT_FIELDS:
     QUESTIONS[field]['instructions'] = f'{ARGUMENT_SCOPE} {DIMENSIONS[field]}'
 for field in CONTENT_SCORE_FIELDS:
     QUESTIONS[field]['instructions'] += '\n' + move_appraisal_instructions(field, move_definitions=MOVE_CRITERIA)
+QUESTIONS['evidence_transparency'] = {
+    'type': 'choice', 'criteria': DELIVERY_VALENCE_CHOICES,
+    'instructions': f'{UNIT_SCOPE} {DELIVERY_VALENCE_INSTRUCTIONS}',
+}
 QUESTIONS['argument_relation'] = {
     'type': 'choice', 'criteria': ARGUMENT_CRITERIA,
     'instructions': f'{ARGUMENT_SCOPE} Reconnect words split by capture cuts, including a predicate on its own. Korean examples of descriptive claim and stated basis: 방법을 비교해 보니 A가 B보다 작았습니다; 실제 값과 대조했더니 오차가 2%였습니다. A known method plus its specific observed outcome establishes a scoped finding even if the latest fragment reports only the outcome. Does the latest speech establish a particular connection between grounds and a conclusion? '
@@ -1329,6 +1334,11 @@ class JevEvaluation:
                                                    understood=comprehended or following)
                 audit_tag = 'appraisal_evidence:' + ','.join(f'{field}={source}' for field, source in audit.items())
                 reason = '|'.join((*signals, audit_tag))
+            if (recognition >= .80 and not repeated and not complete_question and not deliberate_humor and
+                    evidence == 'completed_content' and 'evidence_transparency' in answers):
+                choice, probabilities, confidence = _choice(answers['evidence_transparency'], DELIVERY_VALENCE_CHOICES)
+                transparency = delivery_cue(choice, min(probabilities[choice], confidence), recognition)
+                reason = '|'.join(filter(None, (reason, transparency)))
             return SegmentEvaluation(
                 move=move, confidence=sum(confidences) / len(confidences) if confidences else move_confidence,
                 missing_inputs=missing,

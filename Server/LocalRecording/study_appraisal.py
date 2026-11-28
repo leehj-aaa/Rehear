@@ -1,9 +1,12 @@
-"""Separate the presentation delivery cue from the listener's appraisal of the content."""
+"""Combine content and observable delivery cues in the local audience model."""
 
 from functools import wraps
 
+from delivery_appraisal import DELIVERY_VALENCE_WEIGHT, delivery_valence
 
-STUDY_STATE_VERSION = 'persona-weighted-speech-v4'
+
+STUDY_STATE_VERSION = 'persona-weighted-speech-v10'
+SEGMENT_STATE_VERSION = 'segment-v4'
 STUDY_INTEREST_OFFSETS = (-.28, -.20, -.12, -.065, -.02, .02, .065, .12, .20, .28)
 STUDY_KNOWLEDGE_OFFSETS = (-.24, -.17, -.11, -.06, -.02, .02, .06, .11, .17, .24)
 
@@ -90,10 +93,29 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
         delivery_engagement: float = Field(exclude=True)
         content_clarity: float = Field(exclude=True)
         delivery_clarity: float = Field(exclude=True)
+        delivery_valence: float = Field(exclude=True)
 
+    base_segment_delta = getattr(pipeline.compute_state_delta, '__wrapped__', pipeline.compute_state_delta)
     base_delta = getattr(pipeline.compute_study_speech_delta, '__wrapped__', pipeline.compute_study_speech_delta)
     base_update = getattr(scheduler.update_audience_state, '__wrapped__', scheduler.update_audience_state)
     base_initialize = getattr(state_engine.initialize_audiences, '__wrapped__', state_engine.initialize_audiences)
+
+    def with_delivery_valence(result, evaluation):
+        transparency = delivery_valence(evaluation.short_reason)
+        common_valence = clamp(state_engine.CONTENT_WEIGHT_IN_VALENCE * result.content.V +
+                               DELIVERY_VALENCE_WEIGHT * transparency)
+        return result.model_copy(update={
+            'delivery': result.delivery.model_copy(update={'V': transparency}),
+            'common': result.common.model_copy(update={'V': common_valence}),
+        })
+
+    @wraps(base_segment_delta)
+    def segment_delta(evaluation):
+        return with_delivery_valence(base_segment_delta(evaluation), evaluation)
+
+    @wraps(base_delta)
+    def weighted_segment_delta(evaluation, metrics):
+        return with_delivery_valence(base_delta(evaluation, metrics), evaluation)
 
     @wraps(base_initialize)
     def initialize(options, seed, rngs=None):
@@ -160,21 +182,23 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
                 clarity = min(clarity, -.29)
             elif followed:
                 clarity = max(clarity, .40)
+        transparency = delivery_valence(evaluation.short_reason)
         return result.model_copy(update={
             'common': PersonaSpeechDelta(
-                E=engagement, V=.85 * valence, C=clarity,
+                E=engagement, V=clamp(.85 * valence + DELIVERY_VALENCE_WEIGHT * transparency), C=clarity,
                 content_engagement=max(content.E, .32) if followed or preliminary or verdict else content.E,
                 delivery_engagement=result.delivery.E,
                 content_clarity=max(content.C, .36) if followed else content.C,
                 delivery_clarity=result.delivery.C,
+                delivery_valence=transparency,
             ),
             'content': content.model_copy(update={'V': valence}),
-            'delivery': result.delivery.model_copy(update={'V': 0.0}),
+            'delivery': result.delivery.model_copy(update={'V': transparency}),
         })
 
     @wraps(base_update)
     def update(agent, delta, topic_interest, prior_knowledge, *, study_population=False, **options):
-        evidence = options.get('content_valence', 0.)
+        content_evidence = options.get('content_valence', 0.)
         seconds = options.get('speech_duration_s')
         if not study_population or not seconds or seconds <= 0:
             return base_update(agent, delta, topic_interest, prior_knowledge,
@@ -185,7 +209,9 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
         tempo = clamp((profile.responsiveness - .40) / .35, 0., 1.)
         bias = profile.critical_bias
         engagement_input, clarity_input = delta.E, delta.C
+        delivery_adjustment = 0.
         if isinstance(delta, PersonaSpeechDelta):
+            delivery_adjustment = DELIVERY_VALENCE_WEIGHT * delta.delivery_valence
             # Interest weights the subject matter, while less interested listeners are
             # more affected by how the talk is delivered. Knowledge helps close gaps in
             # the content; a novice instead relies more on the spoken explanation.
@@ -216,7 +242,8 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
             V=1.,
         )
 
-        # A clear content judgment should register even in a short capture.
+        # Use the combined evidence for the revision speed and the content evidence for skepticism.
+        evidence = clamp(content_evidence + delivery_adjustment)
         if abs(evidence) >= .38:
             seconds = max(seconds, 2.5)
         standard = 1.15 * (bias - .34)
@@ -225,19 +252,19 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
         base_retention = (.30 if evidence <= -.68 else .40 if evidence <= -.38 else
                           .22 if evidence >= .42 else .55 if abs(evidence) >= .23 else .60)
         if abs(evidence) >= .08:
-            target = evidence - standard * abs(evidence)
-            if 0 < evidence < .38:
+            target = content_evidence - standard * abs(content_evidence)
+            if 0 < content_evidence < .38:
                 # Modest evidence can clear one listener's standard and leave another in reserve.
                 reserve = max(.02, .04 + .32 * (bias - .30) + .08 * (knowledge - .50))
                 target = max(0., target - reserve)
-            if evidence < 0:
+            if content_evidence < 0:
                 # Lenient listeners give a weak point the benefit of the doubt. In a replayed criticised talk all
                 # ten sank to V -.4..-.7 within a minute and stayed, so the room read as hostile, not critical.
                 # Only listeners more lenient than the reference standard (.34) soften the verdict.
                 target *= max(.45, min(1., 1. + 2. * (bias - .34)))
             revision_rate = .70 + .30 * tempo + .22 * (bias if evidence < 0 else 1. - bias)
             retain = base_retention ** (seconds * revision_rate / 2.5)
-            target = clamp(target)
+            target = clamp(target + delivery_adjustment)
         else:
             # Without new evidence an impression fades back toward neutral over about half a minute of speech.
             retain, target = .5 ** (seconds / 30.), 0.
@@ -245,6 +272,8 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
         return state, sensitivity
 
     state_engine.initialize_audiences = session_store.initialize_audiences = initialize if enabled else base_initialize
-    pipeline.compute_study_speech_delta = state_engine.compute_study_speech_delta = speech_delta if enabled else base_delta
+    pipeline.compute_state_delta = state_engine.compute_state_delta = segment_delta
+    pipeline.compute_study_speech_delta = state_engine.compute_study_speech_delta = (
+        speech_delta if enabled else weighted_segment_delta)
     updater = update if enabled else base_update
     pipeline.update_audience_state = scheduler.update_audience_state = state_engine.update_audience_state = updater
