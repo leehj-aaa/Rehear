@@ -5,10 +5,11 @@ from functools import wraps
 from delivery_appraisal import DELIVERY_VALENCE_WEIGHT, delivery_valence
 
 
-STUDY_STATE_VERSION = 'persona-weighted-speech-v12'
+STUDY_STATE_VERSION = 'persona-weighted-speech-v13'
 SEGMENT_STATE_VERSION = 'segment-v4'
 STUDY_INTEREST_OFFSETS = (-.28, -.20, -.12, -.065, -.02, .02, .065, .12, .20, .28)
 STUDY_KNOWLEDGE_OFFSETS = (-.24, -.17, -.11, -.06, -.02, .02, .06, .11, .17, .24)
+WEAK_SUPPORT_LIMIT = .38
 
 OPEN_EVIDENCE_GAPS = {
     'open_grounds': -.27,
@@ -276,10 +277,11 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
                           .22 if evidence >= .42 else .55 if abs(evidence) >= .23 else .60)
         if abs(evidence) >= .08:
             target = content_evidence - standard * abs(content_evidence)
-            if 0 < content_evidence < .38:
-                # Modest evidence can clear one listener's standard and leave another in reserve.
+            if 0 < content_evidence < WEAK_SUPPORT_LIMIT:
+                # Reduce the reserve gradually so nearby evidence yields nearby target values.
                 reserve = max(.02, .04 + .32 * (bias - .30))
-                target = max(0., target - reserve)
+                weak_support_fraction = 1. - content_evidence / WEAK_SUPPORT_LIMIT
+                target = max(0., target - reserve * weak_support_fraction)
             if content_evidence < 0:
                 # Lenient listeners give a weak point the benefit of the doubt. In a replayed criticised talk all
                 # ten sank to V -.4..-.7 within a minute and stayed, so the room read as hostile, not critical.

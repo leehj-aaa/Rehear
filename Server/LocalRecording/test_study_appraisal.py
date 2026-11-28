@@ -330,6 +330,31 @@ class StudyAppraisalTests(unittest.TestCase):
         self.assertGreater(knowledgeable.C, novice.C)
         self.assertGreater(assess(.50, .34).V, assess(.50, .68).V)
 
+    def test_weak_support_discount_fades_without_jumping_at_its_limit(self):
+        from odi.EVC.schema import AudienceState, MtDtEvaluation, SmartStartOptions
+        from odi.EVC.state_engine import compute_study_speech_delta, initialize_audiences, update_audience_state
+
+        assessment = MtDtEvaluation.model_validate({
+            'move': 'Results', 'segment_note': 'test', 'short_reason': 'evidence_transparency:transparent',
+            'content': dict(organization=0, supporting_material=0, central_message=0, cer_validity=0),
+            'delivery': dict(language_clarity=0, vocal_delivery=0, gaze_delivery=0, slide_speech_alignment=0),
+            'missing_inputs': [],
+        })
+        metrics = SimpleNamespace(avg_confidence=.92, word_count=12)
+        delta = compute_study_speech_delta(assessment, metrics).common
+        agent = initialize_audiences(SmartStartOptions(presentation_title='Evidence', audience_count=10), 18)[0]
+        agent.state = AudienceState(E=0, V=0, C=0)
+        agent.profile = agent.profile.model_copy(update={'critical_bias': .70})
+
+        def evaluate(content_evidence):
+            return update_audience_state(agent, delta, .5, .5, study_population=True,
+                                         speech_duration_s=3., content_valence=content_evidence)[0].V
+
+        below, at, above = (evaluate(score) for score in (.3799, .38, .3801))
+        self.assertLess(below, at)
+        self.assertLess(at, above)
+        self.assertLess(above - below, .001)
+
     def test_a_short_explicit_verdict_moves_valence_and_preserves_personal_standards(self):
         from odi.EVC.schema import AudienceState, SmartStartOptions
         from odi.EVC.state_engine import initialize_audiences, update_audience_state
