@@ -80,9 +80,11 @@ def load_settings():
 def create_app(backend, *, live_evaluator=None):
     load_settings()
     jev_key = os.environ.get('TYPESAFE_API_KEY', '').strip()
-    evaluator = live_evaluator or os.environ.get('REHEAR_LIVE_EVALUATOR', '').strip() or 'qwen'
-    if evaluator not in ('qwen', 'jev'):
-        raise RuntimeError('REHEAR_LIVE_EVALUATOR must be qwen or jev.')
+    requested_evaluator = live_evaluator or os.environ.get('REHEAR_LIVE_EVALUATOR', '').strip() or 'qwen'
+    if requested_evaluator not in ('qwen', 'jev', 'jev-evidence'):
+        raise RuntimeError('REHEAR_LIVE_EVALUATOR must be qwen, jev or jev-evidence.')
+    evidence_linked = requested_evaluator == 'jev-evidence'
+    evaluator = 'jev' if evidence_linked else requested_evaluator
     if evaluator == 'jev' and not jev_key:
         raise RuntimeError('TYPESAFE_API_KEY is required for Jev live evaluation.')
     sys.path.insert(0, str(backend.resolve()))
@@ -104,6 +106,7 @@ def create_app(backend, *, live_evaluator=None):
     from odi.EVC.reaction_scheduler import AudienceReactionScheduler
     from odi.EVC.schema import BehaviorChoice, UnityCommand
     from odi.EVC.command_builder import build_unity_commands, commit_command_times
+    from evidence_linked_appraisal import POLICY_VERSION
     from jev_provider import DEFAULT_MODEL, JevEvaluation, RUBRIC_VERSION, transcript_context
     from live_audience_reply import LiveAudienceReply, reply_model, typecast_key
     from live_clarification import install_clarification
@@ -1861,7 +1864,8 @@ def create_app(backend, *, live_evaluator=None):
     @asynccontextmanager
     async def lifespan(app):
         with create_client() as client:
-            evaluation_factory = partial(JevEvaluation, client, jev_key, jev_model) if evaluator == 'jev' else None
+            evaluation_factory = (partial(JevEvaluation, client, jev_key, jev_model, evidence_linked=evidence_linked)
+                                  if evaluator == 'jev' else None)
             install(routes, client, live_schema, evaluation_factory=evaluation_factory)
             app.state.evaluator_client = client if evaluator == 'jev' else None
             study_reports.recover()
@@ -1881,9 +1885,10 @@ def create_app(backend, *, live_evaluator=None):
     study_reports = install_study_reports(app, routes, ROOT / '사용자 로그')
 
     settings = json.dumps({
-        'llm_provider': evaluator,
+        'llm_provider': requested_evaluator,
         'llm_model_id': jev_model if evaluator == 'jev' else os.environ.get('QWEN_MODEL', '').strip(),
-        'evaluation_prompt_version': RUBRIC_VERSION if evaluator == 'jev' else hashlib.sha256(
+        'evaluation_prompt_version': (f'{RUBRIC_VERSION}-{POLICY_VERSION}' if evidence_linked else
+                                      RUBRIC_VERSION) if evaluator == 'jev' else hashlib.sha256(
             system_message(live_schema, LIVE_EVALUATION_PROMPT).encode('utf-8')).hexdigest(),
         'temperature': '' if evaluator == 'jev' else str(TEMPERATURE),
         'evc_state_version': STUDY_STATE_VERSION if evaluator == 'jev' else 'segment-v1',
@@ -1942,7 +1947,7 @@ def create_app(backend, *, live_evaluator=None):
                 'source_revision': LOADED_SOURCE_REVISION,
                 'slide_upload_unlimited': getattr(routes.save_slide_upload, 'keywords', {}).get('max_bytes') == float('inf'),
                 'process_id': os.getpid(), 'script_path': str(Path(__file__).resolve()),
-                'speech': 'azure', 'evaluation': evaluator, 'questions': 'qwen', 'mock': False,
+                'speech': 'azure', 'evaluation': requested_evaluator, 'questions': 'qwen', 'mock': False,
                 'stream_transcription': streaming_available,
                 'live_audience_reply': bool(voice_key),
                 'web_report_saved': False}
@@ -1953,7 +1958,7 @@ def create_app(backend, *, live_evaluator=None):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--check', action='store_true')
-    parser.add_argument('--live-evaluator', choices=('qwen', 'jev'))
+    parser.add_argument('--live-evaluator', choices=('qwen', 'jev', 'jev-evidence'))
     parser.add_argument('--backend', type=Path,
                         default=ROOT / 'Builds/ServerReview/sushisite/sushi-fast')
     args = parser.parse_args()

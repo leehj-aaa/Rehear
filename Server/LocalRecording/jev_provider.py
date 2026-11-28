@@ -9,6 +9,7 @@ from difflib import SequenceMatcher
 
 import httpx
 
+from evidence_linked_appraisal import evidence_guarded_signals, evidence_questions, validate_scores
 from live_pace import hesitation_fragment, unfinished_preface
 from qwen_provider import CONTENT_SCORE_FIELDS, DELIVERY_SCORE_FIELDS, HUMOR_CUE
 from speech_language import HAN, language_family, speech_length
@@ -852,10 +853,11 @@ def warm_up(client, key, model):
 
 
 class JevEvaluation:
-    def __init__(self, client, key, model):
+    def __init__(self, client, key, model, *, evidence_linked=False):
         self.client = client
         self.key = key
         self.model = model
+        self.evidence_linked = evidence_linked
 
     def evaluate(self, payload):
         from odi.EVC.evaluation import EvaluationProviderError
@@ -902,6 +904,8 @@ class JevEvaluation:
                 'instructions': basis_question['instructions'] + ' ' + METHOD_ASSUMPTION_INSTRUCTIONS}}
         if (slide.get('layout_observations') or {}).get('prominent_figure') and slide.get('text', '').strip():
             questions = {**questions, 'photo_worthy_slide': PHOTO_QUESTION}
+        if self.evidence_linked:
+            questions, evidence_choices = evidence_questions(state, questions)
         # The client outlives each evaluation object, so it carries the pause.
         if time.monotonic() < getattr(self.client, 'rehear_skip_until', 0.0):
             raise EvaluationProviderError('Jev API skipped after a recent timeout.')
@@ -1064,7 +1068,18 @@ class JevEvaluation:
                                       (understandable or comprehended) and recognition >= .75 and
                                       relation_confidence >= .72 and
                                       not _OPEN_CAUSAL_CLAUSE.search(latest))
+            if self.evidence_linked:
+                supported_scores, audit, confidences = validate_scores(
+                    answers, questions, evidence_choices, _choice,
+                    assessable=evidence == 'completed_content' and not (repeated or deliberate_humor or complete_question),
+                    allow_early_argument=anchored and not _OPEN_CAUSAL_CLAUSE.search(latest),
+                )
             for field in DIMENSIONS:
+                if self.evidence_linked:
+                    scores[field] = supported_scores.get(field, 0.0)
+                    if field not in supported_scores:
+                        missing.append(field)
+                    continue
                 choice, probabilities, confidence = _choice(answers[field], SCORE_CRITERIA)
                 direct_score = choice != 'insufficient_evidence' and (evidence == 'completed_content' or
                     (anchored and field in ARGUMENT_FIELDS and min(probabilities[choice], confidence) >= .65))
@@ -1198,7 +1213,7 @@ class JevEvaluation:
             basis_review = basis_review and not confirmed_critical
             if basis_review:
                 tags.append(BASES_TO_REVIEW_CUE + basis)
-                if recognition >= .72:
+                if recognition >= .72 and not self.evidence_linked:
                     for field in ARGUMENT_FIELDS:
                         if field not in missing:
                             continue
@@ -1305,13 +1320,19 @@ class JevEvaluation:
                     evidence == 'completed_content' or anchored or basis_review or confirmed_critical or design_appraisal or
                     COMPREHENSION_EFFORT_CUE in tags or cue.startswith(SLIDE_CONFUSION_PREFIX + 'hard_to_read')):
                 tags.append(STITCHED_CONTENT_CUE)
+            reason = '|'.join(filter(None, (cue, *tags)))
+            if self.evidence_linked:
+                signals = evidence_guarded_signals(filter(None, reason.split('|')), supported_scores,
+                                                   understood=comprehended or following)
+                audit_tag = 'appraisal_evidence:' + ','.join(f'{field}={source}' for field, source in audit.items())
+                reason = '|'.join((*signals, audit_tag))
             return SegmentEvaluation(
                 move=move, confidence=sum(confidences) / len(confidences) if confidences else move_confidence,
                 missing_inputs=missing,
                 content={field: scores[field] for field in CONTENT_SCORE_FIELDS},
                 delivery={field: scores[field] for field in DELIVERY_SCORE_FIELDS},
                 segment_note=latest[:240],
-                short_reason='|'.join(filter(None, (cue, *tags))),
+                short_reason=reason,
             )
         except (KeyError, TypeError, ValueError, AttributeError):
             raise EvaluationProviderError('Jev response did not match the required rubric.') from None
