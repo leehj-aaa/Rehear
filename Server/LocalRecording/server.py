@@ -20,7 +20,7 @@ import types
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
-LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v155'
+LIVE_REACTION_POLICY_VERSION = 'jev-content-backchannel-v158'
 SHARED_POINT_REACTIONS = frozenset((
     'speech_point_approval', 'speech_point_key_understood', 'speech_point_key_follow',
     'support_followup_acknowledged', 'support_followup_doubted', 'critical_content',

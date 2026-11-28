@@ -91,7 +91,7 @@ def constrain_engagement(delta, *, penalty=0., ceiling=1., **updates):
 
 
 def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
-    from odi.EVC import session_store
+    from odi.EVC import behavior_engine, session_store
     from odi.EVC.schema import AudienceState, StateDeltaBreakdown, StateSensitivity, clamp
     from pydantic import Field
 
@@ -115,6 +115,15 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
     base_delta = getattr(pipeline.compute_study_speech_delta, '__wrapped__', pipeline.compute_study_speech_delta)
     base_update = getattr(scheduler.update_audience_state, '__wrapped__', scheduler.update_audience_state)
     base_initialize = getattr(state_engine.initialize_audiences, '__wrapped__', state_engine.initialize_audiences)
+    base_critical_preference = getattr(behavior_engine.critical_preference, '__wrapped__',
+                                       behavior_engine.critical_preference)
+
+    @wraps(base_critical_preference)
+    def critical_preference(agent, *, critical):
+        if critical and agent.state.V <= .33:
+            return .50 * (agent.profile.critical_bias - state_engine.STUDY_MEDIAN_CRITICAL_BIAS)
+        return 0.
+
 
     def with_delivery_valence(result, evaluation):
         transparency = delivery_valence(evaluation.short_reason)
@@ -318,3 +327,4 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
         speech_delta if enabled else weighted_segment_delta)
     updater = update if enabled else base_update
     pipeline.update_audience_state = scheduler.update_audience_state = state_engine.update_audience_state = updater
+    behavior_engine.critical_preference = critical_preference if enabled else base_critical_preference

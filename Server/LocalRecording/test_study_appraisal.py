@@ -7,6 +7,31 @@ import server
 
 
 class StudyAppraisalTests(unittest.TestCase):
+    def test_scrutiny_score_uses_the_same_bias_reference_as_valence(self):
+        from odi.EVC import behavior_engine, pipeline, state_engine
+        from odi.EVC.schema import AudienceState, SmartStartOptions
+
+        options = SmartStartOptions(presentation_title='Scrutiny preference', audience_count=10)
+        audience = state_engine.initialize_audiences(options, 17)
+        scheduler = pipeline.AudienceReactionScheduler(audience, 17, .5, .5)
+        scrutiny = next(clip for clip in scheduler.catalog.core if clip.critical)
+        ordinary = scrutiny.model_copy(update={'critical': False})
+        reference = state_engine.STUDY_MEDIAN_CRITICAL_BIAS
+        agent = audience[0]
+
+        def preference(bias, valence, clip):
+            profile = agent.profile.model_copy(update={'critical_bias': bias})
+            listener = agent.model_copy(update={'profile': profile,
+                'state': AudienceState(E=.40, V=valence, C=.25)})
+            _, details = behavior_engine.score_core_candidate(listener, clip, 'E', 'positive')
+            return details['preference']
+
+        for bias, expected in ((.258, -.0415), (reference, 0.), (.361, .010), (.410, .0345)):
+            with self.subTest(bias=bias):
+                self.assertAlmostEqual(preference(bias, .33, scrutiny), expected)
+        self.assertEqual(preference(.410, .34, scrutiny), 0.)
+        self.assertEqual(preference(.410, .33, ordinary), 0.)
+
     def test_split_research_method_is_appraised_only_with_spoken_anchors(self):
         from jev_provider import explicit_research_appraisal
 
