@@ -44,6 +44,34 @@ class RecordingServerTests(unittest.TestCase):
             with patch.object(router, 'save_slide_upload', inputs.save_slide_upload):
                 self.assertFalse(client.get('/health').json()['slide_upload_unlimited'])
 
+    def test_qwen_live_appraisal_uses_the_classified_move_for_scoring(self):
+        from odi.EVC import evaluation, question_generation, report_generation, report_service
+        from qwen_provider import CONTENT_SCORE_FIELDS, install, live_evaluation_schema
+
+        def score(schema, prompt, payload, **kwargs):
+            self.assertIn('Use the same move for the move field and the content appraisal', prompt)
+            self.assertIn('Purpose: organization: connection among the objectives', prompt)
+            self.assertIn('Results: organization: connection between the analysis or comparison', prompt)
+            self.assertIn('or while the argument is still unfolding', prompt)
+            self.assertEqual(payload['latest_speech'], 'Our goal is to compare two rehearsal formats.')
+            return schema(move='Purpose', scores=[.4, 0, .6, 0, .5, 0], confidence=.9,
+                          missing_inputs=['supporting_material', 'cer_validity'],
+                          deliberate_humor=False, recording_cue='none')
+
+        with (patch.object(evaluation, 'OpenAISegmentEvaluationProvider'),
+              patch.object(question_generation, 'OpenAIQuestionGenerationProvider'),
+              patch.object(report_generation, 'OpenAIReportInsightProvider'),
+              patch.object(report_service, 'build_report_insight_payload'),
+              patch('qwen_provider.generate', side_effect=score) as generate):
+            install(SimpleNamespace(), None, live_evaluation_schema())
+            result = evaluation.OpenAISegmentEvaluationProvider().evaluate(
+                {'latest_speech': 'Our goal is to compare two rehearsal formats.'})
+
+        generate.assert_called_once()
+        self.assertEqual(result.move, 'Purpose')
+        self.assertEqual(list(result.content.model_dump()), list(CONTENT_SCORE_FIELDS))
+        self.assertEqual(result.missing_inputs, ['supporting_material', 'cer_validity'])
+
     def test_large_pdf_can_start_and_retry_without_413(self):
         import pymupdf
         with pymupdf.open() as pdf:

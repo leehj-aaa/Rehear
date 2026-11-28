@@ -43,6 +43,13 @@ def test_live_evidence_policy_distinguishes_missing_and_weak_inputs():
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
         result = JevEvaluation(client, 'fixture-key', 'fixture', evidence_linked=True).evaluate(payload)
     assert len(requests) == 1
+    questions = requests[0]
+    assert 'sequence and connections among the procedures' in questions['organization']['instructions']
+    assert 'relevance and sufficiency of observations or data' in questions['supporting_material']['instructions']
+    assert 'clarity and scope of the objective' in questions['central_message']['instructions']
+    assert 'whether the data justify the stated conclusion' in questions['cer_validity']['instructions']
+    assert 'or while the argument is still unfolding' in questions['cer_validity']['instructions']
+    assert 'First determine the function' not in questions['language_clarity']['instructions']
     assert 'slide_visual' not in requests[0]['evidence_cer_validity']['criteria']
     assert result.content.supporting_material == -.5
     assert result.content.cer_validity == result.delivery.slide_speech_alignment == result.delivery.language_clarity == 0

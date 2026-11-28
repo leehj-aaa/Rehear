@@ -6,8 +6,9 @@ import os
 from urllib.parse import urlsplit
 import httpx
 
+from move_appraisal import CONTENT_SCORE_FIELDS, move_appraisal_instructions
+
 TEMPERATURE = 0.2
-CONTENT_SCORE_FIELDS = ('organization', 'supporting_material', 'central_message', 'cer_validity')
 DELIVERY_SCORE_FIELDS = ('language_clarity', 'slide_speech_alignment')
 LIVE_SCORE_FIELDS = CONTENT_SCORE_FIELDS + DELIVERY_SCORE_FIELDS
 HUMOR_CUE = 'deliberate_humor'
@@ -126,6 +127,8 @@ def install(routes, client, live_schema, *, evaluation_factory=None):
         'Classify the function of the current utterance for the move field.',
         move_rubric['instructions'],
         *(f'{label}: {definition}' for label, definition in move_rubric['criteria'].items()),
+        'Use the same move for the move field and the content appraisal below.',
+        move_appraisal_instructions(*CONTENT_SCORE_FIELDS),
         '''
 Return the evaluation itself as a flat JSON object. Use the exact English enum string for move, keep all keys as written, and do not return a schema, properties, or translated labels.
 For example, a segment with no assessable speech can be represented by {"move":"Unknown","scores":[0,0,0,0,0,0],"confidence":0,"missing_inputs":["organization","supporting_material","central_message","cer_validity","language_clarity","slide_speech_alignment"],"deliberate_humor":false,"recording_cue":"none"}.

@@ -11,6 +11,7 @@ import httpx
 
 from evidence_linked_appraisal import evidence_guarded_signals, evidence_questions, validate_scores
 from live_pace import hesitation_fragment, unfinished_preface
+from move_appraisal import move_appraisal_instructions
 from qwen_provider import CONTENT_SCORE_FIELDS, DELIVERY_SCORE_FIELDS, HUMOR_CUE
 from speech_language import HAN, language_family, speech_length
 
@@ -417,6 +418,8 @@ ARGUMENT_SCOPE = (
 )
 for field in ARGUMENT_FIELDS:
     QUESTIONS[field]['instructions'] = f'{ARGUMENT_SCOPE} {DIMENSIONS[field]}'
+for field in CONTENT_SCORE_FIELDS:
+    QUESTIONS[field]['instructions'] += '\n' + move_appraisal_instructions(field, move_definitions=MOVE_CRITERIA)
 QUESTIONS['argument_relation'] = {
     'type': 'choice', 'criteria': ARGUMENT_CRITERIA,
     'instructions': f'{ARGUMENT_SCOPE} Reconnect words split by capture cuts, including a predicate on its own. Korean examples of descriptive claim and stated basis: 방법을 비교해 보니 A가 B보다 작았습니다; 실제 값과 대조했더니 오차가 2%였습니다. A known method plus its specific observed outcome establishes a scoped finding even if the latest fragment reports only the outcome. Does the latest speech establish a particular connection between grounds and a conclusion? '
