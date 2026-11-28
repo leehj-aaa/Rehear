@@ -174,8 +174,14 @@ class StudyAppraisalTests(unittest.TestCase):
         self.assertEqual([a.state for a in agents], [a.state for a in repeated])
         self.assertEqual(len({round(a.state.E, 3) for a in agents}), 10)
         self.assertEqual(len({round(a.state.C, 3) for a in agents}), 10)
-        self.assertLess(min(a.state.V for a in agents), 0)
-        self.assertGreater(max(a.state.V for a in agents), 0)
+        self.assertTrue(all(a.state.V == 0. for a in agents))
+        self.assertTrue(all(abs(a.state.E) < .34 and abs(a.state.C) < .34 for a in agents))
+        for agent in agents:
+            unchanged, _ = update_audience_state(agent, AudienceState(E=0., C=0., V=0.),
+                                                  .5, .5, study_population=True, speech_duration_s=60.)
+            self.assertAlmostEqual(unchanged.E, agent.state.E)
+            self.assertAlmostEqual(unchanged.C, agent.state.C)
+            self.assertEqual(unchanged.V, 0.)
         interest = sorted(a.profile.topic_interest for a in agents)
         knowledge = sorted(a.profile.prior_knowledge for a in agents)
         self.assertLessEqual(interest[0], .25)
@@ -211,11 +217,107 @@ class StudyAppraisalTests(unittest.TestCase):
         weak_invested, weak_expert = observe(invested, .12, .20), observe(expert, .12, .20)
         clear_invested, clear_expert = observe(invested, .45, .60), observe(expert, .45, .60)
         self.assertGreater(weak_invested.E, weak_expert.E)
-        self.assertGreater(clear_expert.C - weak_expert.C, clear_invested.C - weak_invested.C)
+        self.assertGreater(weak_expert.C, weak_invested.C)
+        self.assertGreater(clear_expert.C, weak_expert.C)
+        self.assertGreater(clear_invested.C, weak_invested.C)
         self.assertGreater(weak_invested.V, weak_expert.V)
         self.assertGreater(clear_expert.V, 0)
         self.assertLess(observe(expert, -.3, -.60).V, observe(invested, -.3, -.60).V)
         self.assertEqual(observe(expert, .45, 0).V, 0)
+
+        faster = invested.model_copy(update={'profile': invested.profile.model_copy(update={'responsiveness': .75})})
+        slower = invested.model_copy(update={'profile': invested.profile.model_copy(update={'responsiveness': .40})})
+        self.assertEqual(observe(faster, .45, .60), observe(slower, .45, .60))
+        self.assertEqual(observe(faster, -.30, -.60), observe(slower, -.30, -.60))
+
+    def test_axial_input_weights_are_normalized_before_applying_context(self):
+        from odi.EVC.schema import MtDtEvaluation, SpeechMetrics
+        from odi.EVC.state_engine import compute_study_speech_delta
+
+        evaluation = MtDtEvaluation.model_validate({
+            'move': 'Results', 'segment_note': 'Normalized inputs', 'short_reason': '',
+            'confidence': 1., 'missing_inputs': [],
+            'content': dict(organization=.5, supporting_material=0., central_message=.5, cer_validity=0.),
+            'delivery': dict(language_clarity=1., vocal_delivery=1., gaze_delivery=1., slide_speech_alignment=1.),
+        })
+        metrics = SpeechMetrics(duration_s=2.5, word_count=10, speech_rate_wps=4., pause_count=0,
+            pause_total_s=0., filler_count=0, repeated_word_count=0, avg_confidence=1., vocal_delivery_score=1.)
+        moderate = compute_study_speech_delta(evaluation, metrics)
+        self.assertAlmostEqual(moderate.content.C, 1. / 3.)
+        self.assertAlmostEqual(moderate.delivery.E, 1.)
+        self.assertAlmostEqual(moderate.delivery.C, 1.)
+
+        mixed = evaluation.model_copy(update={'content': evaluation.content.model_copy(update={
+            'organization': 1., 'central_message': 1., 'supporting_material': -1., 'cer_validity': -1.,
+        })})
+        result = compute_study_speech_delta(mixed, metrics)
+        self.assertAlmostEqual(result.content.C, .4)
+        self.assertAlmostEqual(result.content.V, -.8)
+        missing = mixed.model_copy(update={'missing_inputs': ['supporting_material']})
+        self.assertAlmostEqual(compute_study_speech_delta(missing, metrics).content.V, -.8)
+        neutral = mixed.model_copy(update={'content': mixed.content.model_copy(update={'supporting_material': 0.})})
+        self.assertAlmostEqual(compute_study_speech_delta(neutral, metrics).content.V, -.4)
+        delivery_only = mixed.model_copy(update={'missing_inputs': ['organization', 'central_message']})
+        self.assertAlmostEqual(compute_study_speech_delta(delivery_only, metrics).common.E, 1.)
+        no_engagement = delivery_only.model_copy(update={'missing_inputs': delivery_only.missing_inputs + [
+            'language_clarity', 'vocal_delivery', 'gaze_delivery',
+        ]})
+        self.assertAlmostEqual(compute_study_speech_delta(no_engagement, metrics).common.E, 0.)
+
+    def test_neutral_delivery_does_not_build_weak_passage_evidence(self):
+        from odi.EVC import pipeline
+        from odi.EVC.reaction_scheduler import Evidence
+        from odi.EVC.schema import AudienceState, SegmentContext, SmartStartOptions
+        from odi.EVC.state_engine import initialize_audiences
+
+        options = SmartStartOptions(presentation_title='Routine delivery', audience_count=10)
+        metrics = SimpleNamespace(avg_confidence=.9, word_count=10)
+        for score, expected in ((0., 0), (-.1, 5)):
+            with self.subTest(score=score):
+                scheduler = pipeline.AudienceReactionScheduler(initialize_audiences(options, 17), 17, .5, .5)
+                with patch.object(scheduler, '_ordinary_spoken_passage', return_value=True):
+                    for step in range(5):
+                        context = SegmentContext(client_time_s=step * 3.)
+                        evidence = Evidence(step, AudienceState(E=score, V=0., C=0.), context, metrics, '')
+                        result = scheduler._limit_ordinary_engagement(evidence)
+                self.assertEqual(scheduler.ordinary_weak_samples, expected)
+                self.assertAlmostEqual(result.delta.E, 0. if score == 0. else -.16)
+
+    def test_positive_clarity_is_attenuated_only_below_own_engagement_baseline(self):
+        from odi.EVC.schema import AudienceState, SmartStartOptions
+        from odi.EVC.state_engine import initialize_audiences, update_audience_state
+
+        agent = initialize_audiences(SmartStartOptions(presentation_title='Clarity', audience_count=10), 17)[0]
+
+        def observe(interest, previous_engagement):
+            profile = agent.profile.model_copy(update={'topic_interest': interest, 'prior_knowledge': .5})
+            current = agent.model_copy(update={'profile': profile,
+                'state': AudienceState(E=previous_engagement, V=0., C=0.)})
+            state, _ = update_audience_state(current, AudienceState(E=0., V=0., C=.6),
+                                             .5, .5, study_population=True, speech_duration_s=8.)
+            return state.C
+
+        self.assertAlmostEqual(observe(.22, -.28), .21)
+        self.assertAlmostEqual(observe(.78, .28), .21)
+        self.assertLess(observe(.22, -.5), .21)
+
+    def test_valence_retains_prior_for_short_maximum_evidence(self):
+        from odi.EVC.schema import AudienceState, SmartStartOptions
+        from odi.EVC.state_engine import initialize_audiences, update_audience_state
+
+        agent = initialize_audiences(SmartStartOptions(presentation_title='Retention', audience_count=10), 17)[0]
+        agent.state = AudienceState(E=0., V=.4, C=0.)
+        delta = AudienceState(E=0., V=0., C=0.)
+        for evidence in (.08, 1.):
+            with self.subTest(evidence=evidence):
+                state, _ = update_audience_state(agent, delta, .5, .5, study_population=True,
+                                                  speech_duration_s=.5, content_valence=evidence)
+                if evidence == 1.:
+                    self.assertAlmostEqual(state.V, 1. - .6 * .30 ** (.5 / 2.5))
+                else:
+                    bias = agent.profile.critical_bias
+                    target = .08 - (bias - .341) * .08 * .92
+                    self.assertAlmostEqual(state.V, target + (.4 - target) * .65 ** (.5 / 8.))
 
     def test_gaze_changes_engagement_without_changing_the_content_verdict(self):
         from odi.EVC.schema import MtDtEvaluation
@@ -272,21 +374,26 @@ class StudyAppraisalTests(unittest.TestCase):
 
         self.assertEqual(observe(), 0.)
         metrics.basis_review = 'mechanism_to_outcome'
-        self.assertGreater(observe(), .05)
+        supporting = observe()
+        self.assertGreater(supporting, 0.)
         metrics.basis_review = 'unverified_design_effect'
-        self.assertLess(observe(), -.02)
+        concern = observe()
+        self.assertLess(concern, supporting)
         metrics.scored_verdict = 'doubt'
-        self.assertLess(observe(), -.2)
+        doubtful = observe()
+        self.assertLess(doubtful, min(0., concern))
         metrics.basis_review = ''
         metrics.scored_verdict = 'approval'
-        self.assertGreater(observe(), .2)
+        repaired = observe()
+        self.assertGreater(repaired, doubtful)
         metrics.scored_verdict = ''
         metrics.design_appraisal = 'specific_concern'
         metrics.semantic_confusion = True
-        self.assertLess(observe(), 0.)
+        uncertain = observe()
+        self.assertLess(uncertain, repaired)
         metrics.design_appraisal = 'good_fit'
         metrics.semantic_confusion = False
-        self.assertGreater(observe(), .15)
+        self.assertGreater(observe(), uncertain)
 
     def test_judged_content_moves_listeners_differently_and_by_spoken_duration(self):
         from odi.EVC.schema import AudienceState, SmartStartOptions
@@ -309,7 +416,7 @@ class StudyAppraisalTests(unittest.TestCase):
         neutral = warm.model_copy(update={'state': AudienceState(E=0, V=.4, C=0)})
         after_neutral, _ = update_audience_state(neutral, delta.model_copy(update={'V': 0}), .5, .5,
             study_population=True, speech_duration_s=15, content_valence=0)
-        self.assertAlmostEqual(after_neutral.V, .4 * .5 ** .5)  # an impression fades over ~30 s of speech
+        self.assertAlmostEqual(after_neutral.V, .4 * .65 ** (15. / 8.))
 
     def test_weak_support_depends_on_critical_bias_independently_of_prior_knowledge(self):
         from odi.EVC.schema import AudienceState, SmartStartOptions
@@ -357,19 +464,22 @@ class StudyAppraisalTests(unittest.TestCase):
 
     def test_a_short_explicit_verdict_moves_valence_and_preserves_personal_standards(self):
         from odi.EVC.schema import AudienceState, SmartStartOptions
-        from odi.EVC.state_engine import initialize_audiences, update_audience_state
+        from odi.EVC.state_engine import STUDY_MEDIAN_CRITICAL_BIAS, initialize_audiences, update_audience_state
 
         zero = AudienceState(E=0., V=0., C=0.)
         default = initialize_audiences(SmartStartOptions(presentation_title='Evidence', audience_count=10), 18)[0]
         neutral = default.model_copy(update={'state': zero,
-            'profile': default.profile.model_copy(update={'critical_bias': .34})})
-        for verdict, limit in ((.60, .24), (-.60, -.24)):
+            'profile': default.profile.model_copy(update={'critical_bias': STUDY_MEDIAN_CRITICAL_BIAS})})
+        short_verdicts = []
+        for verdict in (.60, -.60):
             short, _ = update_audience_state(neutral, zero, .5, .5, study_population=True,
                                               speech_duration_s=1.2, content_valence=verdict)
             normal, _ = update_audience_state(neutral, zero, .5, .5, study_population=True,
                                                speech_duration_s=2.5, content_valence=verdict)
-            self.assertEqual(short.V, normal.V)
-            self.assertGreaterEqual(short.V * (1 if verdict > 0 else -1), abs(limit))
+            self.assertLess(abs(short.V), abs(normal.V))
+            self.assertGreater(short.V * verdict, 0.)
+            short_verdicts.append(short.V)
+        self.assertAlmostEqual(short_verdicts[0], -short_verdicts[1])
 
     def test_clear_counterevidence_reaches_strong_motion_without_overshoot(self):
         from odi.EVC.schema import AudienceState, SmartStartOptions
@@ -378,14 +488,15 @@ class StudyAppraisalTests(unittest.TestCase):
         agent = initialize_audiences(SmartStartOptions(presentation_title='Review', audience_count=10), 18)[0]
         agent.profile = agent.profile.model_copy(update={'critical_bias': .50})
 
-        def observe(prior, content_valence):
+        def observe(prior, content_valence, duration=1.2):
             agent.state = AudienceState(E=.20, V=prior, C=.15)
             return update_audience_state(agent, AudienceState(E=.37, V=content_valence, C=0),
-                                         .5, .5, study_population=True, speech_duration_s=1.2,
+                                         .5, .5, study_population=True, speech_duration_s=duration,
                                          content_valence=content_valence)[0].V
 
         self.assertGreater(observe(0, -.44), -.34)
-        self.assertLess(observe(0, -.80), -.45)
+        self.assertGreater(observe(0, -.80), -.34)
+        self.assertLess(observe(0, -.80, 2.4), -.45)
         self.assertGreater(observe(.20, -.80), observe(0, -.80))
 
     def test_scored_weak_effect_is_a_validation_gap_and_a_hope_is_not(self):

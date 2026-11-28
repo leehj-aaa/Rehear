@@ -1536,7 +1536,8 @@ def create_app(backend, *, live_evaluator=None):
             if metrics.word_count < 2 or metrics.avg_confidence < .62:
                 return evidence
             self.ordinary_speech = start, now, count + 1, slide
-            if flat_delivery or evidence.delta.E <= .18:
+            delivery_engagement = getattr(evidence.delta, 'delivery_engagement', evidence.delta.E)
+            if flat_delivery or delivery_engagement < 0.:
                 self.ordinary_weak_samples += 1
             if count < 3 or now - start < self.MILD_EVIDENCE_SECONDS:
                 return evidence
@@ -1579,7 +1580,7 @@ def create_app(backend, *, live_evaluator=None):
                         now - agent.cooldowns.get('attention_glance', float('-inf')) < 24.0):
                     return result
                 start, last, samples, slide = routine
-                baseline = 2.0 * interest - 1.0
+                baseline = interest - .50
                 weak_passage_seconds = 6.5 + 13.0 * interest
                 if (slide != evidence.context.current_slide_index or now - last > 3.5 or samples < 4 or
                         last - start < weak_passage_seconds or
@@ -1662,7 +1663,7 @@ def create_app(backend, *, live_evaluator=None):
             now = evidence.context.client_time_s
             if (not evidence.is_quiet and interest is not None and
                     (salient_followed_point(evidence.metrics) or supported_evidence(evidence.metrics))):
-                baseline = 2.0 * interest - 1.0
+                baseline = interest - .50
                 last_drift = max(agent.cooldowns.get('attention_glance', float('-inf')),
                                  agent.cooldowns.get('mild_disengagement', float('-inf')))
                 recently_drifted = 0 <= now - last_drift <= 30.0
