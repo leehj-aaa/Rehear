@@ -311,6 +311,25 @@ class StudyAppraisalTests(unittest.TestCase):
             study_population=True, speech_duration_s=15, content_valence=0)
         self.assertAlmostEqual(after_neutral.V, .4 * .5 ** .5)  # an impression fades over ~30 s of speech
 
+    def test_weak_support_depends_on_critical_bias_independently_of_prior_knowledge(self):
+        from odi.EVC.schema import AudienceState, SmartStartOptions
+        from odi.EVC.state_engine import initialize_audiences, update_audience_state
+
+        agent = initialize_audiences(SmartStartOptions(presentation_title='Weak support', audience_count=10), 18)[0]
+        agent.state = AudienceState(E=0, V=0, C=0)
+        delta = AudienceState(E=0, V=.20, C=.25)
+
+        def assess(knowledge, bias):
+            profile = agent.profile.model_copy(update={'prior_knowledge': knowledge, 'critical_bias': bias})
+            listener = agent.model_copy(update={'profile': profile})
+            return update_audience_state(listener, delta, .5, .5, study_population=True,
+                                         speech_duration_s=2.5, content_valence=.20)[0]
+
+        novice, knowledgeable = assess(.25, .34), assess(.75, .34)
+        self.assertAlmostEqual(novice.V, knowledgeable.V)
+        self.assertGreater(knowledgeable.C, novice.C)
+        self.assertGreater(assess(.50, .34).V, assess(.50, .68).V)
+
     def test_a_short_explicit_verdict_moves_valence_and_preserves_personal_standards(self):
         from odi.EVC.schema import AudienceState, SmartStartOptions
         from odi.EVC.state_engine import initialize_audiences, update_audience_state

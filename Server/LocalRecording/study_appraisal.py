@@ -5,7 +5,7 @@ from functools import wraps
 from delivery_appraisal import DELIVERY_VALENCE_WEIGHT, delivery_valence
 
 
-STUDY_STATE_VERSION = 'persona-weighted-speech-v11'
+STUDY_STATE_VERSION = 'persona-weighted-speech-v12'
 SEGMENT_STATE_VERSION = 'segment-v4'
 STUDY_INTEREST_OFFSETS = (-.28, -.20, -.12, -.065, -.02, .02, .065, .12, .20, .28)
 STUDY_KNOWLEDGE_OFFSETS = (-.24, -.17, -.11, -.06, -.02, .02, .06, .11, .17, .24)
@@ -278,7 +278,7 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
             target = content_evidence - standard * abs(content_evidence)
             if 0 < content_evidence < .38:
                 # Modest evidence can clear one listener's standard and leave another in reserve.
-                reserve = max(.02, .04 + .32 * (bias - .30) + .08 * (knowledge - .50))
+                reserve = max(.02, .04 + .32 * (bias - .30))
                 target = max(0., target - reserve)
             if content_evidence < 0:
                 # Lenient listeners give a weak point the benefit of the doubt. In a replayed criticised talk all
