@@ -5,7 +5,7 @@ from functools import wraps
 from delivery_appraisal import DELIVERY_VALENCE_WEIGHT, delivery_valence
 
 
-STUDY_STATE_VERSION = 'persona-weighted-speech-v10'
+STUDY_STATE_VERSION = 'persona-weighted-speech-v11'
 SEGMENT_STATE_VERSION = 'segment-v4'
 STUDY_INTEREST_OFFSETS = (-.28, -.20, -.12, -.065, -.02, .02, .065, .12, .20, .28)
 STUDY_KNOWLEDGE_OFFSETS = (-.24, -.17, -.11, -.06, -.02, .02, .06, .11, .17, .24)
@@ -83,6 +83,15 @@ def spread_trait(agents, field, center, offsets):
         setattr(agent.profile, field, center + scale * offset)
 
 
+def constrain_engagement(delta, *, penalty=0., ceiling=1., **updates):
+    """Apply the same delivery constraint to shared and agent-specific engagement."""
+    updates['E'] = max(-1., min(ceiling, delta.E - penalty))
+    if hasattr(delta, 'engagement_ceiling'):
+        updates['engagement_ceiling'] = max(-1., min(ceiling, delta.engagement_ceiling - penalty))
+        updates['engagement_penalty'] = delta.engagement_penalty + penalty
+    return delta.model_copy(update=updates)
+
+
 def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
     from odi.EVC import session_store
     from odi.EVC.schema import AudienceState, StateSensitivity, clamp
@@ -94,6 +103,11 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
         content_clarity: float = Field(exclude=True)
         delivery_clarity: float = Field(exclude=True)
         delivery_valence: float = Field(exclude=True)
+        engagement_floor: float = Field(exclude=True)
+        engagement_ceiling: float = Field(default=1., exclude=True)
+        engagement_penalty: float = Field(default=0., exclude=True)
+        clarity_floor: float = Field(exclude=True)
+        clarity_ceiling: float = Field(exclude=True)
 
     base_segment_delta = getattr(pipeline.compute_state_delta, '__wrapped__', pipeline.compute_state_delta)
     base_delta = getattr(pipeline.compute_study_speech_delta, '__wrapped__', pipeline.compute_study_speech_delta)
@@ -137,7 +151,8 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
         result = base_delta(evaluation.model_copy(update={'delivery': delivery}), metrics)
         content = result.content
         valence = content.V
-        engagement, clarity = result.common.E, result.common.C
+        engagement_floor = clarity_floor = -1.
+        clarity_ceiling = 1.
         verdict = getattr(metrics, 'scored_verdict', '')
         preliminary = preliminary_appraisal(metrics)
         followed = False
@@ -175,26 +190,36 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
             followed = salient_followed_point(metrics)
             if followed or preliminary or verdict:
                 # Understanding is independent of agreeing, and an objection can also keep a listener engaged.
-                engagement = max(engagement, .37)
+                engagement_floor = .37
             if getattr(metrics, 'semantic_confusion', False):
-                clarity = min(clarity, -.56)
+                clarity_ceiling = -.56
             elif getattr(metrics, 'comprehension_effort', False):
-                clarity = min(clarity, -.29)
+                clarity_ceiling = -.29
             elif followed:
-                clarity = max(clarity, .40)
+                clarity_floor = .40
         transparency = delivery_valence(evaluation.short_reason)
         return result.model_copy(update={
             'common': PersonaSpeechDelta(
-                E=engagement, V=clamp(.85 * valence + DELIVERY_VALENCE_WEIGHT * transparency), C=clarity,
-                content_engagement=max(content.E, .32) if followed or preliminary or verdict else content.E,
+                E=max(result.common.E, engagement_floor),
+                V=clamp(.85 * valence + DELIVERY_VALENCE_WEIGHT * transparency),
+                C=clamp(result.common.C, clarity_floor, clarity_ceiling),
+                content_engagement=content.E,
                 delivery_engagement=result.delivery.E,
-                content_clarity=max(content.C, .36) if followed else content.C,
+                content_clarity=content.C,
                 delivery_clarity=result.delivery.C,
                 delivery_valence=transparency,
+                engagement_floor=engagement_floor,
+                clarity_floor=clarity_floor,
+                clarity_ceiling=clarity_ceiling,
             ),
             'content': content.model_copy(update={'V': valence}),
             'delivery': result.delivery.model_copy(update={'V': transparency}),
         })
+
+    def trait_weighted_input(content, delivery, trait, midpoint, slope):
+        # Keep both sources positively weighted even at the trait extremes.
+        content_weight = clamp(midpoint + slope * (trait - .5), .10, .90)
+        return content_weight * content + (1. - content_weight) * delivery
 
     @wraps(base_update)
     def update(agent, delta, topic_interest, prior_knowledge, *, study_population=False, **options):
@@ -206,25 +231,23 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
         profile = agent.profile
         interest = profile.topic_interest if profile.topic_interest is not None else topic_interest
         knowledge = profile.prior_knowledge if profile.prior_knowledge is not None else prior_knowledge
-        tempo = clamp((profile.responsiveness - .40) / .35, 0., 1.)
         bias = profile.critical_bias
         engagement_input, clarity_input = delta.E, delta.C
         delivery_adjustment = 0.
         if isinstance(delta, PersonaSpeechDelta):
             delivery_adjustment = DELIVERY_VALENCE_WEIGHT * delta.delivery_valence
-            # Interest weights the subject matter, while less interested listeners are
-            # more affected by how the talk is delivered. Knowledge helps close gaps in
-            # the content; a novice instead relies more on the spoken explanation.
-            engagement_input = clamp(delta.E + (interest - .5) *
-                                     (2.2 * delta.content_engagement - 1.8 * delta.delivery_engagement))
-            clarity_input = clamp(delta.C + (knowledge - .5) *
-                                  (2.8 * delta.content_clarity - 2.2 * delta.delivery_clarity))
+            engagement_input = max(delta.engagement_floor, trait_weighted_input(
+                delta.content_engagement, delta.delivery_engagement, interest, .45, 2.))
+            engagement_input = clamp(engagement_input - delta.engagement_penalty, -1., delta.engagement_ceiling)
+            clarity_input = clamp(trait_weighted_input(
+                delta.content_clarity, delta.delivery_clarity, knowledge, .50, 2.5),
+                delta.clarity_floor, delta.clarity_ceiling)
 
         # A small positive cue can sustain an interested listener, while a less interested
         # listener needs a more salient point. They also lose attention at different rates.
         engagement_signal = (max(0., engagement_input - .24 * max(0., .5 - interest)) * (.50 + 1.55 * interest)
                              if engagement_input >= 0 else engagement_input * (2.15 - 1.9 * interest))
-        e_retention = .65 ** (seconds / (11. - 6. * tempo))
+        e_retention = .65 ** (seconds / 8.)
         engagement = e_retention * agent.state.E + (1. - e_retention) * clamp(2 * interest - 1 + engagement_signal)
 
         # Knowledge buffers incomplete explanations. Attention also affects how much
@@ -233,7 +256,7 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
         clarity_signal = (max(0., clarity_input - .25 * max(0., .5 - knowledge)) * (.65 + 1.65 * knowledge)
                           if clarity_input >= 0 else clarity_input * (2.25 - 1.9 * knowledge))
         clarity_signal -= max(0., clarity_signal) * .50 * attention_loss
-        c_retention = .65 ** (seconds / (13. - 6. * knowledge - 3. * tempo))
+        c_retention = .65 ** (seconds / (11.5 - 6. * knowledge))
         clarity = c_retention * agent.state.C + (1. - c_retention) * clamp(
             2 * knowledge - 1 + clarity_signal - .19 * attention_loss)
         sensitivity = StateSensitivity(
@@ -262,7 +285,7 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
                 # ten sank to V -.4..-.7 within a minute and stayed, so the room read as hostile, not critical.
                 # Only listeners more lenient than the reference standard (.34) soften the verdict.
                 target *= max(.45, min(1., 1. + 2. * (bias - .34)))
-            revision_rate = .70 + .30 * tempo + .22 * (bias if evidence < 0 else 1. - bias)
+            revision_rate = .85 + .22 * (bias if evidence < 0 else 1. - bias)
             retain = base_retention ** (seconds * revision_rate / 2.5)
             target = clamp(target + delivery_adjustment)
         else:

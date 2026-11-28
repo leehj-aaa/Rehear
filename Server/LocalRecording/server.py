@@ -129,7 +129,7 @@ def create_app(backend, *, live_evaluator=None):
     from speech_language import install_mandarin_metrics
     from slide_context import with_pdf_ocr, with_prepared_pdfs
     from study_finish import install as install_study_reports
-    from study_appraisal import (SEGMENT_STATE_VERSION, STUDY_STATE_VERSION, install_study_appraisal,
+    from study_appraisal import (SEGMENT_STATE_VERSION, STUDY_STATE_VERSION, constrain_engagement, install_study_appraisal,
                                  salient_followed_point, supported_evidence)
     from strong_reactions import HESITANT, StrongReactions
 
@@ -1520,8 +1520,9 @@ def create_app(backend, *, live_evaluator=None):
             """Routine delivery should only modestly lift interest after a sustained ordinary passage."""
             context, metrics = evidence.context, evidence.metrics
             now, slide = context.client_time_s, context.current_slide_index
-            if self._flat_delivery(evidence) and evidence.delta.E > -.12:
-                evidence = replace(evidence, delta=evidence.delta.model_copy(update={'E': -.12}))
+            flat_delivery = self._flat_delivery(evidence)
+            if flat_delivery:
+                evidence = replace(evidence, delta=constrain_engagement(evidence.delta, ceiling=-.12))
             if (not self._ordinary_spoken_passage(evidence, allow_acknowledgment=True) or
                     self.speech_pace.fast_rate is not None):
                 self.ordinary_speech = None
@@ -1535,7 +1536,7 @@ def create_app(backend, *, live_evaluator=None):
             if metrics.word_count < 2 or metrics.avg_confidence < .62:
                 return evidence
             self.ordinary_speech = start, now, count + 1, slide
-            if self._flat_delivery(evidence) or evidence.delta.E <= .18:
+            if flat_delivery or evidence.delta.E <= .18:
                 self.ordinary_weak_samples += 1
             if count < 3 or now - start < self.MILD_EVIDENCE_SECONDS:
                 return evidence
@@ -1543,7 +1544,7 @@ def create_app(backend, *, live_evaluator=None):
             # Only sustained, weakly engaging delivery can exert downward pressure.
             weak_delivery = self.ordinary_weak_samples >= 3 and self.ordinary_weak_samples / (count + 1) >= .20
             ceiling = -.16 if weak_delivery and now - start >= 12.0 else self.ORDINARY_ENGAGEMENT_MAX
-            return replace(evidence, delta=evidence.delta.model_copy(update={'E': min(evidence.delta.E, ceiling)}))
+            return replace(evidence, delta=constrain_engagement(evidence.delta, ceiling=ceiling))
 
         def _add_attention_glance(self, listener, evidence, now, result):
             from uuid import uuid4

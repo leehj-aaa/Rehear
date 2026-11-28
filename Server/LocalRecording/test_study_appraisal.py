@@ -30,6 +30,41 @@ class StudyAppraisalTests(unittest.TestCase):
               patch.dict('os.environ', {'TYPESAFE_API_KEY': 'study-appraisal-test'})):
             server.create_app(server.ROOT / 'Builds/ServerReview/sushisite/sushi-fast', live_evaluator='jev')
 
+    def test_better_content_does_not_lower_engagement_or_clarity_for_low_traits(self):
+        from odi.EVC import pipeline, reaction_scheduler, state_engine
+        from odi.EVC.schema import MtDtEvaluation, SmartStartOptions, SpeechMetrics
+        from study_appraisal import constrain_engagement
+
+        agent = state_engine.initialize_audiences(SmartStartOptions(presentation_title='Weight test'), 7)[0]
+        agent.profile.topic_interest = .22
+        agent.profile.prior_knowledge = .26
+        metrics = SpeechMetrics(duration_s=2.5, word_count=12, speech_rate_wps=4.8, pause_count=0,
+                                pause_total_s=0, filler_count=0, repeated_word_count=0,
+                                avg_confidence=.95, vocal_delivery_score=.2)
+
+        def evaluate(organization, *, constrained=False):
+            appraisal = MtDtEvaluation.model_validate({
+                'move': 'Results', 'segment_note': 'The first and second results.', 'short_reason': '',
+                'content': dict(organization=organization, supporting_material=0., central_message=.2,
+                                cer_validity=0.),
+                'delivery': dict(language_clarity=.3, vocal_delivery=.2, gaze_delivery=0.,
+                                 slide_speech_alignment=0.),
+                'missing_inputs': [],
+            })
+            delta = pipeline.compute_study_speech_delta(appraisal, metrics).common
+            if constrained:
+                delta = constrain_engagement(delta, penalty=.05, ceiling=.10)
+            state, _ = reaction_scheduler.update_audience_state(
+                agent, delta, .5, .5, study_population=True, speech_duration_s=metrics.duration_s)
+            return state
+
+        weaker, stronger = evaluate(.2), evaluate(.6)
+        self.assertGreater(stronger.E, weaker.E)
+        self.assertGreater(stronger.C, weaker.C)
+        weaker_capped, stronger_capped = evaluate(.2, constrained=True), evaluate(.6, constrained=True)
+        self.assertAlmostEqual(weaker_capped.E, stronger_capped.E)
+        self.assertLess(stronger_capped.E, stronger.E)
+
     def test_corroborated_mechanism_can_earn_approval_with_missing_report_scores(self):
         from odi.EVC.schema import SpeechMetrics
         from note_taking import install_recording_evidence

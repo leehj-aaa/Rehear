@@ -5,6 +5,8 @@ from statistics import median
 import re
 from uuid import uuid4
 
+from study_appraisal import constrain_engagement
+
 
 _FILLED_PAUSE = re.compile(r'(?:아+|어+|으+|음+|흠+|um+|uh+|erm+|hmm+)')
 _PREFACE_WORDS = frozenset(('그러니까', '그러면', '그래서', '말하자면', '그', '저',
@@ -293,10 +295,8 @@ class SpeechPace:
             return evidence.delta
         measured = max(-1.0, min(-.15, .6 * (self.delivery_wps - self.SLOW_MAX) - .5 * self.delivery_filler_share))
         correction = max(0.0, evidence.metrics.vocal_delivery_score - measured)
-        return evidence.delta.model_copy(update={
-            'E': max(-1.0, evidence.delta.E - .55 * correction),
-            'V': max(-1.0, evidence.delta.V - .225 * correction),
-        })
+        return constrain_engagement(evidence.delta, penalty=.55 * correction,
+                                    V=max(-1.0, evidence.delta.V - .225 * correction))
 
     def _observe_hesitation(self, evidence, now):
         gap = now - self.last_capture_time if self.last_capture_time is not None else float('inf')
