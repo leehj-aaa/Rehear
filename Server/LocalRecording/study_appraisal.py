@@ -120,7 +120,7 @@ def install_study_appraisal(pipeline, scheduler, state_engine, *, enabled):
 
     @wraps(base_critical_preference)
     def critical_preference(agent, *, critical):
-        if critical and agent.state.V <= .33:
+        if critical and behavior_engine.classify_level(agent.state.V) != 'high':
             return .50 * (agent.profile.critical_bias - state_engine.STUDY_MEDIAN_CRITICAL_BIAS)
         return 0.
 

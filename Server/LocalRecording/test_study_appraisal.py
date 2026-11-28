@@ -29,6 +29,7 @@ class StudyAppraisalTests(unittest.TestCase):
         for bias, expected in ((.258, -.0415), (reference, 0.), (.361, .010), (.410, .0345)):
             with self.subTest(bias=bias):
                 self.assertAlmostEqual(preference(bias, .33, scrutiny), expected)
+        self.assertAlmostEqual(preference(.410, .335, scrutiny), .0345)
         self.assertEqual(preference(.410, .34, scrutiny), 0.)
         self.assertEqual(preference(.410, .33, ordinary), 0.)
 
