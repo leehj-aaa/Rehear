@@ -113,19 +113,18 @@ namespace Rehear.Evc.Tests
         }
 
         [Test]
-        public void PresenterGaze_ComparesEachSpeechWindowWithTheRecentPresenterBaseline()
+        public void PresenterGaze_UsesTheSpeechWindowWhenEarlierAudienceAttentionDiffers()
         {
-            var gaze = new PresenterGazeAssessment();
-            for (int i = 0; i <= 150; i++)
+            var afterSlides = new PresenterGazeAssessment();
+            var afterAudience = new PresenterGazeAssessment();
+            for (int i = 0; i <= 120; i++)
             {
-                gaze.Observe(i / 10.0, i < 100 ? PresenterGazeTarget.Slide :
-                    i < 130 ? PresenterGazeTarget.Audience : PresenterGazeTarget.Away);
+                double time = i / 10.0;
+                afterSlides.Observe(time, i < 100 ? PresenterGazeTarget.Slide : PresenterGazeTarget.Audience);
+                afterAudience.Observe(time, PresenterGazeTarget.Audience);
             }
-            Assert.That(gaze.ScoreRelativeToRecentGaze(8, 10), Is.Zero);
-            Assert.That(gaze.ScoreRelativeToRecentGaze(10, 12), Is.EqualTo(.35f).Within(.0001));
-            Assert.That(gaze.ScoreRelativeToRecentGaze(14, 15), Is.LessThan(-.3f));
-            gaze.Reset();
-            Assert.That(gaze.ScoreRelativeToRecentGaze(14, 15), Is.Null);
+            Assert.That(afterSlides.Score(10, 12), Is.EqualTo(.35f).Within(.0001f));
+            Assert.That(afterAudience.Score(10, 12), Is.EqualTo(.35f).Within(.0001f));
         }
 
         [Test]

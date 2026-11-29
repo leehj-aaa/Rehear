@@ -10,8 +10,6 @@ namespace Rehear.Evc.Presentation
 		private const double AwayGraceSeconds = 1.5;
 
 		private const double HistorySeconds = 30.0;
-		private const double BaselineSeconds = 18.0;
-		private const double MinimumBaselineSeconds = 8.0;
 
 		private readonly Queue<(double From, double To, PresenterGazeTarget Target, double PenalizeFrom)> intervals = new Queue<(double, double, PresenterGazeTarget, double)>();
 
@@ -80,20 +78,6 @@ namespace Rehear.Evc.Presentation
 				return null;
 			}
 			return (float)((0.35 * num2 - 0.65 * num3) / num);
-		}
-
-		public float? ScoreRelativeToRecentGaze(double from, double to)
-		{
-			float? score = Score(from, to);
-			if (!score.HasValue)
-			{
-				return null;
-			}
-			double baselineFrom = Math.Max(0.0, from - BaselineSeconds);
-			float? baseline = from - baselineFrom >= MinimumBaselineSeconds ? Score(baselineFrom, from) : null;
-			return baseline.HasValue
-				? Math.Max(-0.65f, Math.Min(0.35f, score.Value - baseline.Value))
-				: Math.Max(0f, score.Value);
 		}
 	}
 }

@@ -244,7 +244,7 @@ namespace Rehear.Evc.Presentation
 		{
 			double num = Math.Max(0.0, captureEnd - audioCapture.LastAudioSegmentSeconds);
 			double to = captureEnd - (double)audioCapture.LastTrailingSilenceSeconds;
-			return presenterGaze.ScoreRelativeToRecentGaze(num, to);
+			return presenterGaze.Score(num, to);
 		}
 
 		public bool PresenterResumed(int captureEndPosition)
