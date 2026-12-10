@@ -34,8 +34,8 @@ ModelImporter:
       name: Scene
       takeName: Scene
       internalID: -623603649343465320
-      firstFrame: 1
-      lastFrame: 360
+      firstFrame: 5
+      lastFrame: 364
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -134,6 +134,6 @@ ModelImporter:
   importBlendShapeDeformPercent: 1
   remapMaterialsIfMaterialImportModeIsNone: 0
   additionalBone: 0
-  userData: 
+  userData: face-fanout-v2
   assetBundleName: 
   assetBundleVariant: 

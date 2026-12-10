@@ -54,10 +54,16 @@ internal static class RehearServerStartupVerification
         File.WriteAllText(Result, "START " + DateTime.UtcNow.ToString("O") + Environment.NewLine);
         try
         {
-            if (!File.Exists(pdf) || new FileInfo(pdf).Length <= 25 * 1024 * 1024)
-                throw new InvalidOperationException("Select a real PDF larger than 25 MiB.");
             if (EvcEnvironmentConfig.LocalRecordingBaseUrl.TrimEnd('/') != BaseUrl)
                 throw new InvalidOperationException("A test URL override is active.");
+            if (pdf == "ready")
+            {
+                await Ready();
+                Log("PASS existing readiness check completed before participant registration.");
+                return;
+            }
+            if (!File.Exists(pdf) || new FileInfo(pdf).Length <= 25 * 1024 * 1024)
+                throw new InvalidOperationException("Select a real PDF larger than 25 MiB.");
             // Refuse to disturb a previously running backend, even in edit mode.
             if (System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners()
                 .Any(endpoint => endpoint.Port == 8093))

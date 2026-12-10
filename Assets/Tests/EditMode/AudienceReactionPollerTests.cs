@@ -33,6 +33,26 @@ namespace Rehear.Evc.Tests
             new AudienceReactionResponse { session_id = "session", request_id = request.request_id, sequence = 1 };
 
         [Test]
+        public async Task AppraisalReady_InterruptsPollWait()
+        {
+            var clock = new Clock();
+            var client = new Client();
+            using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            var poller = new AudienceReactionPoller(client);
+            client.Handler = request => {
+                if (client.Requests.Count == 2) stop.Cancel();
+                return Task.FromResult(Response(request));
+            };
+            var run = poller.RunAsync("session", "token", clock, () => true, null, null,
+                stop.Token, pollIntervalMs: 30_000);
+            Assert.That(client.Requests.Count, Is.EqualTo(1));
+            poller.NotifyAppraisalReady();
+            await run;
+            Assert.That(client.Requests.Count, Is.EqualTo(2));
+            Assert.That(client.Requests[1].request_id, Is.Not.EqualTo(client.Requests[0].request_id));
+        }
+
+        [Test]
         public async Task UncertainNetworkResponse_ReusesExactRequestAndDeliversOnce()
         {
             var clock = new Clock();

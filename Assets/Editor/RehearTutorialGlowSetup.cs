@@ -44,8 +44,8 @@ internal static class RehearTutorialGlowSetup
         if (!prompt || prompt.length <= 0) throw new InvalidOperationException("ClickMe audio is missing or invalid.");
         var serialized = new SerializedObject(manager);
         var audioSource = serialized.FindProperty("practiceAudioSource").objectReferenceValue as AudioSource;
-        if (!audioSource || audioSource.spatialBlend != 0 || audioSource.spatialize || audioSource.loop)
-            throw new InvalidOperationException("Expected existing non-looping 2D UI audio source.");
+        if (!audioSource || audioSource.spatialBlend != 1f || audioSource.spatialize || audioSource.loop)
+            throw new InvalidOperationException("Expected existing non-looping 3D UI effects source.");
         var previousClick = serialized.FindProperty("triggerInputSound").objectReferenceValue;
         serialized.FindProperty("triggerPromptSound").objectReferenceValue = prompt;
         serialized.ApplyModifiedProperties();

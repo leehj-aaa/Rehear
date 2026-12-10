@@ -1,0 +1,686 @@
+[
+ {
+  "rig": "CT_01_comprehension_nod_M",
+  "stem": "CT_01_comprehension_nod_M",
+  "folder": "Male",
+  "action": "root|Scene",
+  "frames": [
+   1,
+   177
+  ],
+  "kind": "fbx",
+  "key_actions": {
+   "MY2_EYE_L": "Key|Scene",
+   "MY2_EYE_R": "Key.001|Scene",
+   "MY2_Eyelash": "Key.002|Scene",
+   "MY2_Lower_Teeth": "Key.003|Scene",
+   "MY2_Skin_Arm_S": "Key.004|Scene",
+   "MY2_Skin_Head": "Key.005|Scene",
+   "MY2_Tongue": "Key.006|Scene",
+   "MY2_Upper_Teeth": "Key.007|Scene"
+  },
+  "meshes": [
+   "MY2_EYE_L",
+   "MY2_EYE_R",
+   "MY2_Eyelash",
+   "MY2_Lower_Teeth",
+   "MY2_Scalp",
+   "MY2_Skin_Arm_S",
+   "MY2_Skin_Head",
+   "MY2_Tongue",
+   "MY2_Upper_Teeth",
+   "S2MY2_Hair",
+   "S_MY2_Clothing",
+   "Shoes_Leather_Sneakers_L",
+   "Shoes_Leather_Sneakers_R",
+   "Socks_L",
+   "Socks_R"
+  ]
+ },
+ {
+  "rig": "CT_01_comprehension_nod_F",
+  "stem": "CT_01_comprehension_nod_F",
+  "folder": "Female",
+  "action": "root|Scene.006",
+  "frames": [
+   1,
+   357
+  ],
+  "kind": "fbx",
+  "key_actions": {
+   "FT2_EYE_L": "Key.048|Scene",
+   "FT2_EYE_R": "Key.049|Scene",
+   "FT2_Eyelash": "Key.050|Scene",
+   "FT2_Lower_Teeth": "Key.051|Scene",
+   "FT2_Skin_Arm_S": "Key.052|Scene",
+   "FT2_Skin_Head_Heels_up": "Key.053|Scene",
+   "FT2_Tongue": "Key.054|Scene",
+   "FT2_Upper_Teeth": "Key.055|Scene"
+  },
+  "meshes": [
+   "B_FT2_Clothing",
+   "B_FT2_Hair",
+   "FT2_EYE_L",
+   "FT2_EYE_R",
+   "FT2_Eyelash",
+   "FT2_Lower_Teeth",
+   "FT2_Scalp",
+   "FT2_Skin_Arm_S",
+   "FT2_Skin_Head_Heels_up",
+   "FT2_Skin_Leg_Heels_up_S",
+   "FT2_Tongue",
+   "FT2_Upper_Teeth",
+   "Jacket_D",
+   "Shoes_High_Heels_L",
+   "Shoes_High_Heels_R"
+  ]
+ },
+ {
+  "rig": "CT_01_slide_speaker_tracking_M",
+  "stem": "CT_01_slide_speaker_tracking_M",
+  "folder": "Male",
+  "action": "root|Scene.001",
+  "frames": [
+   1,
+   177
+  ],
+  "kind": "fbx",
+  "key_actions": {
+   "MY2_EYE_L": "Key.008|Scene",
+   "MY2_EYE_R": "Key.009|Scene",
+   "MY2_Eyelash": "Key.010|Scene",
+   "MY2_Lower_Teeth": "Key.011|Scene",
+   "MY2_Skin_Arm_S": "Key.012|Scene",
+   "MY2_Skin_Head": "Key.013|Scene",
+   "MY2_Tongue": "Key.014|Scene",
+   "MY2_Upper_Teeth": "Key.015|Scene"
+  },
+  "meshes": [
+   "MY2_EYE_L",
+   "MY2_EYE_R",
+   "MY2_Eyelash",
+   "MY2_Lower_Teeth",
+   "MY2_Scalp",
+   "MY2_Skin_Arm_S",
+   "MY2_Skin_Head",
+   "MY2_Tongue",
+   "MY2_Upper_Teeth",
+   "S2MY2_Hair",
+   "S_MY2_Clothing",
+   "Shoes_Leather_Sneakers_L",
+   "Shoes_Leather_Sneakers_R",
+   "Socks_L",
+   "Socks_R"
+  ]
+ },
+ {
+  "rig": "CT_01_slide_speaker_tracking_F",
+  "stem": "CT_01_slide_speaker_tracking_F",
+  "folder": "Female",
+  "action": "root|Scene.007",
+  "frames": [
+   1,
+   357
+  ],
+  "kind": "fbx",
+  "key_actions": {
+   "FT2_EYE_L": "Key.056|Scene",
+   "FT2_EYE_R": "Key.057|Scene",
+   "FT2_Eyelash": "Key.058|Scene",
+   "FT2_Lower_Teeth": "Key.059|Scene",
+   "FT2_Skin_Arm_S": "Key.060|Scene",
+   "FT2_Skin_Head_Heels_up": "Key.061|Scene",
+   "FT2_Tongue": "Key.062|Scene",
+   "FT2_Upper_Teeth": "Key.063|Scene"
+  },
+  "meshes": [
+   "B_FT2_Clothing",
+   "B_FT2_Hair",
+   "FT2_EYE_L",
+   "FT2_EYE_R",
+   "FT2_Eyelash",
+   "FT2_Lower_Teeth",
+   "FT2_Scalp",
+   "FT2_Skin_Arm_S",
+   "FT2_Skin_Head_Heels_up",
+   "FT2_Skin_Leg_Heels_up_S",
+   "FT2_Tongue",
+   "FT2_Upper_Teeth",
+   "Jacket_D",
+   "Shoes_High_Heels_L",
+   "Shoes_High_Heels_R"
+  ]
+ },
+ {
+  "rig": "CT_01_stable_comprehension_M",
+  "stem": "CT_01_stable_comprehension_M",
+  "folder": "Male",
+  "action": "root|Scene.002",
+  "frames": [
+   1,
+   177
+  ],
+  "kind": "fbx",
+  "key_actions": {
+   "MY2_EYE_L": "Key.016|Scene",
+   "MY2_EYE_R": "Key.017|Scene",
+   "MY2_Eyelash": "Key.018|Scene",
+   "MY2_Lower_Teeth": "Key.019|Scene",
+   "MY2_Skin_Arm_S": "Key.020|Scene",
+   "MY2_Skin_Head": "Key.021|Scene",
+   "MY2_Tongue": "Key.022|Scene",
+   "MY2_Upper_Teeth": "Key.023|Scene"
+  },
+  "meshes": [
+   "MY2_EYE_L",
+   "MY2_EYE_R",
+   "MY2_Eyelash",
+   "MY2_Lower_Teeth",
+   "MY2_Scalp",
+   "MY2_Skin_Arm_S",
+   "MY2_Skin_Head",
+   "MY2_Tongue",
+   "MY2_Upper_Teeth",
+   "S2MY2_Hair",
+   "S_MY2_Clothing",
+   "Shoes_Leather_Sneakers_L",
+   "Shoes_Leather_Sneakers_R",
+   "Socks_L",
+   "Socks_R"
+  ]
+ },
+ {
+  "rig": "CT_01_stable_comprehension_F",
+  "stem": "CT_01_stable_comprehension_F",
+  "folder": "Female",
+  "action": "root|Scene.008",
+  "frames": [
+   1,
+   357
+  ],
+  "kind": "fbx",
+  "key_actions": {
+   "FT2_EYE_L": "Key.064|Scene",
+   "FT2_EYE_R": "Key.065|Scene",
+   "FT2_Eyelash": "Key.066|Scene",
+   "FT2_Lower_Teeth": "Key.067|Scene",
+   "FT2_Skin_Arm_S": "Key.068|Scene",
+   "FT2_Skin_Head_Heels_up": "Key.069|Scene",
+   "FT2_Tongue": "Key.070|Scene",
+   "FT2_Upper_Teeth": "Key.071|Scene"
+  },
+  "meshes": [
+   "B_FT2_Clothing",
+   "B_FT2_Hair",
+   "FT2_EYE_L",
+   "FT2_EYE_R",
+   "FT2_Eyelash",
+   "FT2_Lower_Teeth",
+   "FT2_Scalp",
+   "FT2_Skin_Arm_S",
+   "FT2_Skin_Head_Heels_up",
+   "FT2_Skin_Leg_Heels_up_S",
+   "FT2_Tongue",
+   "FT2_Upper_Teeth",
+   "Jacket_D",
+   "Shoes_High_Heels_L",
+   "Shoes_High_Heels_R"
+  ]
+ },
+ {
+  "rig": "AL_01_agreement_nod_F",
+  "stem": "AL_01_agreement_nod_F",
+  "folder": "Female",
+  "action": "AL_01 agreement nod F | Unity V4",
+  "frames": [
+   1,
+   191
+  ],
+  "kind": "v4",
+  "key_actions": {
+   "FT2_EYE_L": "Key.072|Scene",
+   "FT2_EYE_R": "Key.073|Scene",
+   "FT2_Eyelash": "Key.074|Scene",
+   "FT2_Lower_Teeth": "Key.075|Scene",
+   "FT2_Skin_Arm_S": "Key.076|Scene",
+   "FT2_Skin_Head_Heels_up": "AL_01 agreement nod F | Unity V4 expression",
+   "FT2_Tongue": "Key.078|Scene",
+   "FT2_Upper_Teeth": "Key.079|Scene"
+  },
+  "meshes": [
+   "B_FT2_Clothing",
+   "B_FT2_Hair",
+   "FT2_EYE_L",
+   "FT2_EYE_R",
+   "FT2_Eyelash",
+   "FT2_Lower_Teeth",
+   "FT2_Scalp",
+   "FT2_Skin_Arm_S",
+   "FT2_Skin_Head_Heels_up",
+   "FT2_Skin_Leg_Heels_up_S",
+   "FT2_Tongue",
+   "FT2_Upper_Teeth",
+   "Jacket_D",
+   "Shoes_High_Heels_L",
+   "Shoes_High_Heels_R"
+  ]
+ },
+ {
+  "rig": "AL_01_agreement_nod_M",
+  "stem": "AL_01_agreement_nod_M",
+  "folder": "Male",
+  "action": "AL_01 agreement nod M | Unity V4",
+  "frames": [
+   1,
+   359
+  ],
+  "kind": "v4",
+  "key_actions": {
+   "MY2_EYE_L": "Key.024|Scene",
+   "MY2_EYE_R": "Key.025|Scene",
+   "MY2_Eyelash": "Key.026|Scene",
+   "MY2_Lower_Teeth": "Key.027|Scene",
+   "MY2_Skin_Arm_S": "Key.028|Scene",
+   "MY2_Skin_Head": "AL_01 agreement nod M | Unity V4 expression",
+   "MY2_Tongue": "Key.030|Scene",
+   "MY2_Upper_Teeth": "Key.031|Scene"
+  },
+  "meshes": [
+   "MY2_EYE_L",
+   "MY2_EYE_R",
+   "MY2_Eyelash",
+   "MY2_Lower_Teeth",
+   "MY2_Scalp",
+   "MY2_Skin_Arm_S",
+   "MY2_Skin_Head",
+   "MY2_Tongue",
+   "MY2_Upper_Teeth",
+   "S2MY2_Hair",
+   "S_MY2_Clothing",
+   "Shoes_Leather_Sneakers_L",
+   "Shoes_Leather_Sneakers_R",
+   "Socks_L",
+   "Socks_R"
+  ]
+ },
+ {
+  "rig": "AL_01_active_following_F",
+  "stem": "AL_01_active_following_F",
+  "folder": "Female",
+  "action": "root|Scene.010",
+  "frames": [
+   1,
+   191
+  ],
+  "kind": "fbx",
+  "key_actions": {
+   "FT2_EYE_L": "Key.080|Scene",
+   "FT2_EYE_R": "Key.081|Scene",
+   "FT2_Eyelash": "Key.082|Scene",
+   "FT2_Lower_Teeth": "Key.083|Scene",
+   "FT2_Skin_Arm_S": "Key.084|Scene",
+   "FT2_Skin_Head_Heels_up": "Key.085|Scene",
+   "FT2_Tongue": "Key.086|Scene",
+   "FT2_Upper_Teeth": "Key.087|Scene"
+  },
+  "meshes": [
+   "B_FT2_Clothing",
+   "B_FT2_Hair",
+   "FT2_EYE_L",
+   "FT2_EYE_R",
+   "FT2_Eyelash",
+   "FT2_Lower_Teeth",
+   "FT2_Scalp",
+   "FT2_Skin_Arm_S",
+   "FT2_Skin_Head_Heels_up",
+   "FT2_Skin_Leg_Heels_up_S",
+   "FT2_Tongue",
+   "FT2_Upper_Teeth",
+   "Jacket_D",
+   "Shoes_High_Heels_L",
+   "Shoes_High_Heels_R"
+  ]
+ },
+ {
+  "rig": "AL_01_active_following_M",
+  "stem": "AL_01_active_following_M",
+  "folder": "Male",
+  "action": "root|Scene.004",
+  "frames": [
+   1,
+   359
+  ],
+  "kind": "fbx",
+  "key_actions": {
+   "MY2_EYE_L": "Key.032|Scene",
+   "MY2_EYE_R": "Key.033|Scene",
+   "MY2_Eyelash": "Key.034|Scene",
+   "MY2_Lower_Teeth": "Key.035|Scene",
+   "MY2_Skin_Arm_S": "Key.036|Scene",
+   "MY2_Skin_Head": "Key.037|Scene",
+   "MY2_Tongue": "Key.038|Scene",
+   "MY2_Upper_Teeth": "Key.039|Scene"
+  },
+  "meshes": [
+   "MY2_EYE_L",
+   "MY2_EYE_R",
+   "MY2_Eyelash",
+   "MY2_Lower_Teeth",
+   "MY2_Scalp",
+   "MY2_Skin_Arm_S",
+   "MY2_Skin_Head",
+   "MY2_Tongue",
+   "MY2_Upper_Teeth",
+   "S2MY2_Hair",
+   "S_MY2_Clothing",
+   "Shoes_Leather_Sneakers_L",
+   "Shoes_Leather_Sneakers_R",
+   "Socks_L",
+   "Socks_R"
+  ]
+ },
+ {
+  "rig": "AL_01_stable_attention_F",
+  "stem": "AL_01_stable_attention_F",
+  "folder": "Female",
+  "action": "root|Scene.011",
+  "frames": [
+   1,
+   191
+  ],
+  "kind": "fbx",
+  "key_actions": {
+   "FT2_EYE_L": "Key.088|Scene",
+   "FT2_EYE_R": "Key.089|Scene",
+   "FT2_Eyelash": "Key.090|Scene",
+   "FT2_Lower_Teeth": "Key.091|Scene",
+   "FT2_Skin_Arm_S": "Key.092|Scene",
+   "FT2_Skin_Head_Heels_up": "Key.093|Scene",
+   "FT2_Tongue": "Key.094|Scene",
+   "FT2_Upper_Teeth": "Key.095|Scene"
+  },
+  "meshes": [
+   "B_FT2_Clothing",
+   "B_FT2_Hair",
+   "FT2_EYE_L",
+   "FT2_EYE_R",
+   "FT2_Eyelash",
+   "FT2_Lower_Teeth",
+   "FT2_Scalp",
+   "FT2_Skin_Arm_S",
+   "FT2_Skin_Head_Heels_up",
+   "FT2_Skin_Leg_Heels_up_S",
+   "FT2_Tongue",
+   "FT2_Upper_Teeth",
+   "Jacket_D",
+   "Shoes_High_Heels_L",
+   "Shoes_High_Heels_R"
+  ]
+ },
+ {
+  "rig": "AL_01_stable_attention_M",
+  "stem": "AL_01_stable_attention_M",
+  "folder": "Male",
+  "action": "root|Scene.005",
+  "frames": [
+   1,
+   359
+  ],
+  "kind": "fbx",
+  "key_actions": {
+   "MY2_EYE_L": "Key.040|Scene",
+   "MY2_EYE_R": "Key.041|Scene",
+   "MY2_Eyelash": "Key.042|Scene",
+   "MY2_Lower_Teeth": "Key.043|Scene",
+   "MY2_Skin_Arm_S": "Key.044|Scene",
+   "MY2_Skin_Head": "Key.045|Scene",
+   "MY2_Tongue": "Key.046|Scene",
+   "MY2_Upper_Teeth": "Key.047|Scene"
+  },
+  "meshes": [
+   "MY2_EYE_L",
+   "MY2_EYE_R",
+   "MY2_Eyelash",
+   "MY2_Lower_Teeth",
+   "MY2_Scalp",
+   "MY2_Skin_Arm_S",
+   "MY2_Skin_Head",
+   "MY2_Tongue",
+   "MY2_Upper_Teeth",
+   "S2MY2_Hair",
+   "S_MY2_Clothing",
+   "Shoes_Leather_Sneakers_L",
+   "Shoes_Leather_Sneakers_R",
+   "Socks_L",
+   "Socks_R"
+  ]
+ },
+ {
+  "rig": "EM_01_soft_approval_nod_F",
+  "stem": "EM_01_soft_approval_nod_F",
+  "folder": "Female",
+  "action": "EM_01_soft_approval_nod_F | Listening detail",
+  "frames": [
+   1,
+   490
+  ],
+  "kind": "fbx",
+  "key_actions": {
+   "FT2_EYE_L": "EM_01_soft_approval_nod_F | FT2_EYE_L | Listening detail",
+   "FT2_EYE_R": "EM_01_soft_approval_nod_F | FT2_EYE_R | Listening detail",
+   "FT2_Eyelash": "EM_01_soft_approval_nod_F | FT2_Eyelash | Listening detail",
+   "FT2_Lower_Teeth": "EM_01_soft_approval_nod_F | FT2_Lower_Teeth | Listening detail",
+   "FT2_Skin_Arm_S": "EM_01_soft_approval_nod_F | FT2_Skin_Arm_S | Listening detail",
+   "FT2_Skin_Head_Heels_up": "EM_01_soft_approval_nod_F | FT2_Skin_Head_Heels_up | Listening detail",
+   "FT2_Tongue": "EM_01_soft_approval_nod_F | FT2_Tongue | Listening detail",
+   "FT2_Upper_Teeth": "EM_01_soft_approval_nod_F | FT2_Upper_Teeth | Listening detail"
+  },
+  "meshes": [
+   "B_FT2_Clothing",
+   "B_FT2_Hair",
+   "FT2_EYE_L",
+   "FT2_EYE_R",
+   "FT2_Eyelash",
+   "FT2_Lower_Teeth",
+   "FT2_Scalp",
+   "FT2_Skin_Arm_S",
+   "FT2_Skin_Head_Heels_up",
+   "FT2_Skin_Leg_Heels_up_S",
+   "FT2_Tongue",
+   "FT2_Upper_Teeth",
+   "Jacket_D",
+   "Shoes_High_Heels_L",
+   "Shoes_High_Heels_R"
+  ]
+ },
+ {
+  "rig": "EM_01_soft_approval_nod_M_V4",
+  "stem": "EM_01_soft_approval_nod_M",
+  "folder": "Male",
+  "action": "EM_01_soft_approval_nod_M_V4 | Listening detail",
+  "frames": [
+   1,
+   430
+  ],
+  "kind": "fbx",
+  "key_actions": {
+   "MY2_EYE_L": "EM_01_soft_approval_nod_M_V4 | MY2_EYE_L | Listening detail | Facial variations",
+   "MY2_EYE_R": "EM_01_soft_approval_nod_M_V4 | MY2_EYE_R | Listening detail | Facial variations",
+   "MY2_Eyelash": "EM_01_soft_approval_nod_M_V4 | MY2_Eyelash | Listening detail | Facial variations",
+   "MY2_Lower_Teeth": "EM_01_soft_approval_nod_M_V4 | MY2_Lower_Teeth | Listening detail | Facial variations",
+   "MY2_Skin_Arm_S": "EM_01_soft_approval_nod_M_V4 | MY2_Skin_Arm_S | Listening detail",
+   "MY2_Skin_Head": "EM_01_soft_approval_nod_M_V4 | MY2_Skin_Head | Listening detail | Facial variations",
+   "MY2_Tongue": "EM_01_soft_approval_nod_M_V4 | MY2_Tongue | Listening detail | Facial variations",
+   "MY2_Upper_Teeth": "EM_01_soft_approval_nod_M_V4 | MY2_Upper_Teeth | Listening detail | Facial variations"
+  },
+  "meshes": [
+   "MY2_EYE_L",
+   "MY2_EYE_R",
+   "MY2_Eyelash",
+   "MY2_Lower_Teeth",
+   "MY2_Scalp",
+   "MY2_Skin_Arm_S",
+   "MY2_Skin_Head",
+   "MY2_Tongue",
+   "MY2_Upper_Teeth",
+   "S2MY2_Hair",
+   "S_MY2_Clothing",
+   "Shoes_Leather_Sneakers_L",
+   "Shoes_Leather_Sneakers_R",
+   "Socks_L",
+   "Socks_R"
+  ]
+ },
+ {
+  "rig": "EM_01_approving_smile_F",
+  "stem": "EM_01_approving_smile_F",
+  "folder": "Female",
+  "action": "EM_01_approving_smile_F | Listening detail",
+  "frames": [
+   1,
+   490
+  ],
+  "kind": "fbx",
+  "key_actions": {
+   "FT2_EYE_L": "EM_01_approving_smile_F | FT2_EYE_L | Expressive smile",
+   "FT2_EYE_R": "EM_01_approving_smile_F | FT2_EYE_R | Expressive smile",
+   "FT2_Eyelash": "EM_01_approving_smile_F | FT2_Eyelash | Expressive smile",
+   "FT2_Lower_Teeth": "EM_01_approving_smile_F | FT2_Lower_Teeth | Expressive smile",
+   "FT2_Skin_Arm_S": "EM_01_approving_smile_F | FT2_Skin_Arm_S | Listening detail",
+   "FT2_Skin_Head_Heels_up": "EM_01_approving_smile_F | FT2_Skin_Head_Heels_up | Expressive smile",
+   "FT2_Tongue": "EM_01_approving_smile_F | FT2_Tongue | Expressive smile",
+   "FT2_Upper_Teeth": "EM_01_approving_smile_F | FT2_Upper_Teeth | Expressive smile"
+  },
+  "meshes": [
+   "B_FT2_Clothing",
+   "B_FT2_Hair",
+   "FT2_EYE_L",
+   "FT2_EYE_R",
+   "FT2_Eyelash",
+   "FT2_Lower_Teeth",
+   "FT2_Scalp",
+   "FT2_Skin_Arm_S",
+   "FT2_Skin_Head_Heels_up",
+   "FT2_Skin_Leg_Heels_up_S",
+   "FT2_Tongue",
+   "FT2_Upper_Teeth",
+   "Jacket_D",
+   "Shoes_High_Heels_L",
+   "Shoes_High_Heels_R"
+  ]
+ },
+ {
+  "rig": "EM_01_approving_smile_M",
+  "stem": "EM_01_approving_smile_M",
+  "folder": "Male",
+  "action": "EM_01_approving_smile_M | Listening detail",
+  "frames": [
+   1,
+   412
+  ],
+  "kind": "fbx",
+  "key_actions": {
+   "MY2_EYE_L": "EM_01_approving_smile_M | MY2_EYE_L | Expressive smile | Facial variations",
+   "MY2_EYE_R": "EM_01_approving_smile_M | MY2_EYE_R | Expressive smile | Facial variations",
+   "MY2_Eyelash": "EM_01_approving_smile_M | MY2_Eyelash | Expressive smile | Facial variations",
+   "MY2_Lower_Teeth": "EM_01_approving_smile_M | MY2_Lower_Teeth | Expressive smile | Facial variations",
+   "MY2_Skin_Arm_S": "EM_01_approving_smile_M | MY2_Skin_Arm_S | Listening detail",
+   "MY2_Skin_Head": "EM_01_approving_smile_M | MY2_Skin_Head | Expressive smile | Facial variations",
+   "MY2_Tongue": "EM_01_approving_smile_M | MY2_Tongue | Expressive smile | Facial variations",
+   "MY2_Upper_Teeth": "EM_01_approving_smile_M | MY2_Upper_Teeth | Expressive smile | Facial variations"
+  },
+  "meshes": [
+   "MY2_EYE_L",
+   "MY2_EYE_R",
+   "MY2_Eyelash",
+   "MY2_Lower_Teeth",
+   "MY2_Scalp",
+   "MY2_Skin_Arm_S",
+   "MY2_Skin_Head",
+   "MY2_Tongue",
+   "MY2_Upper_Teeth",
+   "S2MY2_Hair",
+   "S_MY2_Clothing",
+   "Shoes_Leather_Sneakers_L",
+   "Shoes_Leather_Sneakers_R",
+   "Socks_L",
+   "Socks_R"
+  ]
+ },
+ {
+  "rig": "EM_01_positive_monitoring_F",
+  "stem": "EM_01_positive_monitoring_F",
+  "folder": "Female",
+  "action": "EM_01_positive_monitoring_F | Listening detail",
+  "frames": [
+   1,
+   490
+  ],
+  "kind": "fbx",
+  "key_actions": {
+   "FT2_EYE_L": "EM_01_positive_monitoring_F | FT2_EYE_L | Listening detail",
+   "FT2_EYE_R": "EM_01_positive_monitoring_F | FT2_EYE_R | Listening detail",
+   "FT2_Eyelash": "EM_01_positive_monitoring_F | FT2_Eyelash | Listening detail",
+   "FT2_Lower_Teeth": "EM_01_positive_monitoring_F | FT2_Lower_Teeth | Listening detail",
+   "FT2_Skin_Arm_S": "EM_01_positive_monitoring_F | FT2_Skin_Arm_S | Listening detail",
+   "FT2_Skin_Head_Heels_up": "EM_01_positive_monitoring_F | FT2_Skin_Head_Heels_up | Listening detail",
+   "FT2_Tongue": "EM_01_positive_monitoring_F | FT2_Tongue | Listening detail",
+   "FT2_Upper_Teeth": "EM_01_positive_monitoring_F | FT2_Upper_Teeth | Listening detail"
+  },
+  "meshes": [
+   "B_FT2_Clothing",
+   "B_FT2_Hair",
+   "FT2_EYE_L",
+   "FT2_EYE_R",
+   "FT2_Eyelash",
+   "FT2_Lower_Teeth",
+   "FT2_Scalp",
+   "FT2_Skin_Arm_S",
+   "FT2_Skin_Head_Heels_up",
+   "FT2_Skin_Leg_Heels_up_S",
+   "FT2_Tongue",
+   "FT2_Upper_Teeth",
+   "Jacket_D",
+   "Shoes_High_Heels_L",
+   "Shoes_High_Heels_R"
+  ]
+ },
+ {
+  "rig": "EM_01_positive_monitoring_M",
+  "stem": "EM_01_positive_monitoring_M",
+  "folder": "Male",
+  "action": "EM_01_positive_monitoring_M | Subtle nods | Listening detail",
+  "frames": [
+   1,
+   412
+  ],
+  "kind": "fbx",
+  "key_actions": {
+   "MY2_EYE_L": "EM_01_positive_monitoring_M | MY2_EYE_L | Listening detail | Facial variations",
+   "MY2_EYE_R": "EM_01_positive_monitoring_M | MY2_EYE_R | Listening detail | Facial variations",
+   "MY2_Eyelash": "EM_01_positive_monitoring_M | MY2_Eyelash | Listening detail | Facial variations",
+   "MY2_Lower_Teeth": "EM_01_positive_monitoring_M | MY2_Lower_Teeth | Listening detail | Facial variations",
+   "MY2_Skin_Arm_S": "EM_01_positive_monitoring_M | MY2_Skin_Arm_S | Listening detail",
+   "MY2_Skin_Head": "EM_01_positive_monitoring_M | MY2_Skin_Head | Listening detail | Facial variations",
+   "MY2_Tongue": "EM_01_positive_monitoring_M | MY2_Tongue | Listening detail | Facial variations",
+   "MY2_Upper_Teeth": "EM_01_positive_monitoring_M | MY2_Upper_Teeth | Listening detail | Facial variations"
+  },
+  "meshes": [
+   "MY2_EYE_L",
+   "MY2_EYE_R",
+   "MY2_Eyelash",
+   "MY2_Lower_Teeth",
+   "MY2_Scalp",
+   "MY2_Skin_Arm_S",
+   "MY2_Skin_Head",
+   "MY2_Tongue",
+   "MY2_Upper_Teeth",
+   "S2MY2_Hair",
+   "S_MY2_Clothing",
+   "Shoes_Leather_Sneakers_L",
+   "Shoes_Leather_Sneakers_R",
+   "Socks_L",
+   "Socks_R"
+  ]
+ }
+]

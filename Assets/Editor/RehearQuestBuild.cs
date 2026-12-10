@@ -19,6 +19,9 @@ internal static class RehearQuestBuild
     [MenuItem("Rehear/Build Quest Single Pass APK")]
     static void RequestBuild() { File.WriteAllText(Request, "build"); }
 
+    [MenuItem("Rehear/Build Quest Diagnostic APK")]
+    static void RequestDiagnosticBuild() { File.WriteAllText(Request, "diagnostics"); }
+
     static void Poll()
     {
         if (AssetDatabase.IsAssetImportWorkerProcess() || !File.Exists(Request) ||
@@ -39,6 +42,7 @@ internal static class RehearQuestBuild
                     throw new Exception("Android target switch failed.");
                 return;
             }
+            bool diagnostics = File.ReadAllText(Request).Trim() == "diagnostics";
             File.Delete(Request);
             var xr = OpenXRSettings.GetSettingsForBuildTargetGroup(BuildTargetGroup.Android);
             if (!xr) throw new Exception("Android OpenXR settings missing.");
@@ -56,12 +60,14 @@ internal static class RehearQuestBuild
             var scenes = EditorBuildSettings.scenes.Where(s => s.enabled).Select(s => s.path).ToArray();
             if (scenes.Length == 0) throw new Exception("No enabled build scenes.");
             File.WriteAllText(Report, "Building current project: " + DateTime.Now.ToString("O") +
-                "\nSinglePassInstanced / ARM64 / IL2CPP / Development\n" + string.Join("\n", scenes) + "\n");
+                "\nSinglePassInstanced / ARM64 / IL2CPP / " + (diagnostics ? "Development with scans" : "Release") +
+                "\n" + string.Join("\n", scenes) + "\n");
             var result = BuildPipeline.BuildPlayer(new BuildPlayerOptions {
                 scenes = scenes, target = BuildTarget.Android,
-                locationPathName = "Builds/QuestCheck/Rehear-SinglePass.apk",
-                options = BuildOptions.Development,
-                extraScriptingDefines = new[] { "REHEAR_QUEST_DIAGNOSTICS" }
+                locationPathName = diagnostics
+                    ? "Builds/QuestCheck/Rehear-Diagnostics.apk" : "Builds/QuestCheck/Rehear-SinglePass.apk",
+                options = diagnostics ? BuildOptions.Development : BuildOptions.None,
+                extraScriptingDefines = diagnostics ? new[] { "REHEAR_QUEST_DIAGNOSTICS" } : Array.Empty<string>()
             });
             File.AppendAllText(Report, $"\n{result.summary.result}: errors={result.summary.totalErrors}, bytes={result.summary.totalSize}, duration={result.summary.totalTime}\n");
             foreach (var step in result.steps)

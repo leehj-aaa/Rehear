@@ -93,7 +93,7 @@ LightmapSettings:
     m_ExportTrainingData: 0
     m_TrainingDataDestination: TrainingData
     m_LightProbeSampleCountMultiplier: 4
-  m_LightingDataAsset: {fileID: 112000000, guid: e70ac7746b22f3a41858ef6695302733, type: 2}
+  m_LightingDataAsset: {fileID: 112000000, guid: d2a709ce9bfe3dd42aa65acf956bd8da, type: 2}
   m_LightingSettings: {fileID: 4890085278179872738, guid: 0dc687ecb5a912249a74b021d653d471, type: 2}
 --- !u!196 &4
 NavMeshSettings:
@@ -372,12 +372,17 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 2c4ef7ff70c2c0841ae452f33436e96a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Rehear.Evc.Runtime::AudienceSeat
+  notebookVariant: 0
+  instrumentVariant: 0
   row: extra_1
   side: left
   laptopAnchor: {fileID: 284754676}
   conversationPartner: {fileID: 0}
   occupant: {fileID: 0}
   hasLaptop: 0
+  hasNotebook: 1
+  usesPencil: 0
+  takesNotes: 0
 --- !u!4 &7399544
 Transform:
   m_ObjectHideFlags: 0
@@ -387,7 +392,7 @@ Transform:
   m_GameObject: {fileID: 7399542}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: 0.38268346, z: -0, w: 0.92387956}
-  m_LocalPosition: {x: 30.67169, y: 0.34912694, z: -17.2224}
+  m_LocalPosition: {x: 31.03169, y: 0.34912694, z: -17.2224}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -3892,10 +3897,7 @@ MonoBehaviour:
   seating: {fileID: 89905540}
   presenterTarget: {fileID: 2089395741}
   slideTarget: {fileID: 9086196092332497485}
-  aroundTargets:
-  - {fileID: 1180786118}
-  - {fileID: 566036604}
-  - {fileID: 2036886446}
+  closingApplause: {fileID: 8300000, guid: b0ea179b78d8c8e4ea8f1517b23b2c12, type: 3}
 --- !u!1 &90006427
 GameObject:
   m_ObjectHideFlags: 0
@@ -11312,7 +11314,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 8503956033016578461, guid: 4373df64560f221458d002552a19e7b5, type: 3}
       propertyPath: m_LocalPosition.x
-      value: -4.4140587
+      value: -3.8240585
       objectReference: {fileID: 0}
     - target: {fileID: 8503956033016578461, guid: 4373df64560f221458d002552a19e7b5, type: 3}
       propertyPath: m_LocalPosition.y
@@ -15645,9 +15647,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::ConferenceSeatLayout
   seatCount: 10
   chairSpacing: 0.85
-  tableEndMargin: 0.5
-  rearwardOffset: 1
-  rightFrontSpread: 0.21
+  tableEndMargin: 0.27
+  rearwardOffset: 0.64
+  rightFrontSpread: 0.33
   table: {fileID: 6355430203018331515}
   chairs:
   - {fileID: 1665207379}
@@ -15719,6 +15721,17 @@ MonoBehaviour:
   - {x: 0, y: -0.5270002, z: 0}
   - {x: 0, y: -0.52699983, z: 0}
   - {x: 0, y: -0.52700007, z: 0}
+  laptopOffsets:
+  - {x: -0.23394403, y: 0.16003525, z: 0.44189453}
+  - {x: -0.16955434, y: 0.16003537, z: 0.47037366}
+  - {x: -0.116674475, y: 0.15916222, z: 0.48619652}
+  - {x: 0.11667438, y: 0.16003501, z: 0.48619658}
+  - {x: 0.29592162, y: 0.16003495, z: 0.40302622}
+  - {x: 0.3473292, y: 0.16003495, z: 0.35966998}
+  - {x: -0.23394403, y: 0.16003525, z: 0.44189453}
+  - {x: 0.3473292, y: 0.16003495, z: 0.35966998}
+  - {x: -0.23394403, y: 0.16003525, z: 0.44189453}
+  - {x: 0.3473292, y: 0.16003495, z: 0.35966998}
   chairRotations:
   - {x: -0, y: -0.38268343, z: -0, w: 0.92387956}
   - {x: -0, y: -0.38268352, z: -0, w: 0.9238795}
@@ -19666,7 +19679,7 @@ Transform:
   m_GameObject: {fileID: 255084155}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0.11748746, z: -0, w: 0.9930744}
-  m_LocalPosition: {x: -0.116674475, y: 0.1591622, z: 0.48619652}
+  m_LocalPosition: {x: -0.116674475, y: 0.15916222, z: 0.48619652}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -25695,10 +25708,12 @@ MonoBehaviour:
   gender: 1
   catalog: {fileID: 11400000, guid: c54f216f91584e342b3654d6f587f2fb, type: 2}
   idleClipOverride: {fileID: 0}
+  headLocalGazeForward: {x: 0, y: 0, z: 0}
+  nativeFaceRig: {fileID: 0}
   defaultIdleVariation: BL_03.quiet_stable_posture
   randomizeIdleStartTime: 1
   blendDuration: 1.43
-  printAnimationLog: 1
+  printAnimationLog: 0
   photoPhone: {fileID: 461579849}
   devicePhone: {fileID: 1748960983}
   photoShutter: {fileID: 8300000, guid: 9fa4c104697dd37439b1594bd3645c1b, type: 3}
@@ -25718,7 +25733,7 @@ Transform:
   m_GameObject: {fileID: 370264737}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: 0.7018729, z: -0, w: 0.7123023}
-  m_LocalPosition: {x: -4.4140587, y: -0.6820327, z: 0.07791042}
+  m_LocalPosition: {x: -3.8240585, y: -0.6820327, z: 0.07791042}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -25813,6 +25828,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Rehear.Evc.Runtime::AudienceSeatedPose
   localHip: {x: -1.11758706e-10, y: 0.5269999, z: -0.00000017881393}
+  lapNotebookClearance: 0
   facingCorrection: {x: -0, y: -0.007374722, z: -0, w: 0.9999728}
 --- !u!114 &370264747
 MonoBehaviour:
@@ -25830,10 +25846,6 @@ MonoBehaviour:
   gazeForwardReference: {fileID: 812177773}
   presenterTarget: {fileID: 2089395741}
   slideTarget: {fileID: 9086196092332497485}
-  aroundTargets:
-  - {fileID: 1180786118}
-  - {fileID: 566036604}
-  - {fileID: 2036886446}
   presenterProbability: 0.55
   slideProbability: 0.3
   aroundProbability: 0.15
@@ -26153,12 +26165,17 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 2c4ef7ff70c2c0841ae452f33436e96a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Rehear.Evc.Runtime::AudienceSeat
+  notebookVariant: 0
+  instrumentVariant: 0
   row: extra_2
   side: right
   laptopAnchor: {fileID: 2049165911}
   conversationPartner: {fileID: 0}
   occupant: {fileID: 0}
   hasLaptop: 0
+  hasNotebook: 0
+  usesPencil: 1
+  takesNotes: 0
 --- !u!4 &373287018
 Transform:
   m_ObjectHideFlags: 0
@@ -26168,7 +26185,7 @@ Transform:
   m_GameObject: {fileID: 373287016}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: 0.8433915, z: -0, w: 0.53729963}
-  m_LocalPosition: {x: 28.971691, y: 0.34912723, z: -15.19772}
+  m_LocalPosition: {x: 29.331692, y: 0.34912723, z: -15.19772}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -26529,7 +26546,7 @@ Transform:
   m_GameObject: {fileID: 379533803}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: 0.37460664, z: -0, w: 0.92718387}
-  m_LocalPosition: {x: 0.3473292, y: 0.16003492, z: 0.35966998}
+  m_LocalPosition: {x: 0.6464107, y: 0.16003495, z: 0.49913394}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -27725,7 +27742,7 @@ Transform:
   m_GameObject: {fileID: 396972864}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: 0.83940613, z: -0, w: 0.5435048}
-  m_LocalPosition: {x: -2.1890583, y: -0.68203264, z: 0.6624546}
+  m_LocalPosition: {x: -1.8290577, y: -0.68203264, z: 0.7724552}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -27798,6 +27815,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Rehear.Evc.Runtime::AudienceSeatedPose
   localHip: {x: -1.11758706e-10, y: 0.5269999, z: -0.00000017881393}
+  lapNotebookClearance: 0
   facingCorrection: {x: -0, y: -0.007374722, z: -0, w: 0.9999728}
 --- !u!114 &396972870
 MonoBehaviour:
@@ -27828,10 +27846,12 @@ MonoBehaviour:
   gender: 1
   catalog: {fileID: 11400000, guid: c54f216f91584e342b3654d6f587f2fb, type: 2}
   idleClipOverride: {fileID: 0}
+  headLocalGazeForward: {x: 0, y: 0, z: 0}
+  nativeFaceRig: {fileID: 0}
   defaultIdleVariation: BL_03.quiet_stable_posture
   randomizeIdleStartTime: 1
   blendDuration: 1.38
-  printAnimationLog: 1
+  printAnimationLog: 0
   photoPhone: {fileID: 1119619119}
   devicePhone: {fileID: 1790737770}
   photoShutter: {fileID: 8300000, guid: 9fa4c104697dd37439b1594bd3645c1b, type: 3}
@@ -27858,10 +27878,6 @@ MonoBehaviour:
   gazeForwardReference: {fileID: 1687847261}
   presenterTarget: {fileID: 2089395741}
   slideTarget: {fileID: 9086196092332497485}
-  aroundTargets:
-  - {fileID: 1180786118}
-  - {fileID: 566036604}
-  - {fileID: 2036886446}
   presenterProbability: 0.55
   slideProbability: 0.3
   aroundProbability: 0.15
@@ -28329,7 +28345,7 @@ Transform:
   m_GameObject: {fileID: 407080406}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0.38268343, z: -0, w: 0.92387956}
-  m_LocalPosition: {x: 30.67169, y: -0.19587302, z: -17.2224}
+  m_LocalPosition: {x: 31.03169, y: -0.19587302, z: -17.2224}
   m_LocalScale: {x: 0.95, y: 0.95, z: 0.95}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -35399,7 +35415,7 @@ Transform:
   m_GameObject: {fileID: 536339718}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: 0.21643962, z: -0, w: 0.97629607}
-  m_LocalPosition: {x: 30.67169, y: -0.19587272, z: -15.19772}
+  m_LocalPosition: {x: 31.03169, y: -0.19587272, z: -14.977719}
   m_LocalScale: {x: 0.95, y: 0.95, z: 0.95}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -36244,12 +36260,17 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 2c4ef7ff70c2c0841ae452f33436e96a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Rehear.Evc.Runtime::AudienceSeat
+  notebookVariant: 0
+  instrumentVariant: 0
   row: extra_2
   side: left
   laptopAnchor: {fileID: 65531539}
   conversationPartner: {fileID: 0}
   occupant: {fileID: 0}
   hasLaptop: 0
+  hasNotebook: 0
+  usesPencil: 0
+  takesNotes: 0
 --- !u!4 &567683565
 Transform:
   m_ObjectHideFlags: 0
@@ -36259,7 +36280,7 @@ Transform:
   m_GameObject: {fileID: 567683563}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: 0.38268346, z: -0, w: 0.92387956}
-  m_LocalPosition: {x: 28.971691, y: 0.34912694, z: -17.2224}
+  m_LocalPosition: {x: 29.331692, y: 0.34912694, z: -17.2224}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -39411,7 +39432,7 @@ Transform:
   m_GameObject: {fileID: 623741504}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: 0.3975719, z: -0, w: 0.91757107}
-  m_LocalPosition: {x: -1.3390598, y: -0.6820332, z: -1.3339586}
+  m_LocalPosition: {x: -0.9790592, y: -0.6820332, z: -1.3339586}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -39486,6 +39507,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Rehear.Evc.Runtime::AudienceSeatedPose
   localHip: {x: -3.1664968e-10, y: 0.5270001, z: 0.000000059604645}
+  lapNotebookClearance: 0
   facingCorrection: {x: -0, y: 0.016169274, z: 0, w: 0.9998693}
 --- !u!114 &623741510
 MonoBehaviour:
@@ -39516,10 +39538,12 @@ MonoBehaviour:
   gender: 0
   catalog: {fileID: 11400000, guid: c54f216f91584e342b3654d6f587f2fb, type: 2}
   idleClipOverride: {fileID: 0}
+  headLocalGazeForward: {x: 0, y: 0, z: 0}
+  nativeFaceRig: {fileID: 0}
   defaultIdleVariation: BL_03.quiet_stable_posture
   randomizeIdleStartTime: 1
   blendDuration: 1.3
-  printAnimationLog: 1
+  printAnimationLog: 0
   photoPhone: {fileID: 1162254832}
   devicePhone: {fileID: 910792090}
   photoShutter: {fileID: 8300000, guid: 9fa4c104697dd37439b1594bd3645c1b, type: 3}
@@ -39546,10 +39570,6 @@ MonoBehaviour:
   gazeForwardReference: {fileID: 477001785}
   presenterTarget: {fileID: 2089395741}
   slideTarget: {fileID: 9086196092332497485}
-  aroundTargets:
-  - {fileID: 1180786118}
-  - {fileID: 566036604}
-  - {fileID: 2036886446}
   presenterProbability: 0.55
   slideProbability: 0.3
   aroundProbability: 0.15
@@ -41306,12 +41326,17 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 2c4ef7ff70c2c0841ae452f33436e96a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Rehear.Evc.Runtime::AudienceSeat
+  notebookVariant: 0
+  instrumentVariant: 0
   row: rear
   side: left
   laptopAnchor: {fileID: 255084156}
   conversationPartner: {fileID: 2025069173}
   occupant: {fileID: 116224187}
   hasLaptop: 0
+  hasNotebook: 0
+  usesPencil: 0
+  takesNotes: 0
 --- !u!4 &662996192
 Transform:
   m_ObjectHideFlags: 0
@@ -41321,7 +41346,7 @@ Transform:
   m_GameObject: {fileID: 662996190}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: 0.7071068, z: -0, w: 0.7071067}
-  m_LocalPosition: {x: -4.4140587, y: -0.15416002, z: -0.7100477}
+  m_LocalPosition: {x: -3.8240585, y: -0.15416002, z: -0.7100477}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -45496,7 +45521,7 @@ Transform:
   m_GameObject: {fileID: 742431512}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: 0.8433915, z: -0, w: 0.5372996}
-  m_LocalPosition: {x: -2.1890583, y: -0.15503275, z: 0.6624546}
+  m_LocalPosition: {x: -1.8290577, y: -0.15503275, z: 0.77245426}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -45515,12 +45540,17 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 2c4ef7ff70c2c0841ae452f33436e96a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Rehear.Evc.Runtime::AudienceSeat
+  notebookVariant: 0
+  instrumentVariant: 0
   row: middle
   side: right
   laptopAnchor: {fileID: 1146512427}
   conversationPartner: {fileID: 0}
   occupant: {fileID: 396972866}
   hasLaptop: 0
+  hasNotebook: 0
+  usesPencil: 0
+  takesNotes: 0
 --- !u!1 &744008304
 GameObject:
   m_ObjectHideFlags: 0
@@ -45863,12 +45893,17 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 2c4ef7ff70c2c0841ae452f33436e96a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Rehear.Evc.Runtime::AudienceSeat
+  notebookVariant: 0
+  instrumentVariant: 0
   row: extra_1
   side: right
   laptopAnchor: {fileID: 1170421502}
   conversationPartner: {fileID: 0}
   occupant: {fileID: 0}
   hasLaptop: 0
+  hasNotebook: 0
+  usesPencil: 1
+  takesNotes: 0
 --- !u!4 &752286343
 Transform:
   m_ObjectHideFlags: 0
@@ -45878,7 +45913,7 @@ Transform:
   m_GameObject: {fileID: 752286341}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: 0.8433915, z: -0, w: 0.53729963}
-  m_LocalPosition: {x: 30.67169, y: 0.34912723, z: -15.19772}
+  m_LocalPosition: {x: 31.03169, y: 0.34912723, z: -14.977719}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -62539,7 +62574,7 @@ Transform:
   m_GameObject: {fileID: 1090690717}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: 0.38268337, z: -0, w: 0.92387956}
-  m_LocalPosition: {x: -2.1890583, y: -0.15503317, z: -1.3085661}
+  m_LocalPosition: {x: -1.8290577, y: -0.15503317, z: -1.3085661}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -62558,12 +62593,17 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 2c4ef7ff70c2c0841ae452f33436e96a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Rehear.Evc.Runtime::AudienceSeat
+  notebookVariant: 0
+  instrumentVariant: 0
   row: middle
   side: left
   laptopAnchor: {fileID: 423458892}
   conversationPartner: {fileID: 0}
   occupant: {fileID: 1448326682}
   hasLaptop: 0
+  hasNotebook: 0
+  usesPencil: 0
+  takesNotes: 0
 --- !u!1 &1095895858
 GameObject:
   m_ObjectHideFlags: 0
@@ -65922,7 +65962,7 @@ Transform:
   m_GameObject: {fileID: 1140829978}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: 0.1174881, z: -0, w: 0.9930743}
-  m_LocalPosition: {x: 0.11667438, y: 0.16003498, z: 0.48619658}
+  m_LocalPosition: {x: 0.11667438, y: 0.16003501, z: 0.48619658}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -66411,7 +66451,7 @@ Transform:
   m_GameObject: {fileID: 1146512426}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: 0.31140602, z: -0, w: 0.950277}
-  m_LocalPosition: {x: 0.29592162, y: 0.16003492, z: 0.40302622}
+  m_LocalPosition: {x: 0.39561516, y: 0.16003495, z: 0.4495141}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -66624,7 +66664,7 @@ PrefabInstance:
       objectReference: {fileID: 122320038}
     - target: {fileID: 901059311432103897, guid: e25db17ff6f3d4f4bb3531fa921d5f82, type: 3}
       propertyPath: m_LocalPosition.x
-      value: -0.6318321
+      value: -0.859985429
       objectReference: {fileID: 0}
     - target: {fileID: 901059311432103897, guid: e25db17ff6f3d4f4bb3531fa921d5f82, type: 3}
       propertyPath: m_LocalPosition.y
@@ -66632,7 +66672,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 901059311432103897, guid: e25db17ff6f3d4f4bb3531fa921d5f82, type: 3}
       propertyPath: m_LocalPosition.z
-      value: -0.3433838
+      value: -0.038462251
       objectReference: {fileID: 0}
     - target: {fileID: 901059311432103897, guid: e25db17ff6f3d4f4bb3531fa921d5f82, type: 3}
       propertyPath: m_LocalRotation.w
@@ -66672,39 +66712,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 1569217562853069464, guid: e25db17ff6f3d4f4bb3531fa921d5f82, type: 3}
       propertyPath: m_SizeDelta.x
-      value: 214.49998
-      objectReference: {fileID: 0}
-    - target: {fileID: 1569217562853069464, guid: e25db17ff6f3d4f4bb3531fa921d5f82, type: 3}
-      propertyPath: m_LocalPosition.z
-      value: 0.1956481
-      objectReference: {fileID: 0}
-    - target: {fileID: 1569217562853069464, guid: e25db17ff6f3d4f4bb3531fa921d5f82, type: 3}
-      propertyPath: m_LocalRotation.x
-      value: 0.13052666
-      objectReference: {fileID: 0}
-    - target: {fileID: 1569217562853069464, guid: e25db17ff6f3d4f4bb3531fa921d5f82, type: 3}
-      propertyPath: m_AnchoredPosition.x
-      value: -2.099302
-      objectReference: {fileID: 0}
-    - target: {fileID: 1572954613814153201, guid: e25db17ff6f3d4f4bb3531fa921d5f82, type: 3}
-      propertyPath: m_text
-      value: End presentation
-      objectReference: {fileID: 0}
-    - target: {fileID: 1572954613814153201, guid: e25db17ff6f3d4f4bb3531fa921d5f82, type: 3}
-      propertyPath: m_fontSize
-      value: 18.75
-      objectReference: {fileID: 0}
-    - target: {fileID: 1572954613814153201, guid: e25db17ff6f3d4f4bb3531fa921d5f82, type: 3}
-      propertyPath: m_fontSizeMin
-      value: 12.1
-      objectReference: {fileID: 0}
-    - target: {fileID: 1572954613814153201, guid: e25db17ff6f3d4f4bb3531fa921d5f82, type: 3}
-      propertyPath: m_overflowMode
-      value: 1
-      objectReference: {fileID: 0}
-    - target: {fileID: 1572954613814153201, guid: e25db17ff6f3d4f4bb3531fa921d5f82, type: 3}
-      propertyPath: m_enableAutoSizing
-      value: 1
+      value: 250
       objectReference: {fileID: 0}
     - target: {fileID: 2366537970751862102, guid: e25db17ff6f3d4f4bb3531fa921d5f82, type: 3}
       propertyPath: m_Interactable
@@ -66754,14 +66762,6 @@ PrefabInstance:
       propertyPath: m_Camera
       value: 
       objectReference: {fileID: 2089395740}
-    - target: {fileID: 7742681660653714813, guid: e25db17ff6f3d4f4bb3531fa921d5f82, type: 3}
-      propertyPath: m_SizeDelta.x
-      value: -68.63999
-      objectReference: {fileID: 0}
-    - target: {fileID: 7742681660653714813, guid: e25db17ff6f3d4f4bb3531fa921d5f82, type: 3}
-      propertyPath: m_SizeDelta.y
-      value: -12.32
-      objectReference: {fileID: 0}
     - target: {fileID: 8552437319806096270, guid: e25db17ff6f3d4f4bb3531fa921d5f82, type: 3}
       propertyPath: m_text
       value: Hide script
@@ -67402,7 +67402,7 @@ Transform:
   m_GameObject: {fileID: 1170421501}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: 0.37460664, z: -0, w: 0.92718387}
-  m_LocalPosition: {x: 0.3473292, y: 0.16003492, z: 0.35966998}
+  m_LocalPosition: {x: 0.54671717, y: 0.16003495, z: 0.45264614}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -69548,7 +69548,7 @@ Transform:
   m_GameObject: {fileID: 1203866007}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0.38268343, z: -0, w: 0.92387956}
-  m_LocalPosition: {x: 28.971691, y: -0.19587302, z: -17.2224}
+  m_LocalPosition: {x: 29.331692, y: -0.19587302, z: -17.2224}
   m_LocalScale: {x: 0.95, y: 0.95, z: 0.95}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -73907,7 +73907,7 @@ Transform:
   m_GameObject: {fileID: 1300384957}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: 0.83940613, z: -0, w: 0.54350483}
-  m_LocalPosition: {x: -1.3390598, y: -0.68203264, z: 0.69072247}
+  m_LocalPosition: {x: -0.9790592, y: -0.68203264, z: 0.91072273}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -73980,6 +73980,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Rehear.Evc.Runtime::AudienceSeatedPose
   localHip: {x: -1.11758706e-10, y: 0.5269999, z: -0.00000017881393}
+  lapNotebookClearance: 0
   facingCorrection: {x: -0, y: -0.007374722, z: -0, w: 0.9999728}
 --- !u!114 &1300384963
 MonoBehaviour:
@@ -74010,10 +74011,12 @@ MonoBehaviour:
   gender: 1
   catalog: {fileID: 11400000, guid: c54f216f91584e342b3654d6f587f2fb, type: 2}
   idleClipOverride: {fileID: 0}
+  headLocalGazeForward: {x: 0, y: 0, z: 0}
+  nativeFaceRig: {fileID: 0}
   defaultIdleVariation: BL_03.quiet_stable_posture
   randomizeIdleStartTime: 1
   blendDuration: 1.46
-  printAnimationLog: 1
+  printAnimationLog: 0
   photoPhone: {fileID: 1594409718}
   devicePhone: {fileID: 697302027}
   photoShutter: {fileID: 8300000, guid: 9fa4c104697dd37439b1594bd3645c1b, type: 3}
@@ -74040,10 +74043,6 @@ MonoBehaviour:
   gazeForwardReference: {fileID: 117988102}
   presenterTarget: {fileID: 2089395741}
   slideTarget: {fileID: 9086196092332497485}
-  aroundTargets:
-  - {fileID: 1180786118}
-  - {fileID: 566036604}
-  - {fileID: 2036886446}
   presenterProbability: 0.55
   slideProbability: 0.3
   aroundProbability: 0.15
@@ -75817,7 +75816,7 @@ Transform:
   m_GameObject: {fileID: 1331594699}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: 0.8433915, z: -0, w: 0.53729963}
-  m_LocalPosition: {x: -0.48905945, y: -0.15503275, z: 0.69072247}
+  m_LocalPosition: {x: -0.12905884, y: -0.15503275, z: 1.0207224}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -75836,12 +75835,17 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 2c4ef7ff70c2c0841ae452f33436e96a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Rehear.Evc.Runtime::AudienceSeat
+  notebookVariant: 0
+  instrumentVariant: 0
   row: front
   side: right
   laptopAnchor: {fileID: 379533804}
   conversationPartner: {fileID: 0}
   occupant: {fileID: 1549835157}
   hasLaptop: 1
+  hasNotebook: 0
+  usesPencil: 0
+  takesNotes: 0
 --- !u!1 &1332607004
 GameObject:
   m_ObjectHideFlags: 0
@@ -77014,7 +77018,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 8168487589396971586, guid: 60094e3e89e9cfe4f869e6f65ad36d5e, type: 3}
       propertyPath: m_LocalPosition.x
-      value: -4.3070583
+      value: -3.7170582
       objectReference: {fileID: 0}
     - target: {fileID: 8168487589396971586, guid: 60094e3e89e9cfe4f869e6f65ad36d5e, type: 3}
       propertyPath: m_LocalPosition.y
@@ -78055,7 +78059,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 8168487589396971586, guid: 60094e3e89e9cfe4f869e6f65ad36d5e, type: 3}
       propertyPath: m_LocalPosition.x
-      value: -4.3070583
+      value: -3.7170582
       objectReference: {fileID: 0}
     - target: {fileID: 8168487589396971586, guid: 60094e3e89e9cfe4f869e6f65ad36d5e, type: 3}
       propertyPath: m_LocalPosition.y
@@ -83251,7 +83255,7 @@ Transform:
   m_GameObject: {fileID: 1448326680}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: 0.3975718, z: -0, w: 0.91757107}
-  m_LocalPosition: {x: -2.1890583, y: -0.6820333, z: -1.3085661}
+  m_LocalPosition: {x: -1.8290577, y: -0.6820333, z: -1.3085661}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -83324,6 +83328,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Rehear.Evc.Runtime::AudienceSeatedPose
   localHip: {x: -3.1664968e-10, y: 0.5270001, z: 0.000000059604645}
+  lapNotebookClearance: 0
   facingCorrection: {x: -0, y: 0.016169274, z: 0, w: 0.9998693}
 --- !u!114 &1448326686
 MonoBehaviour:
@@ -83354,10 +83359,6 @@ MonoBehaviour:
   gazeForwardReference: {fileID: 1658031978}
   presenterTarget: {fileID: 2089395741}
   slideTarget: {fileID: 9086196092332497485}
-  aroundTargets:
-  - {fileID: 1180786118}
-  - {fileID: 566036604}
-  - {fileID: 2036886446}
   presenterProbability: 0.55
   slideProbability: 0.3
   aroundProbability: 0.15
@@ -83444,10 +83445,12 @@ MonoBehaviour:
   gender: 0
   catalog: {fileID: 11400000, guid: c54f216f91584e342b3654d6f587f2fb, type: 2}
   idleClipOverride: {fileID: 0}
+  headLocalGazeForward: {x: 0, y: 0, z: 0}
+  nativeFaceRig: {fileID: 0}
   defaultIdleVariation: BL_03.quiet_stable_posture
   randomizeIdleStartTime: 1
   blendDuration: 1.35
-  printAnimationLog: 1
+  printAnimationLog: 0
   photoPhone: {fileID: 889692170}
   devicePhone: {fileID: 1609689842}
   photoShutter: {fileID: 8300000, guid: 9fa4c104697dd37439b1594bd3645c1b, type: 3}
@@ -85144,7 +85147,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 8168487589396971586, guid: 60094e3e89e9cfe4f869e6f65ad36d5e, type: 3}
       propertyPath: m_LocalPosition.x
-      value: -0.3820591
+      value: -0.022058487
       objectReference: {fileID: 0}
     - target: {fileID: 8168487589396971586, guid: 60094e3e89e9cfe4f869e6f65ad36d5e, type: 3}
       propertyPath: m_LocalPosition.y
@@ -85152,7 +85155,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 8168487589396971586, guid: 60094e3e89e9cfe4f869e6f65ad36d5e, type: 3}
       propertyPath: m_LocalPosition.z
-      value: 0.7827215
+      value: 1.1127214
       objectReference: {fileID: 0}
     - target: {fileID: 8168487589396971586, guid: 60094e3e89e9cfe4f869e6f65ad36d5e, type: 3}
       propertyPath: m_LocalRotation.w
@@ -87022,7 +87025,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 8168487589396971586, guid: 60094e3e89e9cfe4f869e6f65ad36d5e, type: 3}
       propertyPath: m_LocalPosition.x
-      value: -2.082058
+      value: -1.7220573
       objectReference: {fileID: 0}
     - target: {fileID: 8168487589396971586, guid: 60094e3e89e9cfe4f869e6f65ad36d5e, type: 3}
       propertyPath: m_LocalPosition.y
@@ -92067,7 +92070,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 3203477177316021711, guid: 14352d2f93c4e8247b13c431c8cbea2a, type: 3}
       propertyPath: m_LocalPosition.x
-      value: -0.48905945
+      value: -0.12905884
       objectReference: {fileID: 0}
     - target: {fileID: 3203477177316021711, guid: 14352d2f93c4e8247b13c431c8cbea2a, type: 3}
       propertyPath: m_LocalPosition.y
@@ -92075,7 +92078,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 3203477177316021711, guid: 14352d2f93c4e8247b13c431c8cbea2a, type: 3}
       propertyPath: m_LocalPosition.z
-      value: 0.69072247
+      value: 1.0207224
       objectReference: {fileID: 0}
     - target: {fileID: 3203477177316021711, guid: 14352d2f93c4e8247b13c431c8cbea2a, type: 3}
       propertyPath: m_LocalRotation.w
@@ -99560,7 +99563,7 @@ Transform:
   m_GameObject: {fileID: 1557676635}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: 0.21643962, z: -0, w: 0.97629607}
-  m_LocalPosition: {x: 28.971691, y: -0.19587272, z: -15.19772}
+  m_LocalPosition: {x: 29.331692, y: -0.19587272, z: -15.19772}
   m_LocalScale: {x: 0.95, y: 0.95, z: 0.95}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -100368,7 +100371,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 8168487589396971586, guid: 60094e3e89e9cfe4f869e6f65ad36d5e, type: 3}
       propertyPath: m_LocalPosition.x
-      value: -2.082058
+      value: -1.7220573
       objectReference: {fileID: 0}
     - target: {fileID: 8168487589396971586, guid: 60094e3e89e9cfe4f869e6f65ad36d5e, type: 3}
       propertyPath: m_LocalPosition.y
@@ -100376,7 +100379,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 8168487589396971586, guid: 60094e3e89e9cfe4f869e6f65ad36d5e, type: 3}
       propertyPath: m_LocalPosition.z
-      value: 0.75445366
+      value: 0.8644533
       objectReference: {fileID: 0}
     - target: {fileID: 8168487589396971586, guid: 60094e3e89e9cfe4f869e6f65ad36d5e, type: 3}
       propertyPath: m_LocalRotation.w
@@ -105911,7 +105914,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 8168487589396971586, guid: 60094e3e89e9cfe4f869e6f65ad36d5e, type: 3}
       propertyPath: m_LocalPosition.x
-      value: -0.3820591
+      value: -0.022058487
       objectReference: {fileID: 0}
     - target: {fileID: 8168487589396971586, guid: 60094e3e89e9cfe4f869e6f65ad36d5e, type: 3}
       propertyPath: m_LocalPosition.y
@@ -111086,7 +111089,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 1717954561962503726, guid: f6336ac4ac8b4d34bc5072418cdc62a0, type: 3}
       propertyPath: m_LocalPosition.x
-      value: 34.232
+      value: 33.415
       objectReference: {fileID: 0}
     - target: {fileID: 1717954561962503726, guid: f6336ac4ac8b4d34bc5072418cdc62a0, type: 3}
       propertyPath: m_LocalPosition.y
@@ -111094,7 +111097,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 1717954561962503726, guid: f6336ac4ac8b4d34bc5072418cdc62a0, type: 3}
       propertyPath: m_LocalPosition.z
-      value: -16.308
+      value: -16.372
       objectReference: {fileID: 0}
     - target: {fileID: 1717954561962503726, guid: f6336ac4ac8b4d34bc5072418cdc62a0, type: 3}
       propertyPath: m_LocalRotation.w
@@ -111149,12 +111152,20 @@ PrefabInstance:
       value: 1.45
       objectReference: {fileID: 0}
     - target: {fileID: 6232745470614056090, guid: f6336ac4ac8b4d34bc5072418cdc62a0, type: 3}
+      propertyPath: m_Radius
+      value: 0.08
+      objectReference: {fileID: 0}
+    - target: {fileID: 6232745470614056090, guid: f6336ac4ac8b4d34bc5072418cdc62a0, type: 3}
       propertyPath: m_Enabled
       value: 1
       objectReference: {fileID: 0}
     - target: {fileID: 6232745470614056090, guid: f6336ac4ac8b4d34bc5072418cdc62a0, type: 3}
       propertyPath: m_Center.y
       value: 0.725
+      objectReference: {fileID: 0}
+    - target: {fileID: 6232745470614056090, guid: f6336ac4ac8b4d34bc5072418cdc62a0, type: 3}
+      propertyPath: m_SkinWidth
+      value: 0.02
       objectReference: {fileID: 0}
     - target: {fileID: 6480925242510836759, guid: f6336ac4ac8b4d34bc5072418cdc62a0, type: 3}
       propertyPath: m_Enabled
@@ -114793,7 +114804,7 @@ Transform:
   m_GameObject: {fileID: 1822953304}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0.24105173, z: -0, w: 0.9705123}
-  m_LocalPosition: {x: -0.23394403, y: 0.16003525, z: 0.44189453}
+  m_LocalPosition: {x: -0.23394269, y: 0.16003525, z: 0.44189584}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -116370,11 +116381,11 @@ AudioSource:
   Spatialize: 0
   SpatializePostEffects: 0
   Priority: 128
-  DopplerLevel: 1
-  MinDistance: 1
-  MaxDistance: 500
+  DopplerLevel: 0
+  MinDistance: 1.5
+  MaxDistance: 12
   Pan2D: 0
-  rolloffMode: 0
+  rolloffMode: 1
   BypassEffects: 0
   BypassListenerEffects: 0
   BypassReverbZones: 0
@@ -116407,7 +116418,7 @@ AudioSource:
     m_Curve:
     - serializedVersion: 3
       time: 0
-      value: 0
+      value: 1
       inSlope: 0
       outSlope: 0
       tangentMode: 0
@@ -116744,7 +116755,7 @@ Transform:
   m_GameObject: {fileID: 1862911079}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: 0.38268346, z: -0, w: 0.92387956}
-  m_LocalPosition: {x: -0.48905945, y: -0.15503305, z: -1.3339586}
+  m_LocalPosition: {x: -0.12905884, y: -0.15503305, z: -1.3339586}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -116763,12 +116774,17 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 2c4ef7ff70c2c0841ae452f33436e96a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Rehear.Evc.Runtime::AudienceSeat
+  notebookVariant: 0
+  instrumentVariant: 0
   row: front
   side: left
   laptopAnchor: {fileID: 1822953305}
   conversationPartner: {fileID: 0}
   occupant: {fileID: 2005007413}
   hasLaptop: 1
+  hasNotebook: 0
+  usesPencil: 0
+  takesNotes: 0
 --- !u!1 &1863596096
 GameObject:
   m_ObjectHideFlags: 0
@@ -122355,7 +122371,7 @@ Transform:
   m_GameObject: {fileID: 1945967523}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: 0.851969, z: -0, w: 0.52359235}
-  m_LocalPosition: {x: -3.0390587, y: -0.6820329, z: 0.69072247}
+  m_LocalPosition: {x: -2.679058, y: -0.6820329, z: 0.69072247}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -122430,6 +122446,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Rehear.Evc.Runtime::AudienceSeatedPose
   localHip: {x: -3.1664968e-10, y: 0.5270001, z: 0.000000059604645}
+  lapNotebookClearance: 0
   facingCorrection: {x: -0, y: 0.016169274, z: 0, w: 0.9998693}
 --- !u!114 &1945967529
 MonoBehaviour:
@@ -122460,10 +122477,12 @@ MonoBehaviour:
   gender: 0
   catalog: {fileID: 11400000, guid: c54f216f91584e342b3654d6f587f2fb, type: 2}
   idleClipOverride: {fileID: 0}
+  headLocalGazeForward: {x: 0, y: 0, z: 0}
+  nativeFaceRig: {fileID: 0}
   defaultIdleVariation: BL_03.quiet_stable_posture
   randomizeIdleStartTime: 1
   blendDuration: 1.42
-  printAnimationLog: 1
+  printAnimationLog: 0
   photoPhone: {fileID: 1019797586}
   devicePhone: {fileID: 1375288986}
   photoShutter: {fileID: 8300000, guid: 9fa4c104697dd37439b1594bd3645c1b, type: 3}
@@ -122490,10 +122509,6 @@ MonoBehaviour:
   gazeForwardReference: {fileID: 1427442527}
   presenterTarget: {fileID: 2089395741}
   slideTarget: {fileID: 9086196092332497485}
-  aroundTargets:
-  - {fileID: 1180786118}
-  - {fileID: 566036604}
-  - {fileID: 2036886446}
   presenterProbability: 0.55
   slideProbability: 0.3
   aroundProbability: 0.15
@@ -136987,7 +137002,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 9162294654383631312, guid: dc8d836a8f27852459294330a5d4f985, type: 3}
       propertyPath: m_LocalPosition.x
-      value: -0.48905945
+      value: -0.12905884
       objectReference: {fileID: 0}
     - target: {fileID: 9162294654383631312, guid: dc8d836a8f27852459294330a5d4f985, type: 3}
       propertyPath: m_LocalPosition.y
@@ -137922,7 +137937,7 @@ Transform:
   m_GameObject: {fileID: 2025069171}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: 0.7071068, z: -0, w: 0.7071068}
-  m_LocalPosition: {x: -4.4140587, y: -0.15503281, z: 0.07791042}
+  m_LocalPosition: {x: -3.8240585, y: -0.15503281, z: 0.07791042}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -137941,12 +137956,17 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 2c4ef7ff70c2c0841ae452f33436e96a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Rehear.Evc.Runtime::AudienceSeat
+  notebookVariant: 0
+  instrumentVariant: 0
   row: rear
   side: right
   laptopAnchor: {fileID: 1140829979}
   conversationPartner: {fileID: 662996191}
   occupant: {fileID: 370264742}
   hasLaptop: 0
+  hasNotebook: 0
+  usesPencil: 0
+  takesNotes: 0
 --- !u!1 &2028653236
 GameObject:
   m_ObjectHideFlags: 0
@@ -139182,7 +139202,7 @@ Transform:
   m_GameObject: {fileID: 2049165910}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: 0.37460664, z: -0, w: 0.92718387}
-  m_LocalPosition: {x: 0.3473292, y: 0.16003492, z: 0.35966998}
+  m_LocalPosition: {x: 0.3473292, y: 0.16003495, z: 0.35966998}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -152814,7 +152834,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 9123653024897235351, guid: e03b55d22a517e84caf65a3387b97caa, type: 3}
       propertyPath: m_LocalPosition.x
-      value: -3.0390587
+      value: -2.679058
       objectReference: {fileID: 0}
     - target: {fileID: 9123653024897235351, guid: e03b55d22a517e84caf65a3387b97caa, type: 3}
       propertyPath: m_LocalPosition.y
@@ -155861,7 +155881,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 9124203544446985012, guid: 85811f22cf29cfa49a29a904e7e43bfb, type: 3}
       propertyPath: m_LocalPosition.z
-      value: -1.288
+      value: -1.41
       objectReference: {fileID: 0}
     - target: {fileID: 9124203544446985012, guid: 85811f22cf29cfa49a29a904e7e43bfb, type: 3}
       propertyPath: m_LocalRotation.w
@@ -156518,11 +156538,11 @@ AudioSource:
   Spatialize: 0
   SpatializePostEffects: 0
   Priority: 128
-  DopplerLevel: 1
-  MinDistance: 1
-  MaxDistance: 500
+  DopplerLevel: 0
+  MinDistance: 1.5
+  MaxDistance: 12
   Pan2D: 0
-  rolloffMode: 0
+  rolloffMode: 1
   BypassEffects: 0
   BypassListenerEffects: 0
   BypassReverbZones: 0
@@ -156555,7 +156575,7 @@ AudioSource:
     m_Curve:
     - serializedVersion: 3
       time: 0
-      value: 0
+      value: 1
       inSlope: 0
       outSlope: 0
       tangentMode: 0
@@ -159026,11 +159046,11 @@ AudioSource:
   Spatialize: 0
   SpatializePostEffects: 0
   Priority: 128
-  DopplerLevel: 1
-  MinDistance: 1
-  MaxDistance: 500
+  DopplerLevel: 0
+  MinDistance: 1.5
+  MaxDistance: 12
   Pan2D: 0
-  rolloffMode: 0
+  rolloffMode: 1
   BypassEffects: 0
   BypassListenerEffects: 0
   BypassReverbZones: 0
@@ -159063,7 +159083,7 @@ AudioSource:
     m_Curve:
     - serializedVersion: 3
       time: 0
-      value: 0
+      value: 1
       inSlope: 0
       outSlope: 0
       tangentMode: 0
@@ -159380,8 +159400,8 @@ Transform:
   m_GameObject: {fileID: 6014793372127076289}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0, z: -0, w: -1}
-  m_LocalPosition: {x: 2.6030006, y: -1.7959979, z: -1.2009993}
-  m_LocalScale: {x: 2.0633967, y: 1, z: 1}
+  m_LocalPosition: {x: 2.9630013, y: -1.7959979, z: -1.2009993}
+  m_LocalScale: {x: 1.847678, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 4724015584613831258}

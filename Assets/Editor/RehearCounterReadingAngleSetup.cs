@@ -19,7 +19,7 @@ internal static class RehearCounterReadingAngleSetup
         if (!File.Exists(Request) || EditorApplication.isCompiling || EditorApplication.isUpdating || EditorApplication.isPlayingOrWillChangePlaymode) return;
         string command = File.ReadAllText(Request).Trim();
         File.Delete(Request);
-        try { if(command=="show-script") ShowScript(); else if(command=="parts") InspectParts(); else if (command == "apply" || command == "preview") Apply(command == "apply"); else if(command=="framed") CaptureLive(false,true); else if(command=="live" || command=="sync" || command=="viewer") CaptureLive(command=="sync",false,false,command=="viewer"?3:0); else if (command == "verify") Verify(); else Inspect(); }
+        try { if(command=="show-script") ShowScript(); else if(command=="parts") InspectParts(); else if (command == "apply") ApplyAndVerify(); else if (command == "apply-expanded") ApplyAndVerify(.576f); else if (command == "preview-expanded") Apply(false, .576f); else if(command=="preview") Apply(false); else if(command=="framed") CaptureLive(false,true); else if(command=="live" || command=="sync" || command=="viewer") CaptureLive(command=="sync",false,false,command=="viewer"?3:0); else if (command == "verify") Verify(); else Inspect(); }
         catch (Exception e) { File.WriteAllText("Temp/RehearCounterReadingAngle.txt", e.ToString()); }
     }
     static void ShowScript()
@@ -48,7 +48,38 @@ internal static class RehearCounterReadingAngleSetup
         try
         {
             var panel = (RectTransform)root.transform.Find("Panel_Script_New");
+            var desk = (RectTransform)root.transform.Find("DeskScreen");
+            var toggle = (RectTransform)root.transform.Find("ScriptToggle");
+            var end = (RectTransform)root.transform.Find("Presentation End Button");
+            var startControls = (RectTransform)root.transform.Find("Presentation Controls");
+            var slideImage = desk.GetComponent<UnityEngine.UI.RawImage>();
+            if (!slideImage.material.shader.isSupported || !slideImage.material.HasProperty("_ContrastStrength"))
+                throw new Exception("The presenter slide contrast material is missing or unsupported.");
+            var corners = new Vector3[4];
+            var panelWidth = panel.TransformVector(Vector3.right * panel.rect.width).magnitude;
+            var deskWidth = desk.TransformVector(Vector3.right * desk.rect.width).magnitude;
+            var deskHeight = desk.TransformVector(Vector3.up * desk.rect.height).magnitude;
+            if (Mathf.Abs(deskWidth / deskHeight - 16f / 9f) > .001f)
+                throw new Exception("The presenter slide frame must have a 16:9 aspect ratio.");
+            if (Mathf.Abs(deskWidth - panelWidth) > .001f ||
+                Mathf.Abs(Vector3.Dot(panel.position - desk.position, desk.right)) > .001f)
+                throw new Exception("The prompter and slide must share a width and horizontal center.");
+            toggle.GetWorldCorners(corners);
+            if (corners.Min(corner => panel.InverseTransformPoint(corner).x) <= panel.rect.xMax)
+                throw new Exception("The expanded reading panel overlaps the script button.");
+            var savedButtonPosition = end.position;
+            PresentationController.PlacePodiumEndButton(end, desk);
+            if (Vector3.Distance(savedButtonPosition, end.position) > .001f)
+                throw new Exception("The saved end button does not match its runtime position above the center of the slide.");
+            var savedStartPosition = startControls.position;
+            PresentationController.PlacePodiumStartButton(startControls, desk);
+            if (Vector3.Distance(savedStartPosition, startControls.position) > .001f)
+                throw new Exception("The saved start button does not match its runtime position above the slide.");
+            var mesh = root.GetComponent<MeshFilter>().sharedMesh;
+            ValidatePrompterFit(root, mesh, panel);
+            ValidateVisibility(root, mesh, desk);
             panel.gameObject.SetActive(true);
+            panel.GetComponentInChildren<ScriptScroller>(true)?.RefreshPagination();
             Canvas.ForceUpdateCanvases();
             var text = panel.GetComponentsInChildren<TMPro.TMP_Text>(true).Single(t=>t.name=="Text_Script_New");
             text.ForceMeshUpdate(true,true);
@@ -69,7 +100,8 @@ internal static class RehearCounterReadingAngleSetup
                 }
             }
             if(pages<2 || visible<500) throw new Exception("Script pagination did not produce expected content.");
-            File.WriteAllText("Temp/RehearCounterReadingTextCheck.txt", $"PASS pages={pages} visibleCharacters={visible} fontSize={text.fontSize}\nAll page glyphs fit within panel.\n");
+            File.WriteAllText("Temp/RehearCounterReadingTextCheck.txt", $"PASS pages={pages} visibleCharacters={visible} fontSize={text.fontSize}\nAll page glyphs fit within panel.\n" +
+                $"Slide width={deskWidth:F3}m. Prompter width={panelWidth:F3}m. Prompter corners fit on the 3D screen. Start and end buttons centered above slide. 245 sightlines clear. Script button clearance passed.\n");
         }
         finally { PrefabUtility.UnloadPrefabContents(root); }
     }
@@ -190,7 +222,13 @@ internal static class RehearCounterReadingAngleSetup
         mesh.RecalculateNormals();mesh.RecalculateBounds();mesh.RecalculateTangents();
         RehearGeneratedMeshLighting.Unwrap(mesh);
     }
-    static void Apply(bool save)
+    static void ApplyAndVerify(float targetSlideWidth = 0f)
+    {
+        Apply(true, targetSlideWidth);
+        Verify();
+    }
+
+    static void Apply(bool save, float targetSlideWidth = 0f)
     {
         const string sourcePath = "Assets/Settings/TutorialUI/Counter Integrated Script Control.asset";
         const string meshPath = "Assets/Settings/TutorialUI/Counter Connected Reading Surface.asset";
@@ -214,6 +252,68 @@ internal static class RehearCounterReadingAngleSetup
             // by position instead of depending on indices in the unwrapped mesh.
             var original = AssetDatabase.LoadAllAssetsAtPath("Assets/03_Prefabs/Counter.FBX").OfType<Mesh>().Single(m => m.name == "ULT2_Counter");
             var wedge = original.vertices.Where(v => v.y > 10.61f && v.y < 11.7f && v.z < 0 && Mathf.Abs(v.x) < 2.86f).ToArray();
+            float readingFrameWidth = wedge.Max(v => v.x) - wedge.Min(v => v.x);
+            var desk = (RectTransform)root.transform.Find("DeskScreen");
+            var panel = (RectTransform)root.transform.Find("Panel_Script_New");
+            if (targetSlideWidth > 0f)
+            {
+                float width = desk.TransformVector(Vector3.right * desk.rect.width).magnitude;
+                desk.localScale *= targetSlideWidth / width;
+                var contrast = AssetDatabase.LoadAssetAtPath<Material>("Assets/Settings/TutorialUI/Presenter Slide Contrast.mat");
+                if (!contrast || !contrast.shader.isSupported)
+                    throw new InvalidOperationException("Missing presenter slide contrast shader.");
+                desk.GetComponent<UnityEngine.UI.RawImage>().material = contrast;
+            }
+            var housing = desk.Find("DisplayHousing").GetComponent<MeshFilter>();
+            var housingBounds = housing.sharedMesh.bounds;
+            float frameWidth = housingBounds.size.x * housing.transform.localScale.x * desk.localScale.x;
+            panel.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, desk.rect.width * desk.localScale.x / panel.localScale.x);
+
+            Vector3 newNormal = tilt * normal;
+            Quaternion rotation = Quaternion.LookRotation(-newNormal, Vector3.ProjectOnPlane(Vector3.forward, newNormal).normalized);
+            Quaternion inverse = Quaternion.Inverse(rotation);
+            Vector3 TiltToReadingPlane(Vector3 point) => inverse * (pivot + tilt * (point - pivot));
+            var points = triangles.Distinct().Select(i => TiltToReadingPlane(vertices[i])).ToArray();
+            var bounds = new Bounds(points[0], Vector3.zero);
+            foreach (var point in points) bounds.Encapsulate(point);
+            // The native screen and its bezel taper together. Map each row's
+            // inner edge to the UI and straighten the outer edge to the slide width.
+            var sides = points.Where(point => Mathf.Abs(point.x - bounds.center.x) > bounds.size.x / 3f).ToArray();
+            float sideBottom = sides.Min(point => point.y);
+            float border = .003f / root.transform.localScale.x;
+            float innerHalfWidth = panel.rect.width * panel.localScale.x * .5f + border;
+            float outerHalfWidth = frameWidth * .5f;
+            if (innerHalfWidth >= outerHalfWidth) throw new Exception("The slide frame is too narrow to fit the prompter bezel.");
+            Vector3 panelPosition = rotation * bounds.center + newNormal * (.004f / root.transform.localScale.x);
+            float horizontalShift = desk.localPosition.x - panelPosition.x;
+            panelPosition.x = desk.localPosition.x;
+            var readingOffset = new Vector3(horizontalShift, 0, 0);
+            float panelBottom = bounds.center.y - panel.rect.height * panel.localScale.y * .5f;
+            float lengthScale = Mathf.Max(1f, (bounds.max.y - panelBottom + border) / (bounds.max.y - sideBottom));
+            bool IsOuterEdge(Vector3 point) => Mathf.Abs(point.x - bounds.center.x) > bounds.extents.x + .005f;
+            Vector3 FitReadingSurface(Vector3 point)
+            {
+                var inPlane = TiltToReadingPlane(point);
+                float offset = inPlane.x - bounds.center.x;
+                bool outer = IsOuterEdge(inPlane);
+                var nativeSide = sides.OrderBy(side => Mathf.Abs(side.y - inPlane.y)).First();
+                inPlane.x = bounds.center.x + offset * innerHalfWidth / Mathf.Abs(nativeSide.x - bounds.center.x);
+                inPlane.y = bounds.max.y + (inPlane.y - bounds.max.y) * lengthScale;
+                var fitted = rotation * inPlane + readingOffset;
+                if (outer) fitted.x = panelPosition.x + Mathf.Sign(offset) * outerHalfWidth;
+                return fitted;
+            }
+            // Extend the lower reading surface to the already positioned upper display.
+            // The slide pose controls audience visibility, so keep it fixed.
+            var topRim = wedge.Where(v => v.y > 11.598f && Mathf.Abs(v.x) < 1.3f).ToArray();
+            if (topRim.Length < 2) throw new Exception("Reading rim missing");
+            Vector3 join = topRim.Select(FitReadingSurface).Aggregate(Vector3.zero, (a, b) => a + b) / topRim.Length;
+            var lowerBezel = new Vector3(0, housingBounds.min.y, housingBounds.min.z);
+            Vector3 lowerInCounter = root.transform.InverseTransformPoint(housing.transform.TransformPoint(lowerBezel));
+            var bezelOffset = lowerInCounter - Vector3.up * .01f - join;
+            bezelOffset.x = 0f;
+            readingOffset += bezelOffset;
+            panelPosition += bezelOffset;
             var originalVertices = original.vertices;
             var rearSupport = RearSupportVertices(original);
             var supportIndices = new System.Collections.Generic.List<int>();
@@ -233,7 +333,10 @@ internal static class RehearCounterReadingAngleSetup
             for (int i = 0; i < vertices.Length; i++)
             {
                 if (wedge.Any(v => (v - vertices[i]).sqrMagnitude < .00000001f))
-                { vertices[i] = pivot + tilt * (vertices[i] - pivot); moved++; }
+                {
+                    vertices[i] = FitReadingSurface(vertices[i]);
+                    moved++;
+                }
                 else if(rearSupport.Any(v=>(v-vertices[i]).sqrMagnitude<1e-8f))
                 {
                     supportIndices.Add(i);
@@ -259,27 +362,19 @@ internal static class RehearCounterReadingAngleSetup
             if(housingMoved<70 || rearMoved<40) throw new Exception($"Counter selection incomplete: housing={housingMoved}, rear={rearMoved}");
             toggle.localPosition=togglePivot+toggleTilt*(oldTogglePosition-togglePivot);
             toggle.localRotation=toggleRotation;
-            var panel = (RectTransform)root.transform.Find("Panel_Script_New");
-            Vector3 newNormal = tilt * normal;
-            Quaternion rotation = Quaternion.LookRotation(-newNormal, Vector3.ProjectOnPlane(Vector3.forward, newNormal).normalized);
-            Quaternion inverse = Quaternion.Inverse(rotation);
-            var points = triangles.Distinct().Select(i => vertices[i]).ToArray();
-            var bounds = new Bounds(inverse * points[0], Vector3.zero);
-            foreach (var p in points) bounds.Encapsulate(inverse * p);
             panel.localRotation = rotation;
-            panel.localPosition = rotation * bounds.center + newNormal * (.004f / root.transform.localScale.x);
-            panel.sizeDelta = new Vector2(45.623184f,32.065136f);
+            panel.localPosition = panelPosition;
 
             // Match both the reading UI plane and its bottom edge. Matching rotation
             // alone leaves the toggle recessed below the adjacent reading surface.
             Vector3 panelInPlane = inverse * panel.localPosition;
-            float panelBottom = panelInPlane.y-panel.sizeDelta.y*panel.localScale.y*.5f;
             Vector3 toggleInPlane = inverse * toggle.localPosition;
+            panelBottom = panelInPlane.y - panel.rect.height * panel.localScale.y * .5f;
             toggleInPlane.y=panelBottom+toggle.sizeDelta.y*toggle.localScale.y*.5f;
             toggleInPlane.z=panelInPlane.z;
             // Dock the housing into the outer bezel while keeping the blue face
             // just outside its edge. Both surfaces retain the same reading plane.
-            toggleInPlane.x=wedge.Max(v=>v.x)+.005f+toggle.sizeDelta.x*toggle.localScale.x*.5f;
+            toggleInPlane.x = panelInPlane.x + outerHalfWidth + .005f + toggle.rect.width * toggle.localScale.x * .5f;
             Vector3 toggleShift=rotation*toggleInPlane-toggle.localPosition;
             toggle.localPosition+=toggleShift;
             toggle.localRotation=rotation;
@@ -296,8 +391,9 @@ internal static class RehearCounterReadingAngleSetup
             mesh.uv=source.uv;mesh.uv2=source.uv2;mesh.subMeshCount=source.subMeshCount;
             for(int sub=0;sub<source.subMeshCount;sub++) mesh.SetTriangles(source.GetTriangles(sub),sub);
             mesh.RecalculateNormals(); mesh.RecalculateBounds(); mesh.RecalculateTangents();
-            float readingFrameWidth=wedge.Max(v=>v.x)-wedge.Min(v=>v.x);
             RefineRearPanel(mesh,supportIndices,rearDepthScale,readingFrameWidth);
+            ValidatePrompterFit(root, mesh, panel);
+            ValidateVisibility(root, mesh, desk);
             var saved = save ? AssetDatabase.LoadAssetAtPath<Mesh>(meshPath) : null;
             if (saved)
             {
@@ -314,42 +410,64 @@ internal static class RehearCounterReadingAngleSetup
             else { if (save) AssetDatabase.CreateAsset(mesh, meshPath); saved = mesh; }
             root.GetComponent<MeshFilter>().sharedMesh = saved;
             root.GetComponent<MeshCollider>().sharedMesh = saved;
-            var desk = root.transform.Find("DeskScreen");
-            // Join the display's lower bezel to the reading wedge's upper rim in 3D,
-            // not just in the projection of one camera.
-            var topRim = wedge.Where(v=>v.y>11.598f && Mathf.Abs(v.x)<1.3f).ToArray();
-            if(topRim.Length<2) throw new Exception("Reading rim missing");
-            Vector3 join = pivot + tilt * (topRim.Aggregate(Vector3.zero,(a,b)=>a+b)/topRim.Length-pivot);
-            var housing = desk.Find("DisplayHousing").GetComponent<MeshFilter>();
-            var housingBounds = housing.sharedMesh.bounds;
-            var deskRect=(RectTransform)desk;
-            float originalSlideAspect=deskRect.sizeDelta.x/deskRect.sizeDelta.y;
-            float currentFrameWidth=housingBounds.size.x*housing.transform.localScale.x*desk.localScale.x;
-            desk.localScale*=readingFrameWidth/currentFrameWidth;
-            float finalFrameWidth=housingBounds.size.x*housing.transform.localScale.x*desk.localScale.x;
-            if(Mathf.Abs(finalFrameWidth-readingFrameWidth)>.0001f || Mathf.Abs(desk.localScale.x/desk.localScale.y-1f)>.0001f)
-                throw new Exception("Slide width/aspect alignment failed");
-            var lowerBezel = new Vector3(0,housingBounds.min.y,housingBounds.min.z);
-            Vector3 lowerInCounter = root.transform.InverseTransformPoint(housing.transform.TransformPoint(lowerBezel));
-            desk.localPosition += join + Vector3.up * .01f - lowerInCounter;
-            panel.sizeDelta = new Vector2(45.623184f,32.065136f);
+            join = topRim.Select(FitReadingSurface).Aggregate(Vector3.zero, (a, b) => a + b) / topRim.Length;
+            join.x = panelPosition.x;
+            var frameEdges = wedge.Where(point => IsOuterEdge(TiltToReadingPlane(point))).Select(FitReadingSurface).ToArray();
+            float slideLeft = root.transform.InverseTransformPoint(housing.transform.TransformPoint(new Vector3(housingBounds.min.x, 0, 0))).x;
+            float slideRight = root.transform.InverseTransformPoint(housing.transform.TransformPoint(new Vector3(housingBounds.max.x, 0, 0))).x;
+            var meshVertices = saved.vertices;
+            if (frameEdges.Count(point => point.x < panelPosition.x) < 4 || frameEdges.Count(point => point.x > panelPosition.x) < 4 ||
+                frameEdges.Any(point => Mathf.Abs(point.x - (point.x < panelPosition.x ? slideLeft : slideRight)) > .0001f ||
+                    !meshVertices.Any(vertex => (vertex - point).sqrMagnitude < 1e-8f)))
+                throw new Exception("The slide and prompter 3D frames do not share the same left and right edges.");
+            PresentationController.PlacePodiumEndButton((RectTransform)root.transform.Find("Presentation End Button"), desk);
+            PresentationController.PlacePodiumStartButton((RectTransform)root.transform.Find("Presentation Controls"), desk);
             float jointGap = Vector3.Distance(root.transform.InverseTransformPoint(housing.transform.TransformPoint(lowerBezel)),join)*.09f;
             if(jointGap>.002f) throw new Exception("Bezel joint exceeds 2mm");
             float angle = Vector3.Angle(newNormal, Vector3.up);
             if (Mathf.Abs(angle - 35f) > .1f || bounds.size.z * .09f > .005f) throw new Exception("Surface alignment failed");
             float toggleAngleDifference=Quaternion.Angle(toggle.localRotation,panel.localRotation);
             if(toggleAngleDifference>.05f) throw new Exception("Toggle and prompter angles differ");
-            ValidateVisibility(root, saved, (RectTransform)desk);
+            ValidatePrompterFit(root, saved, panel);
+            ValidateVisibility(root, saved, desk);
             if (save) { PrefabUtility.SaveAsPrefabAsset(root, Prefab); AssetDatabase.SaveAssets(); }
             if(save) SaveControls(desk.localPosition + new Vector3(0,2.741825f,.5621297f)*(desk.localScale.x/(1f/9f)));
             Capture(root);
-            File.WriteAllText("Temp/RehearCounterReadingAngle.txt", $"PASS\nangleFromHorizontal={angle:F2}\ntoggleAngleDifference={toggleAngleDifference:F3}\nhousingMoved={housingMoved}\nrearMoved={rearMoved}\noldDepthMetres={source.bounds.size.z*.09f:F4}\nnewDepthMetres={saved.bounds.size.z*.09f:F4}\nfrontEdgeUnchanged={Mathf.Abs(source.bounds.min.z-saved.bounds.min.z)<.0001f}\nUI gap=4mm\nOriginal UI width, height and font preserved\nbezelJointGapMetres={jointGap:F4}\ndeskPosition={desk.localPosition:F5}\nsaved={save}\nslide visibility: 245 unobstructed sightlines across default camera and standing eye heights\n");
+            File.WriteAllText("Temp/RehearCounterReadingAngle.txt", $"PASS\nangleFromHorizontal={angle:F2}\ntoggleAngleDifference={toggleAngleDifference:F3}\nhousingMoved={housingMoved}\nrearMoved={rearMoved}\noldDepthMetres={source.bounds.size.z*.09f:F4}\nnewDepthMetres={saved.bounds.size.z*.09f:F4}\nfrontEdgeUnchanged={Mathf.Abs(source.bounds.min.z-saved.bounds.min.z)<.0001f}\nUI gap=4mm\nbezelJointGapMetres={jointGap:F4}\ndeskPosition={desk.localPosition:F5}\nsaved={save}\nslide visibility: 245 unobstructed sightlines across default camera and standing eye heights\n");
             File.AppendAllText("Temp/RehearCounterReadingAngle.txt",$"togglePlaneGapMetres={togglePlaneGap:F6}\ntoggleBottomGapMetres={toggleBottomGap:F6}\ntogglePosition={toggle.localPosition:F5}\n");
             File.AppendAllText("Temp/RehearCounterReadingAngle.txt",$"oldWidthMetres={source.bounds.size.x*.09f:F4}\nnewWidthMetres={saved.bounds.size.x*.09f:F4}\n");
-            File.AppendAllText("Temp/RehearCounterReadingAngle.txt",$"slideAndPrompterFrameWidthMetres={finalFrameWidth*.09f:F4}\nslideAspectRatioPreserved={originalSlideAspect:F6}\nrearPanelThicknessMm=9\nrearPanelEdgeBevelMm=1\nrearPanelCornerRadiusMm=15.3\nrearPanelHeightMm=184.5\nrearSupportFollowsTabletopCurve=True\n");
+            File.AppendAllText("Temp/RehearCounterReadingAngle.txt",
+                $"slideFrameWidthMetres={(slideRight - slideLeft) * root.transform.localScale.x:F4}\n" +
+                $"prompterFrameWidthMetres={(frameEdges.Max(point => point.x) - frameEdges.Min(point => point.x)) * root.transform.localScale.x:F4}\n" +
+                $"slideAspectRatioPreserved={desk.rect.width / desk.rect.height:F6}\nrearPanelThicknessMm=9\nrearPanelEdgeBevelMm=1\nrearPanelCornerRadiusMm=15.3\nrearPanelHeightMm=184.5\nrearSupportFollowsTabletopCurve=True\n");
             if (!save) UnityEngine.Object.DestroyImmediate(saved);
         }
         finally { PrefabUtility.UnloadPrefabContents(root); }
+    }
+    static void ValidatePrompterFit(GameObject root, Mesh mesh, RectTransform panel)
+    {
+        int screen = Array.FindIndex(root.GetComponent<MeshRenderer>().sharedMaterials, material => material && material.name == "Script Screen Black");
+        if (screen < 0) throw new Exception("Missing script screen submesh");
+        var points = mesh.vertices.Select(point => (Vector2)panel.InverseTransformPoint(root.transform.TransformPoint(point))).ToArray();
+        var triangles = mesh.GetTriangles(screen);
+        var rect = panel.rect;
+        foreach (float x in new[] { rect.xMin, rect.xMax })
+        foreach (float y in new[] { rect.yMin, rect.yMax })
+        {
+            var corner = new Vector2(x, y);
+            bool covered = false;
+            for (int i = 0; i < triangles.Length && !covered; i += 3)
+            {
+                var a = points[triangles[i]];
+                var b = points[triangles[i + 1]];
+                var c = points[triangles[i + 2]];
+                float Edge(Vector2 start, Vector2 end) =>
+                    (end.x - start.x) * (corner.y - start.y) - (end.y - start.y) * (corner.x - start.x);
+                float ab = Edge(a, b), bc = Edge(b, c), ca = Edge(c, a);
+                covered = (ab > 0 && bc > 0 && ca > 0) || (ab < 0 && bc < 0 && ca < 0);
+            }
+            if (!covered) throw new Exception("The prompter overhangs its 3D screen at " + corner);
+        }
     }
     static void CaptureLive(bool sync, bool framed=false, bool side=false, int detail=0)
     {
@@ -402,7 +520,7 @@ internal static class RehearCounterReadingAngleSetup
         string yaml=File.ReadAllText(scenePath);
         string F(float f)=>f.ToString("R",CultureInfo.InvariantCulture);
         var block=Regex.Match(yaml,@"--- !u!224 &796967052\r?\n[\s\S]*?(?=--- !u!)");
-        if(!block.Success) throw new Exception("Presentation controls transform missing");
+        if(!block.Success) return; // The current prefab has no separate scene-level controls.
         var anchor=Regex.Match(block.Value,@"m_AnchoredPosition: \{x: ([^,]+), y: ([^}]+)\}");
         var depth=Regex.Match(block.Value,@"m_LocalPosition: \{x: [^,]+, y: [^,]+, z: ([^}]+)\}");
         if(anchor.Success && depth.Success)
@@ -417,16 +535,21 @@ internal static class RehearCounterReadingAngleSetup
         foreach(var t in Resources.FindObjectsOfTypeAll<RectTransform>().Where(t=>t.name=="Presentation Controls" && t.gameObject.scene.path==scenePath))
             t.localPosition=position;
     }
-    static void ValidateVisibility(GameObject root, Mesh mesh, RectTransform desk)
+    internal static void ValidateVisibility(GameObject root, Mesh mesh, RectTransform screen,
+        Vector3[] worldEyes = null, float inset = 0f)
     {
-        var corners = new Vector3[4]; desk.GetWorldCorners(corners);
+        var corners = new Vector3[4]; screen.GetWorldCorners(corners);
         for (int i=0; i<4; i++) corners[i] = root.transform.InverseTransformPoint(corners[i]);
         var vertices = mesh.vertices; var triangles = mesh.triangles;
-        foreach (float eyeY in new[] {17.2827f, 18.8222f, 19.9333f, 21.0444f, 21.6f})
+        var eyes = worldEyes == null
+            ? new[] {17.2827f, 18.8222f, 19.9333f, 21.0444f, 21.6f}.Select(y => new Vector3(1.9893f, y, -15.8848f))
+            : worldEyes.Select(root.transform.InverseTransformPoint);
+        foreach (var eye in eyes)
         for (int x=0; x<7; x++) for (int y=0; y<7; y++)
         {
-            var eye = new Vector3(1.9893f, eyeY, -15.8848f);
-            var target = Vector3.Lerp(Vector3.Lerp(corners[0],corners[3],x/6f), Vector3.Lerp(corners[1],corners[2],x/6f),y/6f);
+            float uAcross = Mathf.Lerp(inset, 1f - inset, x / 6f);
+            float vUp = Mathf.Lerp(inset, 1f - inset, y / 6f);
+            var target = Vector3.Lerp(Vector3.Lerp(corners[0],corners[3],uAcross), Vector3.Lerp(corners[1],corners[2],uAcross),vUp);
             var direction = target-eye; float length = direction.magnitude; direction /= length;
             for (int t=0;t<triangles.Length;t+=3)
             {
@@ -436,7 +559,7 @@ internal static class RehearCounterReadingAngleSetup
                 var s=eye-a; float u=Vector3.Dot(s,p)/det; if(u<0 || u>1) continue;
                 var q=Vector3.Cross(s,e1); float v=Vector3.Dot(direction,q)/det; if(v<0 || u+v>1) continue;
                 float distance=Vector3.Dot(e2,q)/det;
-                if(distance>0 && distance<length-.01f) throw new Exception($"Slide occluded at eyeY={eyeY}, screen={x},{y}");
+                if(distance>0 && distance<length-.01f) throw new Exception($"{screen.name} occluded at eye={eye:F3}, screen={x},{y}");
             }
         }
     }
@@ -455,6 +578,7 @@ internal static class RehearCounterReadingAngleSetup
         light.transform.rotation = Quaternion.Euler(40,-30,0);
         var panel = root.transform.Find("Panel_Script_New");
         panel.gameObject.SetActive(true);
+        root.transform.Find("Presentation End Button").gameObject.SetActive(true);
         foreach (var text in panel.GetComponentsInChildren<TMPro.TMP_Text>(true)) text.text = "대본 화면\n\n시선을 편하게 두고\n발표를 이어가세요.";
         Canvas.ForceUpdateCanvases();
         var rt = new RenderTexture(1200,1200,24);

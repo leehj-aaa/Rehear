@@ -8,8 +8,9 @@ import os
 import tempfile
 from collections import Counter, defaultdict
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
-from statistics import mean
+from statistics import mean, median
 
 
 KEYS = "participant_id session_id condition_seq condition_type subtopic_id".split()
@@ -22,8 +23,13 @@ SEGMENT_MEASURES = {
     "mean_central_message": ("evaluation", "content", "central_message"),
     "mean_cer_validity": ("evaluation", "content", "cer_validity"),
 }
+REACTION_MEASURES = ["body_onsets", "body_duration_sec", "body_agents", "face_onsets", "audience_audio_onsets"]
+REACTION_COUNTS = ["body_action_counts", "face_action_counts", "audience_audio_clip_counts"]
+EXPOSURE_MEASURES = ["salient_motion_onsets", "salient_motion_seats", "reaction_voice_onsets", "effect_onsets",
+                     "spoken_reply_onsets", "mean_reaction_voice_gain", "mean_effect_gain"]
+EXPOSURE_COUNTS = ["salient_motion_by_seat"]
 PAIR_MEASURES = ["elapsed_sec", "opportunities", "opportunities_with_response", "response_rate",
-                 "body_onsets", "audio_segment_count", "evaluated_segment_count", *SEGMENT_MEASURES]
+                 *REACTION_MEASURES, "audio_segment_count", "evaluated_segment_count", *SEGMENT_MEASURES]
 
 
 def cells(fields, row):
@@ -37,6 +43,22 @@ def cells(fields, row):
             yield "'" + value
         else:
             yield value
+
+
+def is_salient_motion(action):
+    return (action.startswith(("ACT_", "CT_04.", "CT_05.", "EM_01.", "EM_05.")) or
+            action in {"CT_01.comprehension_nod", "AL_01.agreement_nod", "AL_02.slight_head_tilt_check"})
+
+
+def is_reaction_voice(event):
+    clip = (event.get("source") or "").lower()
+    return (clip.endswith(("_comprehension", "_confusion", "_laugh")) or
+            clip.startswith(("act11_natural_", "quietdiscomfort", "boredsigh", "drowsybreath", "sideconversation")))
+
+
+def mean_logged_gain(events):
+    gains = [event["intensity"] for event in events if event.get("intensity", 0) > 0]
+    return round(mean(gains), 5) if gains else None
 
 
 def write_csv(output, name, fields, rows):
@@ -101,11 +123,15 @@ def write_analysis(output, sessions, rounds, audio_rows):
         if result["round_completed"]:
             by_session[row["session_id"]][row["condition_type"]] = result
 
-    write_csv(output, "analysis_rounds", KEYS + session_fields + round_fields + PAIR_MEASURES + VERSIONS, long_rows)
+    write_csv(output, "analysis_rounds", KEYS + session_fields + round_fields + PAIR_MEASURES +
+              REACTION_COUNTS + VERSIONS + EXPOSURE_MEASURES + EXPOSURE_COUNTS, long_rows)
 
     pair_fields = ["participant_id", "session_id", *session_fields, *VERSIONS,
                    "A_round", "B_round", "A_subtopic_id", "B_subtopic_id", "A_end_reason", "B_end_reason"]
     pair_measures = [f"{prefix}_{name}" for name in PAIR_MEASURES for prefix in ("A", "B", "A_minus_B")]
+    pair_counts = [f"{prefix}_{name}" for name in REACTION_COUNTS for prefix in ("A", "B", "A_minus_B")]
+    pair_exposure = [f"{prefix}_{name}" for name in (*EXPOSURE_MEASURES, *EXPOSURE_COUNTS)
+                     for prefix in ("A", "B", "A_minus_B")]
     pairs = []
     for session_id, conditions in by_session.items():
         session = sessions[session_id]
@@ -115,12 +141,18 @@ def write_analysis(output, sessions, rounds, audio_rows):
         row = dict(session, A_round=a["condition_seq"], B_round=b["condition_seq"],
                    A_subtopic_id=a["subtopic_id"], B_subtopic_id=b["subtopic_id"],
                    A_end_reason=a["end_reason"], B_end_reason=b["end_reason"])
-        for name in PAIR_MEASURES:
+        for name in (*PAIR_MEASURES, *EXPOSURE_MEASURES):
             row[f"A_{name}"] = a[name]
             row[f"B_{name}"] = b[name]
             row[f"A_minus_B_{name}"] = round(a[name] - b[name], 6) if a[name] is not None and b[name] is not None else None
+        for name in (*REACTION_COUNTS, *EXPOSURE_COUNTS):
+            row[f"A_{name}"] = a[name]
+            row[f"B_{name}"] = b[name]
+            if a[name] is not None and b[name] is not None:
+                row[f"A_minus_B_{name}"] = {key: a[name].get(key, 0) - b[name].get(key, 0)
+                                             for key in sorted(a[name].keys() | b[name].keys())}
         pairs.append(row)
-    write_csv(output, "participant_ab", pair_fields + pair_measures, pairs)
+    write_csv(output, "participant_ab", pair_fields + pair_measures + pair_counts + pair_exposure, pairs)
 
 
 def read_events(path):
@@ -171,6 +203,11 @@ def write_round_quality(output, events, rounds, audio_rows, motion_starts, offse
         return event["session_id"], event["condition_seq"]
 
     starts = {key(event): event for event in events["round_started"]}
+    finish_presses = {key(event): event for event in events["finish_button_pressed"]}
+    ends = {key(event): event for event in events["round_ended"]}
+    time_limits = {key(event): event for event in events["round_time_limit_reached"]}
+    audio_backlog = {key(event) for event in events["technical_error"]
+                     if event.get("technical_error_code") in {"study_audio_backlog_full", "study_audio_drain_timeout"}}
     starts_failed = Counter(key(event) for event in events["technical_error"] if event.get("source") == "round_start")
     retries = Counter(key(event) for event in events["round_start_retry"])
     captures = Counter((key(event), event["status"]) for event in events["audio_capture"])
@@ -192,6 +229,12 @@ def write_round_quality(output, events, rounds, audio_rows, motion_starts, offse
         missing_inputs = Counter(item for evaluation in evaluations for item in set(evaluation.get("missing_inputs") or []))
         missing_responses = sum(segment["received_sec"] is None for segment in segments)
         missing_offsets = sum((*round_key, motion["status"]) not in offsets for motion in motions_by_round[round_key])
+        # Captures the microphone judged to contain voice. The linked audience can only follow
+        # what was recognised from them, and only while it is still recent.
+        voiced = [segment for segment in segments if segment["received_sec"] is not None and
+                  segment.get("reason") not in {"sustained_silence", "silence_or_pause"}]
+        recognised = [segment for segment in voiced if (segment["speech_metrics"] or {}).get("word_count")]
+        evaluation_delay = median(segment["received_sec"] - segment["time_sec"] for segment in recognised) if recognised else None
         slide_context = row.get("slide_context_status")
         if not slide_context and missing_inputs["slide_context"]:
             slide_context = "missing_in_evaluation"
@@ -200,6 +243,15 @@ def write_round_quality(output, events, rounds, audio_rows, motion_starts, offse
             flags.append("round_incomplete")
         if starts_failed[round_key]:
             flags.append("round_start_failed")
+        if round_key in audio_backlog:
+            flags.append("study_audio_backlog")
+        pressed_at = finish_presses.get(round_key, {}).get("timestamp_utc")
+        ended_at = ends.get(round_key, {}).get("timestamp_utc")
+        if pressed_at and ended_at and (datetime.fromisoformat(ended_at) - datetime.fromisoformat(pressed_at)).total_seconds() > 15:
+            flags.append("round_finish_delayed")
+        limit_elapsed = time_limits.get(round_key, {}).get("time_sec")
+        if limit_elapsed is not None and row.get("task_duration_sec") and limit_elapsed - row["task_duration_sec"] > 5:
+            flags.append("time_limit_signal_late")
         if missing_inputs["slide_context"] or slide_context in {"no_pdf", "pdf_no_extractable_text", "page_count_mismatch"}:
             flags.append("slide_context_missing")
         if slide_context == "pdf_partial_text":
@@ -210,6 +262,12 @@ def write_round_quality(output, events, rounds, audio_rows, motion_starts, offse
             flags.append("segment_without_response")
         if not evaluations:
             flags.append("no_audio_evaluation")
+        # Two recorded linked rounds reacted to almost none of the talk: 73% of voiced captures had
+        # no words in one, and evaluations arrived 10 s late in the other (normal: under 10%, 0.4 s).
+        if len(voiced) >= 5 and len(voiced) - len(recognised) > .30 * len(voiced):
+            flags.append("speech_not_recognised")
+        if evaluation_delay is not None and evaluation_delay > 3.5:
+            flags.append("speech_evaluation_late")
         if missing_offsets:
             flags.append("motion_without_offset")
         if head_interruptions[round_key] or not head_samples[round_key]:
@@ -221,6 +279,8 @@ def write_round_quality(output, events, rounds, audio_rows, motion_starts, offse
                          empty_captures=captures[round_key, "no_segment"],
                          sent_segments=len(segments), evaluated_segments=len(evaluations),
                          segments_without_response=missing_responses, evaluation_missing_inputs=dict(sorted(missing_inputs.items())),
+                         voiced_segments=len(voiced), voiced_segments_without_words=len(voiced) - len(recognised),
+                         median_evaluation_delay_sec=evaluation_delay,
                          head_samples=head_samples[round_key], head_tracking_interruptions=head_interruptions[round_key],
                          motion_onsets=len(motions_by_round[round_key]), motions_without_offset=missing_offsets,
                          quality_flags=";".join(flags)))
@@ -228,7 +288,8 @@ def write_round_quality(output, events, rounds, audio_rows, motion_starts, offse
         "round_completed", "end_reason", "startup_elapsed_sec", "start_attempts", "start_failures",
         "automatic_start_retries", "slide_count", "server_slide_count", "server_text_slide_count",
         "slide_context_status", "captured_segments", "empty_captures", "sent_segments", "evaluated_segments",
-        "segments_without_response", "evaluation_missing_inputs", "head_samples", "head_tracking_interruptions",
+        "segments_without_response", "evaluation_missing_inputs", "voiced_segments", "voiced_segments_without_words",
+        "median_evaluation_delay_sec", "head_samples", "head_tracking_interruptions",
         "motion_onsets", "motions_without_offset", "quality_flags",
     ], rows)
 
@@ -246,7 +307,8 @@ def export(source, output, include_test=False):
 
     settings = {e["session_id"]: e for e in events["study_started"]}
     provenance_fields = ["evc_server_base_url", "llm_provider", "llm_model_id", "evaluation_prompt_version",
-                         "temperature", "speech_provider", "azure_region", "speech_config_version"]
+                         "temperature", "speech_provider", "azure_region", "speech_config_version",
+                         "evc_state_version", "reaction_policy_version"]
     slide_fields = ["slide_count", "server_slide_count", "server_text_slide_count", "slide_context_status"]
     server_by_session = defaultdict(lambda: defaultdict(set))
     server_by_round = {}
@@ -281,7 +343,7 @@ def export(source, output, include_test=False):
     segments = {group(e): e for e in events["audio_segment"]}
     evaluations = {group(e): e for e in events["audio_evaluation"]}
     audio_rows = [dict(segment, **{name: evaluations.get(key, {}).get(name) for name in
-                  ("step", "received_sec", "speech_metrics", "evaluation", "audiences", "transcript_excerpt")})
+                  ("step", "received_sec", "speech_end_sec", "speech_metrics", "evaluation", "audiences", "transcript_excerpt")})
                   for key, segment in segments.items()]
     for row in audio_rows:
         row["missing_inputs"] = (row["evaluation"] or {}).get("missing_inputs")
@@ -293,6 +355,13 @@ def export(source, output, include_test=False):
     for row in audio_rows:
         if row["step"]:
             audio_by_round[row["session_id"], row["condition_seq"]].append(row)
+    audio_outputs = defaultdict(list)
+    suppressed_audio = defaultdict(set)
+    for event in events["audio_output"]:
+        audio_outputs[group(event)].append(event)
+    for event in events["audio_suppressed"]:
+        if event.get("reason"):
+            suppressed_audio[group(event)].add(event["reason"])
 
     sessions = []
     for sid, event in settings.items():
@@ -310,7 +379,7 @@ def export(source, output, include_test=False):
     write_csv(output, "participants", [
         "participant_id", "session_id", "visit_date", "location", "device_model", "condition_order",
         "subtopic_assignment", "subtopic_A", "subtopic_B", "recording_consent", "completion_status",
-        "completion_reason", "control_source", "audience_seed", "system_build_version", *VERSIONS,
+        "completion_reason", "control_source", "response_schedule_version", "audience_seed", "system_build_version", *VERSIONS,
     ], sessions)
     write_csv(output, "configuration", ["session_id", "visit_date", "system_build_version", "device_model",
               "location", "task_duration_sec", "audience_seed", "response_schedule_version", "control_source",
@@ -371,6 +440,8 @@ def export(source, output, include_test=False):
                            if row["segment_start_sec"] <= event["time_sec"] <= row["segment_end_sec"]),
                           key=lambda row: row["segment_end_sec"], default=None)
             link_type = "temporal_context" if segment else None
+        speech_end = segment.get("speech_end_sec") if link_type == "decision_evidence" else None
+        output_time = min((row["time_sec"] for row in audio_outputs[key]), default=None)
         trigger = decision.get("trigger_timestamp_sec") if evidence_steps else None
         if not contingent:
             trigger = event["time_sec"]
@@ -411,6 +482,9 @@ def export(source, output, include_test=False):
             segment_end_to_motion_ms=round((first_response - segment["segment_end_sec"]) * 1000, 2)
                 if link_type == "decision_evidence" and first_response is not None and
                    first_response >= segment["segment_end_sec"] else None,
+            speech_end_to_audio_output_ms=round((output_time - speech_end) * 1000, 2)
+                if speech_end and output_time is not None and output_time >= speech_end else None,
+            audio_suppression_reasons=sorted(suppressed_audio[key]) or None,
             head_yaw_deg=event.get("head_yaw_deg") if event.get("has_head_sample") else None,
             head_pitch_deg=event.get("head_pitch_deg") if event.get("has_head_sample") else None,
             response_presented=int(bool(observed)), response_timestamp_sec=first_response,
@@ -429,7 +503,7 @@ def export(source, output, include_test=False):
         "poll_to_motion_ms", "audience_decisions", "commands", "framework_version", "animation_set_version",
          "audio_request_id", "audio_evidence_request_ids", "audio_evidence_steps",
          "audio_evidence_missing_steps", "audio_evaluation_link",
-        "segment_end_to_motion_ms"], opportunities)
+              "segment_end_to_motion_ms", "speech_end_to_audio_output_ms", "audio_suppression_reasons"], opportunities)
 
     opportunity_context = {row["system_log_id"]: row for row in opportunities}
     motion_rows = []
@@ -442,15 +516,19 @@ def export(source, output, include_test=False):
             response_action_code=event["action_code"], response_category=event["action_code"].partition(".")[0],
             response_intensity=event["intensity"], onset_sec=event["time_sec"], offset_sec=end,
             duration_ms=None if end is None else round(max(0, end - event["time_sec"]) * 1000, 2),
-             offset_reason=stop.get("reason"), decision_mode=context.get("decision_mode"),
-             opportunity_valence=context.get("selected_valence")))
+            offset_reason=stop.get("reason"), decision_mode=context.get("decision_mode"),
+            opportunity_valence=context.get("selected_valence")))
     write_csv(output, "agent_responses", ["agent_response_id", "system_log_id", *KEYS, "agent_id",
         "response_action_code", "response_category", "response_valence", "response_intensity", "onset_sec",
         "offset_sec", "duration_ms", "animation_set_version", "presentation_success", "technical_error_code",
-         "offset_reason", "request_id", "decision_mode", "opportunity_valence"], motion_rows)
+         "offset_reason", "request_id", "decision_mode", "opportunity_valence", "source"], motion_rows)
+
+    write_csv(output, "audience_audio", KEYS + ["time_sec", "agent_id", "request_id", "action_code", "source",
+              "intensity", "requested_duration_sec"],
+              events["audio_onset"])
 
     write_csv(output, "audio_segments", KEYS + ["request_id", "slide_index", "server_slide_index", "segment_start_sec",
-        "segment_end_sec", "reason", "step", "received_sec", "speech_metrics", "evaluation", "audiences",
+         "segment_end_sec", "speech_end_sec", "reason", "step", "received_sec", "speech_metrics", "evaluation", "audiences",
         "missing_inputs", "transcript_excerpt"], audio_rows)
     write_csv(output, "head_direction", KEYS + ["time_sec", "slide_index", "head_yaw_deg", "head_pitch_deg"],
               events["head_direction"])
@@ -459,14 +537,54 @@ def export(source, output, include_test=False):
         "http_status", "startup_phase", "start_attempt", "startup_elapsed_sec", "evc_server_base_url"],
         events["technical_error"] + events["round_start_retry"] +
         [e for e in events["command_dispatch"] if not e["presentation_success"]])
-    manipulation = [
-        dict(row, opportunities=counts[key], opportunities_with_response=presented_counts[key],
-             body_onsets=sum(len(items) for group_key, items in motion_starts.items() if group_key[:2] == key),
-             control_source=settings[key[0]]["source"])
-        for row in round_rows for key in [(row["session_id"], row["condition_seq"])]
-    ]
+    motions_by_round = defaultdict(list)
+    audio_by_round = defaultdict(list)
+    spoken_by_round = Counter(group(event)[:2] for event in
+                              events["live_reply_audio_onset"] + events["live_clarification_acknowledgment"])
+    seats_by_agent = {(event["session_id"], event["condition_seq"], event["agent_id"]): event.get("seat_id")
+                      for event in seating}
+    for event in motion_rows:
+        motions_by_round[group(event)[:2]].append(event)
+    for event in events["audio_onset"]:
+        audio_by_round[group(event)[:2]].append(event)
+
+    manipulation = []
+    for row in round_rows:
+        key = row["session_id"], row["condition_seq"]
+        motions = motions_by_round[key]
+        body = [event for event in motions if event.get("source") == "Body"]
+        face = [event for event in motions if event.get("source") == "Face"]
+        audio = audio_by_round[key]
+        voice = [event for event in audio if is_reaction_voice(event)]
+        effects = [event for event in audio if not is_reaction_voice(event)]
+        salient = [event for event in body + face if is_salient_motion(event.get("response_action_code") or "")]
+        salient_seats = Counter(seats_by_agent.get((*key, event["agent_id"])) or "unknown" for event in salient)
+        start = settings[key[0]]
+        audio_complete = start.get("log_schema_version", 0) >= 3
+        manipulation.append(dict(
+            row, opportunities=counts[key], opportunities_with_response=presented_counts[key],
+            body_onsets=len(body), body_agents=len({event["agent_id"] for event in body if event.get("agent_id")}),
+            body_duration_sec=round(sum(event["offset_sec"] - event["onset_sec"] for event in body
+                                        if event["offset_sec"] is not None and event["offset_sec"] >= event["onset_sec"]), 3)
+            if all(event["duration_ms"] is not None for event in body) else None,
+            body_action_counts=dict(sorted(Counter(event["response_action_code"] for event in body).items())),
+            face_onsets=len(face),
+            face_action_counts=dict(sorted(Counter(event["response_action_code"] for event in face).items())),
+            audience_audio_onsets=len(audio) if audio_complete else None,
+            audience_audio_clip_counts=dict(sorted(Counter(event.get("source") or "unknown"
+                                                          for event in audio).items())) if audio_complete else None,
+            salient_motion_onsets=len(salient),
+            salient_motion_seats=len(salient_seats.keys() - {"unknown"}),
+            salient_motion_by_seat=dict(sorted(salient_seats.items())),
+            reaction_voice_onsets=len(voice) if audio_complete else None,
+            effect_onsets=len(effects) if audio_complete else None,
+            spoken_reply_onsets=spoken_by_round[key] if audio_complete else None,
+            mean_reaction_voice_gain=mean_logged_gain(voice) if audio_complete else None,
+            mean_effect_gain=mean_logged_gain(effects) if audio_complete else None,
+            control_source=start["source"], response_schedule_version=start.get("response_schedule_version")))
     write_csv(output, "manipulation_summary", KEYS + ["task_duration_sec", "elapsed_sec", "end_reason",
-        "opportunities", "opportunities_with_response", "body_onsets", "control_source"], manipulation)
+        "opportunities", "opportunities_with_response", *REACTION_MEASURES, *REACTION_COUNTS,
+        "control_source", "response_schedule_version", *EXPOSURE_MEASURES, *EXPOSURE_COUNTS], manipulation)
     write_analysis(output, {row["session_id"]: row for row in sessions}, manipulation, audio_rows)
     write_round_quality(output, events, round_rows, audio_rows, motion_starts, offsets)
 

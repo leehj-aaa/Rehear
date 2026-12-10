@@ -52,6 +52,7 @@ internal static class RehearFlowAudit
             }
             CheckPause();
             CheckPresentationControls();
+            CheckStudyTimer();
             foreach (var entry in EditorBuildSettings.scenes)
             {
                 if (!entry.enabled) continue;
@@ -187,7 +188,7 @@ internal static class RehearFlowAudit
                 throw new Exception("Confirmation started recording/presentation");
             controller.BeginPresentation();
             if (!controller.scriptPanel.activeSelf || !slide.activeSelf || controller.startPresentationButton.gameObject.activeSelf ||
-                !controller.endPresentationButton.gameObject.activeSelf || label.text != "발표 끝내기")
+                !controller.endPresentationButton.gameObject.activeSelf || label.text != "발표 종료하기")
                 throw new Exception("Start must reveal script and preserve slide with end button");
             foreach (int count in new[] { 0, 2 })
             {
@@ -196,7 +197,7 @@ internal static class RehearFlowAudit
                 typeof(PresentationController).GetMethod("FinishTimer", flags).Invoke(controller, null);
                 if (!(bool)typeof(PresentationController).GetField("isRunning", flags).GetValue(controller) ||
                     (bool)typeof(PresentationController).GetField("isQAPhaseStarted", flags).GetValue(controller) ||
-                    label.text != "발표 끝내기" || !controller.scriptPanel.activeSelf || !slide.activeSelf)
+                    label.text != "발표 종료하기" || !controller.scriptPanel.activeSelf || !slide.activeSelf)
                     throw new Exception("Timer expiry prematurely ended presentation: QA=" + count);
             }
             controller.PauseGame();
@@ -212,6 +213,55 @@ internal static class RehearFlowAudit
             RuntimeSessionData.Load(previousPin, previousSession);
         }
     }
+    static void CheckStudyTimer()
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        using var study = new Rehear.Evc.Presentation.StudyRecorder(
+            Rehear.Evc.Presentation.StudyRecorder.TestParticipantId,
+            new Rehear.Evc.Presentation.StudyEvent { task_duration_sec = 180 }, null);
+        var preview = EditorSceneManager.NewPreviewScene();
+        var root = new GameObject("Study timer regression");
+        UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(root, preview);
+        try
+        {
+            var flow = root.AddComponent<Rehear.Evc.Presentation.PresentationFlowController>();
+            var controller = root.AddComponent<PresentationController>();
+            var label = new GameObject("Timer", typeof(RectTransform), typeof(TMPro.TextMeshProUGUI));
+            label.transform.SetParent(root.transform, false);
+            controller.timerText = label.GetComponent<TMPro.TextMeshProUGUI>();
+            var button = new GameObject("Finish", typeof(RectTransform), typeof(Button));
+            button.transform.SetParent(root.transform, false);
+            controller.endPresentationButton = button.GetComponent<Button>();
+            button.SetActive(false);
+
+            double now = 0;
+            var clock = new Rehear.Evc.Presentation.PresentationClock(() => now);
+            flow.GetType().GetField("clock", flags).SetValue(flow, clock);
+            flow.GetType().GetProperty("State").SetValue(flow, Rehear.Evc.Presentation.PresentationFlowState.Running);
+            foreach (var field in new (string name, object value)[] {
+                ("study", study), ("flowController", flow), ("experimentRound", 2), ("hasStarted", true), ("isRunning", true)
+            })
+                controller.GetType().GetField(field.name, flags).SetValue(controller, field.value);
+
+            var tick = controller.GetType().GetMethod("LateUpdate", flags);
+            clock.Start();
+            now = 120;
+            tick.Invoke(controller, null);
+            if (controller.timerText.text != "01:00" || button.activeSelf)
+                throw new Exception("Study clock should count down before the final round's finish action becomes available.");
+            now = 181;
+            tick.Invoke(controller, null);
+            if (controller.timerText.text != "+00:01" || !button.activeSelf || !controller.endPresentationButton.interactable)
+                throw new Exception("Study clock must show overtime and expose a usable finish action without running Update.");
+            File.WriteAllText("Temp/RehearStudyTimerTests.txt", "PASS round 2 countdown and finish action with Update omitted.");
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(root);
+            EditorSceneManager.ClosePreviewScene(preview);
+        }
+    }
+
     sealed class Results : ICallbacks
     {
         public void RunStarted(ITestAdaptor t) { File.WriteAllText("Temp/RehearFlowAudit.txt","RUNNING"); }

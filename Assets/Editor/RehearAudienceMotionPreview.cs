@@ -74,6 +74,14 @@ public sealed partial class RehearAudienceMotionPreview : EditorWindow
             if(scene.isDirty) throw new InvalidOperationException("Save your current scene before opening the preview.");
             scene = EditorSceneManager.OpenScene("Assets/01_Scene/Scene_02_Presentation.unity");
         }
+        // Remove the temporary five-book placement review before assigned props are spawned.
+        foreach (var item in Resources.FindObjectsOfTypeAll<GameObject>())
+        {
+            if (!item || EditorUtility.IsPersistent(item)) continue;
+            bool reviewRoot = item.name == "Five Notebooks - Angle Review";
+            bool reviewBook = item.name.StartsWith("Note_00", StringComparison.Ordinal) && item.name.Contains(" - ");
+            if (reviewRoot || reviewBook) Object.DestroyImmediate(item);
+        }
         var sessionReady = scene.GetRootGameObjects()
             .SelectMany(gameObject => gameObject.GetComponentsInChildren<PresentationSessionReady>(true))
             .FirstOrDefault();
@@ -235,6 +243,19 @@ public sealed partial class RehearAudienceMotionPreview : EditorWindow
         SceneView.RepaintAll();
     }
 
+    [MenuItem("Rehear/Diagnostics/Release Unused Editor Memory")]
+    static void ReleaseUnusedEditorMemory()
+    {
+        StopPreview();
+        // Keep the scene, undo history and assets referenced by managed objects.
+        // Console messages also remain in Editor.log on disk.
+        typeof(EditorApplication).Assembly.GetType("UnityEditor.LogEntries")?
+            .GetMethod("Clear", BindingFlags.Public | BindingFlags.Static)?.Invoke(null, null);
+        EditorUtility.UnloadUnusedAssetsImmediate(true);
+        GC.Collect();
+        File.WriteAllText("Temp/RehearMemoryCleanup.txt", $"Completed {DateTime.Now:O}; managed heap={GC.GetTotalMemory(false) / 1048576} MB");
+    }
+
     static void OnActionAudio(AudienceAnimationPlayer owner, string clipPath, AudioClip clip)
     {
         if (checkingReview || !root) return;
@@ -264,10 +285,20 @@ public sealed partial class RehearAudienceMotionPreview : EditorWindow
             try {
                 var command=File.ReadAllText(Request).Trim(); File.Delete(Request);
                 if(command=="stop") StopPreview();
+                else if(command=="cleanup") ReleaseUnusedEditorMemory();
                 else if(command=="typing") StartTypingPreview();
                 else if(command=="conversation") StartConversationPreview();
                 else if(command=="player-head") StartPlayerHeadPreview();
                 else if(command=="review") StartReview();
+                else if(command=="note-taking") PreviewNoteTaking();
+                else if(command=="props-audit") { CheckEm05(); CheckNoteTaking(); }
+                else if(command=="notes-audit") CheckNoteTaking();
+                else if(command=="right-side-notes-audit") CheckNoteTaking(true);
+                else if(command=="desk-props-audit" && !EditorApplication.isPlayingOrWillChangePlaymode) CheckDeskPropVariants();
+                else if(command=="ct04-import") RehearClarityRecoveryClips.Import();
+                else if(command=="ct04-audit") CheckClarityRecovery();
+                else if(command=="notebooks") PreviewNotebookPlacement();
+                else if(command=="study-room") ApplyStudyRoomLayout();
                 else if(command=="review-props") StartFocusedPropsReview();
                 else if(command=="photo-capture") CaptureFocusedPhoto();
                 else if(command=="photo-turn-trace") TraceFocusedPhotoTurn();

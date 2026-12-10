@@ -12592,7 +12592,7 @@ MonoBehaviour:
   defaultIdleVariation: BL_03.quiet_stable_posture
   randomizeIdleStartTime: 1
   blendDuration: 1.4
-  printAnimationLog: 1
+  printAnimationLog: 0
   photoPhone: {fileID: 4808568086484751193}
   devicePhone: {fileID: 3131601239237943397}
   photoShutter: {fileID: 8300000, guid: 9fa4c104697dd37439b1594bd3645c1b, type: 3}
@@ -12616,4 +12616,5 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Rehear.Evc.Runtime::AudienceSeatedPose
   localHip: {x: -1.11758706e-10, y: 0.5269999, z: -0.00000017881393}
+  lapNotebookClearance: 0.045
   facingCorrection: {x: -0, y: -0.007374722, z: -0, w: 0.9999728}

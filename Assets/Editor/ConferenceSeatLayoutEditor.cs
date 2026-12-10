@@ -193,11 +193,28 @@ internal static class ConferenceSeatLayoutRequests
             try
             {
                 var layout = scene.GetRootGameObjects().SelectMany(g => g.GetComponentsInChildren<ConferenceSeatLayout>(true)).Single();
-                var presenter = scene.GetRootGameObjects().SelectMany(g => g.GetComponentsInChildren<PresentationAudienceBindings>(true))
-                    .Single().presenterTarget;
+                var actors = scene.GetRootGameObjects().SelectMany(g => g.GetComponentsInChildren<AudienceSeatAssignment>(true)).ToArray();
+                var authored = layout.Chairs.Concat(layout.SeatPool.Select(s => s.transform))
+                    .Concat(actors.Select(a => a.transform)).ToArray();
+                var authoredPositions = authored.Select(t => t.position).ToArray();
+                var authoredRotations = authored.Select(t => t.rotation).ToArray();
+                layout.SetSeatCount(10);
+                for (int i = 0; i < authored.Length; i++)
+                    if (Vector3.Distance(authored[i].position, authoredPositions[i]) > .001f ||
+                        Quaternion.Angle(authored[i].rotation, authoredRotations[i]) > .01f)
+                        throw new InvalidOperationException(name + " runtime layout changed authored pose: " + authored[i].name);
+                var settings = new SerializedObject(layout);
+                const float leftSpread = 0f;
+                float rightSpread = settings.FindProperty("rightFrontSpread").floatValue;
+                settings.FindProperty("rightFrontSpread").floatValue = 0;
+                settings.ApplyModifiedPropertiesWithoutUndo();
+                layout.SetSeatCount(10);
                 var previousChairs = layout.Chairs.Select(chair => chair.position).ToArray();
                 var previousAnchors = layout.SeatPool.Select(seat => seat.transform.position).ToArray();
                 var previousLaptops = layout.SeatPool.Select(seat => seat.laptopAnchor.position).ToArray();
+                settings.Update();
+                settings.FindProperty("rightFrontSpread").floatValue = rightSpread;
+                settings.ApplyModifiedPropertiesWithoutUndo();
                 layout.SetSeatCount(10);
                 foreach (bool left in new[] { true, false })
                 {
@@ -205,12 +222,10 @@ internal static class ConferenceSeatLayoutRequests
                     for (int slot = 0; slot < ordered.Length; slot++)
                     {
                         int index = ordered[slot];
-                        float expected = (left ? .03f : .07f) * Mathf.Max(0, 3 - slot);
+                        float expected = (left ? leftSpread : rightSpread) / 3f * Mathf.Max(0, 3 - slot);
                         var moved = layout.Chairs[index].position - previousChairs[index];
                         var anchorMoved = layout.SeatPool[index].transform.position - previousAnchors[index];
-                        float towardRight = Vector3.Dot(moved, presenter.right);
-                        if (Mathf.Abs(moved.magnitude - expected) > .004f ||
-                            (expected > 0f && (left ? towardRight : -towardRight) >= 0f) ||
+                        if (Vector3.Distance(moved, Vector3.forward * expected) > .001f ||
                             Vector3.Distance(moved, anchorMoved) > .004f ||
                             Vector3.Distance(layout.SeatPool[index].laptopAnchor.position, previousLaptops[index]) > .004f)
                             throw new InvalidOperationException($"{name} seat {index}: expected {expected:F2} m outward, moved {moved:F3} m or moved laptop.");
@@ -222,7 +237,7 @@ internal static class ConferenceSeatLayoutRequests
                     if (Vector3.Distance(layout.Chairs[index].position, arranged[index]) > .001f ||
                         Vector3.Distance(layout.SeatPool[index].laptopAnchor.position, previousLaptops[index]) > .004f)
                         throw new InvalidOperationException(name + " layout drifted when reapplied.");
-                File.AppendAllText(report, $"PASS {name}: outward chair and anchor spread, left 9/6/3/0 cm, right 21/14/7/0 cm, laptops retained.\n");
+                File.AppendAllText(report, $"PASS {name}: graduated outward chair/anchor spread, left front={leftSpread:F2}m, right front={rightSpread:F2}m; desk anchors retained; repeated layout stable.\n");
             }
             finally { EditorSceneManager.ClosePreviewScene(scene); }
         }

@@ -1,0 +1,2293 @@
+diff --git a/sushi-fast/odi/EVC/azure_continuous_stt.py b/sushi-fast/odi/EVC/azure_continuous_stt.py
+index cce058e..6700657 100644
+--- a/sushi-fast/odi/EVC/azure_continuous_stt.py
++++ b/sushi-fast/odi/EVC/azure_continuous_stt.py
+@@ -53,9 +53,9 @@ def _recognize(data, key, region, *, detailed=False, language="ko-KR"):
+                 failures.append("InvalidDetailedResult")
+ 
+     def canceled(event):
+-        if event.reason == sdk.CancellationReason.Error:
++        if event.cancellation_details.reason == sdk.CancellationReason.Error:
+             # Raw SDK errors can contain URLs and credentials. Return the enum only.
+-            failures.append(str(event.error_code))
++            failures.append(str(event.cancellation_details.code))
+         done.set()
+ 
+     recognizer.recognized.connect(recognized)
+diff --git a/sushi-fast/odi/EVC/behavior_engine.py b/sushi-fast/odi/EVC/behavior_engine.py
+index 71a4512..2a48c6f 100644
+--- a/sushi-fast/odi/EVC/behavior_engine.py
++++ b/sushi-fast/odi/EVC/behavior_engine.py
+@@ -24,6 +24,11 @@ from .schema import (
+ 
+ 
+ TIE_THRESHOLD = 0.10
++BOREDOM_ACTIONS = frozenset(("ACT_05", "ACT_06", "ACT_07"))
++BOREDOM_LOW = -0.34
++# Use the former population midpoint for the room's emission rates.
++TRANSIENT_EMIT_PROBABILITY = 0.35 + 0.65 * 0.575
++ACTION_INSERT_BASE_PROBABILITY = 0.15 + 0.55 * 0.575
+ 
+ 
+ @dataclass(frozen=True)
+@@ -55,6 +60,15 @@ def classify_level(value: float) -> StateLevel:
+     return "mid"
+ 
+ 
++CLOSED_POSTURE_VARIATION = "EM_07.closed_posture_negative"
++CLOSED_POSTURE_ENGAGEMENT = -.24
++CLOSED_POSTURE_VALENCE = -.045
++
++
++def closed_posture_state(state: AudienceState) -> bool:
++    return state.E <= CLOSED_POSTURE_ENGAGEMENT and state.V <= CLOSED_POSTURE_VALENCE
++
++
+ def choose_dominant_axis(
+     state: AudienceState,
+     previous: DominantAxis | None = None,
+@@ -118,8 +132,14 @@ def core_clip_matches(
+     dominant_axis: DominantAxis | None,
+     direction: Direction | None,
+     now_s: float,
++    *,
++    comprehension_nod_during_speech: bool = False,
+ ) -> bool:
+-    if context.utterance_position not in clip.utterance_positions:
++    if context.utterance_position not in clip.utterance_positions and not (
++        comprehension_nod_during_speech
++        and context.utterance_position == "during_speech"
++        and clip.variation_id == "CT_01.comprehension_nod"
++    ):
+         return False
+     if clip.requires_slide_reference and not context.slide_reference:
+         return False
+@@ -167,7 +187,8 @@ def cooldown_is_ready(
+     cooldown_s: float,
+     now_s: float,
+ ) -> bool:
+-    last_used = agent.cooldowns.get(variation_id)
++    key = variation_id.split(".", 1)[0] if variation_id.startswith("ACT_") else variation_id
++    last_used = agent.cooldowns.get(key)
+     return last_used is None or now_s - last_used >= cooldown_s
+ 
+ 
+@@ -181,6 +202,7 @@ def derive_event_signals(
+     now_s: float,
+ ) -> EventSignals:
+     derived = {
++        "slide_transition": float(context.utterance_position == "slide_transition"),
+         "information_dense": 1.0
+         if speech_metrics.word_count >= 45 or len(current_slide_text.strip()) >= 700
+         else 0.0,
+@@ -206,6 +228,9 @@ def build_candidate_set(
+     current_slide_text: str,
+     delta: AudienceState,
+     now_s: float,
++    sustained_quiet: bool = False,
++    comprehension_nod_during_speech: bool = False,
++    sustained_boredom: bool = False,
+ ) -> CandidateSet:
+     dominant_axis, direction = choose_dominant_axis(
+         agent.state,
+@@ -223,7 +248,8 @@ def build_candidate_set(
+         clip
+         for clip in catalog.core
+         if clip.parent_group == base_group_for_axis(dominant_axis)
+-        and core_clip_matches(clip, agent, context, dominant_axis, direction, now_s)
++        and core_clip_matches(clip, agent, context, dominant_axis, direction, now_s,
++                              comprehension_nod_during_speech=comprehension_nod_during_speech)
+     )
+     used_fallback = False
+     if not core:
+@@ -236,10 +262,19 @@ def build_candidate_set(
+             and cooldown_is_ready(agent, clip.variation_id, clip.cooldown_s, now_s)
+         )
+         used_fallback = bool(core)
++    if sustained_quiet and not any(clip.variation_id == CLOSED_POSTURE_VARIATION for clip in core):
++        quiet_candidates = tuple(
++            clip for clip in catalog.core
++            if clip.variation_id == CLOSED_POSTURE_VARIATION
++            and context.utterance_position in clip.utterance_positions
++            and cooldown_is_ready(agent, clip.variation_id, clip.cooldown_s, now_s)
++        )
++        core += quiet_candidates
+     actions = tuple(
+         clip
+         for clip in catalog.actions
+-        if action_clip_matches(
++        if (clip.behavior_id not in BOREDOM_ACTIONS or sustained_boredom)
++        and action_clip_matches(
+             clip,
+             agent,
+             context,
+@@ -286,17 +321,10 @@ def channel_preference(agent: AudienceRuntimeState, channels: set[str]) -> float
+     return sum(weights[channel] for channel in channels) / len(channels)
+ 
+ 
+-def preference_score(
+-    agent: AudienceRuntimeState,
+-    expressivity_target: float,
+-    *,
+-    critical: bool,
+-) -> float:
+-    expressivity_fit = 1.0 - abs(agent.profile.expressivity - expressivity_target)
+-    score = 0.50 * agent.profile.responsiveness + 0.50 * expressivity_fit
++def critical_preference(agent: AudienceRuntimeState, *, critical: bool) -> float:
+     if critical and agent.state.V <= 0.33:
+-        score += 0.25 * (2.0 * agent.profile.critical_bias - 1.0)
+-    return max(0.0, min(1.0, score))
++        return 0.25 * (2.0 * agent.profile.critical_bias - 1.0)
++    return 0.0
+ 
+ 
+ def history_score(agent: AudienceRuntimeState, clip: CoreClipSpec) -> float:
+@@ -334,11 +362,7 @@ def score_core_candidate(
+         if matching
+         else 0.50
+     )
+-    preference = preference_score(
+-        agent,
+-        clip.expressivity_target,
+-        critical=clip.critical,
+-    )
++    preference = critical_preference(agent, critical=clip.critical)
+     channel = channel_preference(agent, clip.channels)
+     history = history_score(agent, clip)
+     repetition = repetition_score(agent.core_history, clip.variation_id)
+@@ -388,14 +412,12 @@ def score_action_candidate(
+         2.00 * state_fit
+         + 1.50 * event_strength
+         + 0.75 * channel
+-        + 0.50 * agent.profile.responsiveness
+         - 1.00 * repetition
+     )
+     return score, event_strength, {
+         "state_fit": state_fit,
+         "event_strength": event_strength,
+         "channel_preference": channel,
+-        "responsiveness": agent.profile.responsiveness,
+         "repetition": repetition,
+         "score": score,
+     }
+@@ -454,7 +476,7 @@ def select_behaviors(
+         selected_clip = candidates.core[selected_index]
+         selected_probability = probabilities[selected_index]
+         if selected_clip.motion_class == "transient":
+-            emit_probability = 0.35 + 0.65 * agent.profile.responsiveness
++            emit_probability = TRANSIENT_EMIT_PROBABILITY
+             diagnostics["transient_emit_probability"] = emit_probability
+             if rng.random() >= emit_probability:
+                 stable = [
+@@ -494,7 +516,7 @@ def select_behaviors(
+             0.85,
+             max(
+                 0.0,
+-                0.15 + 0.55 * agent.profile.responsiveness + 0.20 * event_strength,
++                ACTION_INSERT_BASE_PROBABILITY + 0.20 * event_strength,
+             ),
+         )
+         diagnostics["action_insert_probability"] = insert_probability
+@@ -647,7 +669,8 @@ def commit_selection(
+         )
+         history.append(entry)
+         del history[:-8]
+-        agent.cooldowns[choice.variation_id] = now_s
++        key = choice.behavior_id if choice.behavior_id.startswith("ACT_") else choice.variation_id
++        agent.cooldowns[key] = now_s
+ 
+ 
+ def update_engagement_counters(agent: AudienceRuntimeState) -> None:
+diff --git a/sushi-fast/odi/EVC/clip_pool.json b/sushi-fast/odi/EVC/clip_pool.json
+index 0fde82c..b0ce315 100644
+--- a/sushi-fast/odi/EVC/clip_pool.json
++++ b/sushi-fast/odi/EVC/clip_pool.json
+@@ -374,7 +374,7 @@
+       "unity_actions": [{"layer": "Body", "action_id": "body.laptop_typing", "duration": 4.0}, {"layer": "GazeHead", "action_id": "gaze_head.laptop_typing", "duration": 4.0}]
+     },
+     {
+-      "behavior_id": "ACT_02", "variation_id": "ACT_02.photo_slide", "event_triggers": ["information_dense", "slide_reference"],
++      "behavior_id": "ACT_02", "variation_id": "ACT_02.photo_slide", "event_triggers": ["slide_transition", "information_dense", "slide_reference"],
+       "state_gates": [{"E": ["mid", "high"], "C": ["low"]}], "utterance_positions": ["slide_transition"],
+       "requires_slide_reference": false, "scene_gate": {},
+       "channels": ["Body", "GazeHead"], "cooldown_s": 30.0, "expressivity_target": 0.60,
+@@ -395,22 +395,22 @@
+       "unity_actions": [{"layer": "Face", "action_id": "face.drowsy_nod", "duration": 3.0}, {"layer": "Body", "action_id": "body.drowsy_nod", "duration": 3.0}]
+     },
+     {
+-      "behavior_id": "ACT_05", "variation_id": "ACT_05.seat_adjust", "event_triggers": ["long_static_posture"],
+-      "state_gates": [], "utterance_positions": ["silence_or_pause"],
++      "behavior_id": "ACT_05", "variation_id": "ACT_05.seat_adjust", "event_triggers": ["repeated_disengagement"],
++      "state_gates": [{"E": ["low"], "C": ["low"]}], "utterance_positions": ["utterance_boundary", "silence_or_pause"],
+       "requires_slide_reference": false, "scene_gate": {},
+       "channels": ["Body"], "cooldown_s": 12.0, "expressivity_target": 0.40,
+       "unity_actions": [{"layer": "Body", "action_id": "body.seat_adjust", "duration": 2.0}]
+     },
+     {
+-      "behavior_id": "ACT_06", "variation_id": "ACT_06.small_stretch", "event_triggers": ["long_static_posture"],
+-      "state_gates": [], "utterance_positions": ["silence_or_pause"],
++      "behavior_id": "ACT_06", "variation_id": "ACT_06.small_stretch", "event_triggers": ["repeated_disengagement"],
++      "state_gates": [{"E": ["low"], "C": ["low"]}], "utterance_positions": ["utterance_boundary", "silence_or_pause"],
+       "requires_slide_reference": false, "scene_gate": {},
+       "channels": ["Body"], "cooldown_s": 18.0, "expressivity_target": 0.60,
+       "unity_actions": [{"layer": "Body", "action_id": "body.small_stretch", "duration": 3.0}]
+     },
+     {
+-      "behavior_id": "ACT_07", "variation_id": "ACT_07.self_contact", "event_triggers": ["tension"],
+-      "state_gates": [{"V": ["low"]}], "utterance_positions": ["during_speech", "utterance_boundary"],
++      "behavior_id": "ACT_07", "variation_id": "ACT_07.self_contact", "event_triggers": ["repeated_disengagement"],
++      "state_gates": [{"E": ["low"], "C": ["low"]}], "utterance_positions": ["utterance_boundary", "silence_or_pause"],
+       "requires_slide_reference": false, "scene_gate": {},
+       "channels": ["Face", "Body"], "cooldown_s": 20.0, "expressivity_target": 0.55,
+       "unity_actions": [{"layer": "Face", "action_id": "face.self_contact", "duration": 3.0}, {"layer": "Body", "action_id": "body.self_contact", "duration": 3.0}]
+diff --git a/sushi-fast/odi/EVC/evaluation.py b/sushi-fast/odi/EVC/evaluation.py
+index 20cefd6..a318afc 100644
+--- a/sushi-fast/odi/EVC/evaluation.py
++++ b/sushi-fast/odi/EVC/evaluation.py
+@@ -28,12 +28,19 @@ state, behavior IDs, animation names, or Unity commands.
+ Return the response_format fields only. Content scores are organization,
+ supporting_material, central_message, and cer_validity. Delivery scores produced
+ by you are language_clarity and slide_speech_alignment. Every score is a finite
+-float from -1.0 to +1.0. Do not guess unavailable information; use 0.0 and add
+-its name to missing_inputs. Keep segment_note and short_reason concise. Lower
++float from -1.0 to +1.0. Use 0.0 and add the field name to missing_inputs when
++it cannot be assessed. For supporting_material and cer_validity, a topic or
++research goal alone or an argument still being developed is insufficient to
++score. When a completed claim has an assessable basis, score weak support or
++faulty reasoning regardless of the move. Keep segment_note and short_reason concise. Lower
+ confidence for incomplete or very short speech.
+ """.strip()
+ 
+ 
++MIN_VOCAL_STT_CONFIDENCE = 0.50
++MAX_SUSTAINED_SILENCE_VOCAL_PENALTY = 0.30
++
++
+ class EvaluationProviderError(RuntimeError):
+     pass
+ 
+@@ -147,6 +154,9 @@ def compute_vocal_delivery_score(
+     duration_s: float,
+     word_count: int,
+ ) -> float:
++    if not word_count or avg_confidence < MIN_VOCAL_STT_CONFIDENCE:
++        return 0.0
++
+     score = 0.0
+     if 1.6 <= speech_rate_wps <= 3.5:
+         score += 0.25
+@@ -164,10 +174,6 @@ def compute_vocal_delivery_score(
+         score -= 0.20
+     elif repeated_ratio == 0:
+         score += 0.05
+-    if avg_confidence >= 0.90:
+-        score += 0.15
+-    elif avg_confidence < 0.70:
+-        score -= 0.20
+     return clamp(score)
+ 
+ 
+@@ -240,16 +246,20 @@ def assemble_mt_dt(
+         missing.append("gaze_delivery_score")
+     if not has_slides:
+         missing.append("slide_context")
+-    if speech_metrics.avg_confidence < 0.50:
++    if speech_metrics.avg_confidence < MIN_VOCAL_STT_CONFIDENCE:
+         missing.append("low_stt_confidence")
+         warnings.append("low_stt_confidence")
++    vocal_score = speech_metrics.vocal_delivery_score
++    if not speech_metrics.word_count or speech_metrics.avg_confidence < MIN_VOCAL_STT_CONFIDENCE:
++        vocal_score = 0.0
++        missing.append("vocal_delivery")
+ 
+     evaluation = MtDtEvaluation(
+         move=gpt_evaluation.move,
+         content=gpt_evaluation.content,
+         delivery=DeliveryScores(
+             language_clarity=gpt_evaluation.delivery.language_clarity,
+-            vocal_delivery=speech_metrics.vocal_delivery_score,
++            vocal_delivery=vocal_score,
+             gaze_delivery=gaze_score,
+             slide_speech_alignment=(
+                 gpt_evaluation.delivery.slide_speech_alignment if has_slides else 0.0
+diff --git a/sushi-fast/odi/EVC/pipeline.py b/sushi-fast/odi/EVC/pipeline.py
+index e0015f4..4fb4f84 100644
+--- a/sushi-fast/odi/EVC/pipeline.py
++++ b/sushi-fast/odi/EVC/pipeline.py
+@@ -1,6 +1,7 @@
+ from __future__ import annotations
+ 
+ import random
++import re
+ import time
+ from datetime import datetime, timedelta, timezone
+ from collections import OrderedDict
+@@ -18,6 +19,7 @@ from .clip_pool import load_clip_pool
+ from .command_builder import build_unity_commands, commit_command_times
+ from .config import EVC_INCLUDE_DIAGNOSTICS
+ from .evaluation import (
++    MAX_SUSTAINED_SILENCE_VOCAL_PENALTY,
+     SegmentEvaluationProvider,
+     empty_evaluation,
+     evaluate_presentation_segment,
+@@ -44,7 +46,7 @@ from .report_schema import ReportSegmentRecord
+ from .config import EVC_TRANSCRIPT_RETENTION_DAYS
+ from odi.db import odidb
+ from .speech2text import SpeechToTextProvider, transcribe_audio
+-from .state_engine import aggregate_state, compute_state_delta, update_audience_state
++from .state_engine import aggregate_state, compute_state_delta, compute_study_speech_delta, update_audience_state
+ from .reaction_scheduler import AudienceReactionScheduler, Evidence
+ 
+ 
+@@ -90,6 +92,7 @@ async def create_pipeline_session(
+             record.audiences, record.seed, record.topic_interest, record.prior_knowledge)
+     return SmartStartResponseV2(
+         independent_reactions=record.reaction_scheduler is not None,
++        supports_quiet_evidence=record.reaction_scheduler is not None and len(record.audiences) == 10,
+         session_id=record.session_id,
+         session_token=raw_token,
+         seed=record.seed,
+@@ -148,6 +151,7 @@ async def update_pipeline(
+     expected_step: int,
+     context: SegmentContext,
+     audio_path,
++    quiet_seconds: float = 0.0,
+     stt_provider: SpeechToTextProvider | None = None,
+     evaluation_provider: SegmentEvaluationProvider | None = None,
+     store: SessionStore = session_store,
+@@ -168,20 +172,33 @@ async def update_pipeline(
+             raise ClientTimeRegressionError("client_time_s regressed by more than 0.25 seconds")
+         accepted_time = max(context.client_time_s, record.accepted_client_time_s)
+ 
+-        stt_result = await transcribe_audio(
+-            audio_path,
+-            context.language,
+-            provider=stt_provider,
+-        )
+-        evaluation, speech_metrics, warnings = await evaluate_presentation_segment(
+-            presentation_title=record.presentation_title,
+-            slides=record.slides,
+-            segment_notes=record.segment_notes,
+-            stt_result=stt_result,
+-            context=context,
+-            provider=evaluation_provider,
+-        )
+-        if not stt_result.transcript.strip():
++        is_quiet = quiet_seconds > 0
++        if is_quiet:
++            transcript = ""
++            evaluation = empty_evaluation()
++            vocal_score = -MAX_SUSTAINED_SILENCE_VOCAL_PENALTY
++            evaluation = evaluation.model_copy(update={
++                "delivery": evaluation.delivery.model_copy(update={"vocal_delivery": vocal_score}),
++                "missing_inputs": ["latest_speech", *type(evaluation.content).model_fields,
++                                   "language_clarity", "gaze_delivery", "slide_speech_alignment"],
++                "short_reason": "Vocal delivery reflects measured sustained silence.",
++            })
++            speech_metrics = SpeechMetrics(duration_s=quiet_seconds, word_count=0,
++                speech_rate_wps=0, pause_count=1, pause_total_s=quiet_seconds, filler_count=0,
++                repeated_word_count=0, avg_confidence=0, vocal_delivery_score=vocal_score)
++            warnings = []
++        else:
++            stt_result = await transcribe_audio(audio_path, context.language, provider=stt_provider)
++            transcript = stt_result.transcript
++            evaluation, speech_metrics, warnings = await evaluate_presentation_segment(
++                presentation_title=record.presentation_title,
++                slides=record.slides,
++                segment_notes=record.segment_notes,
++                stt_result=stt_result,
++                context=context,
++                provider=evaluation_provider,
++            )
++        if not is_quiet and not transcript.strip():
+             response = _empty_update_response(
+                 record=record,
+                 request_id=request_id,
+@@ -200,7 +217,16 @@ async def update_pipeline(
+             )
+             return response
+ 
+-        delta = compute_state_delta(evaluation)
++        if is_quiet:
++            # The silence rule already applies its audience-state update.
++            quiet_delta = record.reaction_scheduler.quiet_state_delta(quiet_seconds) if record.reaction_scheduler else (
++                AudienceState(E=-.012 * quiet_seconds, V=-.006 * quiet_seconds, C=-.005 * quiet_seconds))
++            delta = StateDeltaBreakdown(content=AudienceState(E=0, V=0, C=0),
++                                        delivery=quiet_delta, common=quiet_delta)
++        elif record.reaction_scheduler is not None and len(record.audiences) == 10:
++            delta = compute_study_speech_delta(evaluation, speech_metrics)
++        else:
++            delta = compute_state_delta(evaluation)
+         working_agents = [agent.model_copy(deep=True) for agent in record.audiences]
+         working_rngs: dict[str, random.Random] = {}
+         for agent_id, source_rng in record.rngs.items():
+@@ -220,6 +246,8 @@ async def update_pipeline(
+         # suppress the same seats. Keep the persisted audience list in canonical order.
+         offset = record.step % len(working_agents) if working_agents else 0
+         selection_order = working_agents[offset:] + working_agents[:offset]
++        speech_duration = (speech_metrics.duration_s if record.reaction_scheduler is not None and
++                           record.reaction_scheduler.WEIGHT_STUDY_EVIDENCE_BY_DURATION else None)
+         for agent in selection_order:
+             previous_state = agent.state.model_copy()
+             next_state, sensitivity = update_audience_state(
+@@ -227,6 +255,9 @@ async def update_pipeline(
+                 delta.common,
+                 record.topic_interest,
+                 record.prior_knowledge,
++                study_population=len(working_agents) == 10 and not is_quiet,
++                speech_duration_s=speech_duration,
++                content_valence=delta.content.V,
+             )
+             agent.state = next_state
+             update_engagement_counters(agent)
+@@ -303,7 +334,7 @@ async def update_pipeline(
+             session_id=record.session_id,
+             step=next_step,
+             accepted_client_time_s=accepted_time,
+-            latest_speech=stt_result.transcript,
++            latest_speech=transcript,
+             current_slide_index=context.current_slide_index,
+             speech_metrics=speech_metrics,
+             evaluation=evaluation,
+@@ -320,6 +351,15 @@ async def update_pipeline(
+         record.rngs = working_rngs
+         record.step = next_step
+         record.accepted_client_time_s = accepted_time
++        if is_quiet:
++            record.sustained_silence_seconds += quiet_seconds
++            record.reaction_scheduler.publish(Evidence(next_step, delta.common, context,
++                speech_metrics, current_slide_text, is_quiet=True))
++            _cache_response(record.request_cache, request_id, response)
++            record_update(response, latency_ms=(time.perf_counter() - pipeline_started) * 1000,
++                stt_provider="not_called", evaluation_provider="sustained_silence")
++            return response
++
+         if evaluation.segment_note.strip():
+             record.segment_notes.append(evaluation.segment_note.strip())
+         record.warnings = warnings
+@@ -328,15 +368,16 @@ async def update_pipeline(
+                 step=next_step,
+                 client_time_s=accepted_time,
+                 slide_index=context.current_slide_index,
+-                text=stt_result.transcript,
++                text=transcript,
+                 word_count=speech_metrics.word_count,
++                utterance_position=context.utterance_position,
+             )
+         )
+         report_segment = ReportSegmentRecord(
+                 step=next_step,
+                 client_time_s=accepted_time,
+                 slide_index=context.current_slide_index,
+-                transcript=stt_result.transcript,
++                transcript=transcript,
+                 evaluation=evaluation,
+                 speech_metrics=speech_metrics,
+                 evc_state=aggregate,
+@@ -356,8 +397,22 @@ async def update_pipeline(
+             )
+         record.report_segments.append(report_segment)
+         if record.reaction_scheduler is not None:
+-            record.reaction_scheduler.publish(Evidence(next_step, delta.common.model_copy(),
+-                context.model_copy(deep=True), speech_metrics.model_copy(), current_slide_text))
++            scheduler = record.reaction_scheduler
++            minimum_clarity = .25 if scheduler.ENABLE_CLEAR_SPEECH_BACKCHANNEL else .40
++            separate_response = scheduler.ENABLE_CLEAR_SPEECH_BACKCHANNEL and any(
++                cue in evaluation.short_reason for cue in
++                ("live_question:reply_", "live_question:open_question", "deliberate_humor"))
++            clear_speech = (evaluation.delivery.language_clarity >= minimum_clarity and
++                            "language_clarity" not in evaluation.missing_inputs and
++                            not separate_response and
++                            speech_metrics.avg_confidence >= .50 and speech_metrics.word_count >= 3)
++            if clear_speech and scheduler.ENABLE_CLEAR_SPEECH_BACKCHANNEL:
++                words = re.findall(r"\w+", transcript.casefold())
++                clear_speech = not any(words == re.findall(r"\w+", previous.text.casefold())
++                                       for previous in record.transcript_segments[-5:-1])
++            scheduler.publish(Evidence(next_step, delta.common.model_copy(),
++                context.model_copy(deep=True), speech_metrics.model_copy(), current_slide_text,
++                clear_speech=clear_speech, content_valence=delta.content.V))
+         _cache_response(record.request_cache, request_id, response)
+         record_update(
+             response,
+diff --git a/sushi-fast/odi/EVC/reaction_scheduler.py b/sushi-fast/odi/EVC/reaction_scheduler.py
+index 6c24e04..0227caa 100644
+--- a/sushi-fast/odi/EVC/reaction_scheduler.py
++++ b/sushi-fast/odi/EVC/reaction_scheduler.py
+@@ -9,16 +9,18 @@ import random
+ import copy
+ from collections import Counter, OrderedDict, deque
+ from dataclasses import dataclass, field, replace
+-from uuid import UUID
++from uuid import UUID, uuid4
+ 
+ from pydantic import Field
+ 
+-from .behavior_engine import (build_candidate_set, commit_selection, select_behaviors,
++from .behavior_engine import (build_candidate_set, choose_dominant_axis, commit_selection,
++    core_clip_matches, select_behaviors,
+     limit_synchronized_core_choice, limit_synchronized_action_choice,
+-    update_engagement_counters, action_clip_matches)
++    update_engagement_counters, action_clip_matches, closed_posture_state,
++    BOREDOM_ACTIONS, BOREDOM_LOW, CLOSED_POSTURE_ENGAGEMENT, CLOSED_POSTURE_VALENCE)
+ from .clip_pool import load_clip_pool
+ from .command_builder import build_unity_commands, commit_command_times
+-from .schema import (StrictModel, AudienceDecision, AudienceRuntimeState, AudienceState,
++from .schema import (StrictModel, AudienceDecision, AudienceRuntimeState, AudienceState, BehaviorChoice,
+     SegmentContext, SpeechMetrics, UnityCommand)
+ from .state_engine import update_audience_state
+ 
+@@ -28,12 +30,24 @@ class ReactionRequest(StrictModel):
+     client_time_s: float = Field(ge=0, allow_inf_nan=False)
+ 
+ 
++class ReactionStudyDecision(StrictModel):
++    evidence_steps: list[int]
++    input_feature_code: str
++    input_feature_value: AudienceState
++    trigger_threshold: dict[str, float | bool]
++    mapping_rule_id: list[str]
++    intended_trigger: str
++    trigger_timestamp_sec: float
++    selected_valence: str | None = None
++
++
+ class ReactionResponse(StrictModel):
+     session_id: UUID
+     request_id: UUID
+     sequence: int
+     audiences: list[AudienceDecision] = Field(default_factory=list)
+     commands: list[UnityCommand] = Field(default_factory=list)
++    study_decision: ReactionStudyDecision | None = None
+ 
+ 
+ @dataclass(frozen=True)
+@@ -43,6 +57,9 @@ class Evidence:
+     context: SegmentContext
+     metrics: SpeechMetrics
+     slide_text: str
++    is_quiet: bool = False
++    clear_speech: bool = False
++    content_valence: float = 0.0
+ 
+ 
+ @dataclass
+@@ -51,24 +68,63 @@ class Listener:
+     timing_rng: random.Random
+     choice_rng: random.Random
+     interval: float
+-    max_hold: float
+     next_at: float
+     pending: deque = field(default_factory=deque)
+     consumed_step: int = 0
+     current_core: str | None = None
+     core_state: AudienceState | None = None
+-    last_core_at: float = -1000
++    last_transient_state: AudienceState | None = None
+     action: str | None = None
+     action_until: float = 0
++    low_clarity_count: int = 0
++    recovery_reference: float | None = None
++    last_low_clarity_at: float = -1000.0
++    last_recovery: float = -1000.0
++    quiet_seconds: float = 0.0
++    boredom_since: float | None = None
++    last_boredom_evidence: float | None = None
++    boredom_samples: int = 0
+ 
+ 
+ class AudienceReactionScheduler:
+     # A stalled poll must not release six overdue decisions in one frame.
+     MIN_SEPARATION = 0.35
++    STUDY_EVIDENCE_SPACING = 0.24
++    WEIGHT_STUDY_EVIDENCE_BY_DURATION = False
++    ENABLE_COMPREHENSION_NOD_DURING_SPEECH = False
++    LIVE_NOD_MAX_EVIDENCE_AGE = 1.5
++    CORE_CHANGE_MIN = .12
++    CORE_SYNCHRONIZATION_WINDOW = None
++    REQUIRE_SEMANTIC_CONFUSION = False
++    SEMANTIC_CONFUSION_MIN_ENGAGEMENT = .12
++    ENABLE_CLEAR_SPEECH_BACKCHANNEL = False
++    ENABLE_STAGED_QUIET_REACTIONS = False
++    QUIET_CHECK_SECONDS = 3.5
++    QUIET_DISENGAGEMENT_SECONDS = 11.5
++    CLOSED_POSTURE_QUIET_SECONDS = 11.5
++    CLOSED_POSTURE_OPENING_SECONDS = 20.0
++    TRANSIENT_ROOM_GAP = 1.5
++    SALIENT_ACTION_ROOM_GAP = 8.0
++    SALIENT_ACTIONS = frozenset(("ACT_02", "ACT_03", "ACT_04", "ACT_06", "ACT_08"))
++    BOREDOM_MIN_SECONDS = 8.0
++    BOREDOM_MIN_SAMPLES = 3
++    BOREDOM_MAX_EVIDENCE_AGE = 10.0
++    BOREDOM_ROOM_GAP = 25.0
++    BOREDOM_LISTENER_GAP = 60.0
++    BOREDOM_AFTER_EVALUATION = 1.0
++    RECOVERY_LOW = -.34
++    RECOVERY_TARGET = -.15
++    RECOVERY_MIN_RISE = .20
++    RECOVERY_LOW_SEGMENTS = 2
++    RECOVERY_LISTENER_GAP = 30.0
++    RECOVERY_MAX_EPISODE_AGE = 24.0
++    RECOVERY_MAX_EVIDENCE_AGE = 10.0
++    RECOVERY_DURATION = 4.10
+ 
+     def __init__(self, agents, seed, interest, knowledge):
+         self.interest, self.knowledge = interest, knowledge
+         self.catalog = load_clip_pool()
++        self.core_specs = {clip.variation_id: clip for clip in self.catalog.core}
+         self.listeners = {}
+         order = list(range(len(agents)))
+         random.Random(seed ^ 0x51A7).shuffle(order)
+@@ -77,11 +133,18 @@ class AudienceReactionScheduler:
+             self.listeners[source.agent_id] = Listener(
+                 agent=source.model_copy(deep=True), timing_rng=timing,
+                 choice_rng=random.Random(f"{seed}:reaction:{source.agent_id}"),
+-                interval=2.5 + 3 * (1 - source.profile.responsiveness) + timing.uniform(-.4, .4),
+-                max_hold=timing.uniform(9, 15),
++                interval=3.775 + timing.uniform(-.4, .4),
+                 next_at=.35 + order[i] * .55 + timing.uniform(0, .2))
+         self.last_publish_step = 0
+         self.last_dispatch = -1000.0
++        self.last_transient = self.last_salient_action = -1000.0
++        self.last_boredom = self.last_evaluation_end = -1000.0
++        self.last_confusion_step, self.last_confusion_time = 0, -1000.0
++        self.last_comprehension_step = 0
++        self.quiet_stage = 0
++        self.quiet_check_listener = None
++        self.latest_evidence_is_quiet = False
++        self.room_quiet_seconds = 0.0
+         self.last_time = 0.0
+         self.sequence = 0
+         self.cache = OrderedDict()
+@@ -90,18 +153,60 @@ class AudienceReactionScheduler:
+         if evidence.step <= self.last_publish_step:
+             return
+         self.last_publish_step = evidence.step
++        self.latest_evidence_is_quiet = evidence.is_quiet
++        self.room_quiet_seconds = self.room_quiet_seconds + evidence.metrics.duration_s if evidence.is_quiet else 0.0
++        if not evidence.is_quiet:
++            self.quiet_stage = 0
++            self.quiet_check_listener = None
+         for listener in self.listeners.values():
+             listener.pending.append(evidence)
++        if len(self.listeners) == 10 and not evidence.is_quiet:
++            # Keep the listeners' ordering, but wake them promptly when a
++            # completed speech evaluation arrives instead of waiting for idle clocks.
++            ordered = sorted(self.listeners.values(), key=lambda listener: listener.next_at)
++            if (self._live_nod_evidence(evidence, self.last_time)
++                    and self.last_time - self.last_transient >= self.TRANSIENT_ROOM_GAP):
++                # Give one eligible listener an early turn. The usual selector
++                # and room cooldown still decide whether that turn emits a nod.
++                first = next((listener for listener in ordered if self._can_nod(listener, evidence)), None)
++                if first is not None and first is not ordered[0]:
++                    first.next_at = min(self.last_time, ordered[0].next_at) - self.STUDY_EVIDENCE_SPACING
++                    ordered.sort(key=lambda listener: listener.next_at)
++            for index, listener in enumerate(ordered):
++                listener.next_at = min(listener.next_at, self.last_time + index * self.STUDY_EVIDENCE_SPACING)
++
++    def _live_nod_evidence(self, evidence, now):
++        return (self.ENABLE_COMPREHENSION_NOD_DURING_SPEECH and not self.ENABLE_CLEAR_SPEECH_BACKCHANNEL
++                and len(self.listeners) == 10
++                and evidence.clear_speech and evidence.context.utterance_position == "during_speech"
++                and now - evidence.context.client_time_s <= self.LIVE_NOD_MAX_EVIDENCE_AGE)
++
++    def _can_nod(self, listener, evidence):
++        if len(listener.pending) != 1 or self.last_time < listener.last_recovery + self.RECOVERY_DURATION:
++            return False
++        agent = listener.agent
++        state, _ = update_audience_state(agent, evidence.delta, self.interest, self.knowledge,
++                                         study_population=True, speech_duration_s=evidence.metrics.duration_s,
++                                         content_valence=evidence.content_valence)
++        if self._state_distance(state, listener.last_transient_state) < self.CORE_CHANGE_MIN:
++            return False
++        axis, direction = choose_dominant_axis(state, agent.previous_dominant_axis)
++        return core_clip_matches(self.core_specs["CT_01.comprehension_nod"],
++                                 agent.model_copy(update={"state": state}), evidence.context,
++                                 axis, direction, self.last_time, comprehension_nod_during_speech=True)
+ 
+     def tick(self, session_id, request):
+         if request.request_id in self.cache:
+             return self.cache[request.request_id]
+         now = max(self.last_time, request.client_time_s)
+         self.last_time = now
+-        decisions, commands = [], []
++        decisions, commands, study_decision = [], [], None
+         due = sorted((l for l in self.listeners.values() if l.next_at <= now),
+                      key=lambda l: l.next_at)
+-        if now - self.last_dispatch >= self.MIN_SEPARATION:
++        # Study polling may consume the new evidence more quickly; Unity
++        # still spaces visible actor starts and room-wide action limits remain.
++        separation = self.STUDY_EVIDENCE_SPACING if len(self.listeners) == 10 else self.MIN_SEPARATION
++        if now - self.last_dispatch >= separation:
+             for listener in due:
+                 if not listener.pending:
+                     listener.next_at = now + listener.interval + listener.timing_rng.uniform(-.55, .55)
+@@ -118,7 +223,7 @@ class AudienceReactionScheduler:
+                     backup[key] = snapshot
+                 try:
+                     listener.next_at = now + listener.interval + listener.timing_rng.uniform(-.55, .55)
+-                    decision, emitted = self._evaluate(listener, now)
++                    decision, emitted, study_decision = self._evaluate(listener, now)
+                 except Exception:
+                     self.listeners = backup
+                     raise
+@@ -128,7 +233,7 @@ class AudienceReactionScheduler:
+                 break
+         self.sequence += 1
+         response = ReactionResponse(session_id=session_id, request_id=request.request_id,
+-            sequence=self.sequence, audiences=decisions, commands=commands)
++            sequence=self.sequence, audiences=decisions, commands=commands, study_decision=study_decision)
+         self.cache[request.request_id] = response
+         while len(self.cache) > 32:
+             self.cache.popitem(last=False)
+@@ -139,35 +244,144 @@ class AudienceReactionScheduler:
+         previous = agent.state.model_copy()
+         # Apply every unseen segment once, in order (clamping/sensitivity are not
+         # distributive). Select only one reaction to the resulting recent state.
++        evidence_steps = []
+         while listener.pending:
+             evidence = listener.pending.popleft()
++            evidence_steps.append(evidence.step)
++            listener.quiet_seconds = listener.quiet_seconds + evidence.metrics.duration_s if evidence.is_quiet else 0.0
+             agent.state, sensitivity = update_audience_state(
+-                agent, evidence.delta, self.interest, self.knowledge)
++                agent, evidence.delta, self.interest, self.knowledge,
++                study_population=len(self.listeners) == 10 and not evidence.is_quiet,
++                speech_duration_s=evidence.metrics.duration_s if self.WEIGHT_STUDY_EVIDENCE_BY_DURATION else None,
++                content_valence=evidence.content_valence)
+             update_engagement_counters(agent)
++            self._update_boredom_evidence(listener, evidence)
++            if len(self.listeners) == 10:
++                if agent.state.C <= self.RECOVERY_LOW:
++                    listener.low_clarity_count += 1
++                    if listener.low_clarity_count >= self.RECOVERY_LOW_SEGMENTS:
++                        listener.recovery_reference = agent.state.C
++                        listener.last_low_clarity_at = evidence.context.client_time_s
++                else:
++                    listener.low_clarity_count = 0
+             listener.consumed_step = evidence.step
++        if len(self.listeners) == 10:
++            recovery = self._clarity_recovery(listener, previous, evidence, evidence_steps, sensitivity, now)
++            if recovery is not None:
++                return recovery
++            if now < listener.last_recovery + self.RECOVERY_DURATION:
++                decision = AudienceDecision(agent_id=agent.agent_id, previous_state=previous,
++                    sensitivity=sensitivity, state=agent.state.model_copy(), dominant_axis=None, direction=None,
++                    core_behavior=None, action_overlay=None, no_op_reason="clarity_recovery_playing")
++                return decision, [], ReactionStudyDecision(
++                    evidence_steps=evidence_steps, input_feature_code="evc_state",
++                    input_feature_value=agent.state.model_copy(), trigger_threshold={},
++                    mapping_rule_id=["clarity_recovery_playing"], intended_trigger=evidence.context.utterance_position,
++                    trigger_timestamp_sec=now)
+         context = evidence.context.model_copy(update={"client_time_s": now})
+         # A rear pair may interact during a pause after sustained disengagement;
+         # this does not depend on a front-end forcing a nearby-interaction event.
+         if agent.profile.row == "rear" and context.utterance_position == "silence_or_pause" and agent.consecutive_low_engagement >= 2:
+             context.event_signals = context.event_signals.model_copy(update={
+                 "nearby_interaction": max(.5, context.event_signals.nearby_interaction)})
++        sustained_quiet = (
++            len(self.listeners) == 10 and evidence.is_quiet
++            and now >= self.CLOSED_POSTURE_OPENING_SECONDS
++            and listener.quiet_seconds >= self.CLOSED_POSTURE_QUIET_SECONDS
++            and closed_posture_state(previous) and closed_posture_state(agent.state)
++        )
++        boredom_seconds = (listener.last_boredom_evidence - listener.boredom_since
++                           if listener.boredom_since is not None else 0.0)
++        sustained_boredom = (
++            listener.boredom_samples >= self.BOREDOM_MIN_SAMPLES
++            and boredom_seconds >= self.BOREDOM_MIN_SECONDS
++            and now - listener.last_boredom_evidence <= self.BOREDOM_MAX_EVIDENCE_AGE
++            and now - self.last_boredom >= self.BOREDOM_ROOM_GAP
++            and now - max(agent.cooldowns.get(action, -1000.0) for action in BOREDOM_ACTIONS)
++                >= self.BOREDOM_LISTENER_GAP
++            and now >= self.last_evaluation_end + self.BOREDOM_AFTER_EVALUATION
++            and listener.action_until <= now
++        )
+         candidates = build_candidate_set(agent=agent, context=context, catalog=self.catalog,
+             speech_metrics=evidence.metrics, current_slide_text=evidence.slide_text,
+-            delta=evidence.delta, now_s=now)
++            delta=evidence.delta, now_s=now, sustained_quiet=sustained_quiet,
++            comprehension_nod_during_speech=self._live_nod_evidence(evidence, now),
++            sustained_boredom=sustained_boredom)
++        if self.REQUIRE_SEMANTIC_CONFUSION:
++            candidates = replace(candidates, core=tuple(c for c in candidates.core if c.behavior_id != "CT_05"))
++        if self.ENABLE_CLEAR_SPEECH_BACKCHANNEL:
++            candidates = replace(candidates, core=tuple(c for c in candidates.core
++                if c.variation_id != "CT_01.comprehension_nod"))
+         selection = select_behaviors(agent, candidates, listener.choice_rng)
+         peers = [l for l in self.listeners.values() if l is not listener]
+-        core_counts = Counter(l.current_core for l in peers if l.current_core)
++        window = self.CORE_SYNCHRONIZATION_WINDOW
++        if window is None:
++            core_counts = Counter(l.current_core for l in peers if l.current_core)
++        else:
++            # Count recent starts, not listening poses that have been held for an entire talk.
++            recent = (l.agent.core_history[-1] for l in peers if l.agent.core_history)
++            core_counts = Counter(entry.variation_id for entry in recent if now - entry.start_time < window)
+         action_counts = Counter(l.action for l in peers if l.action and l.action_until > now)
+         selection = limit_synchronized_core_choice(selection, candidates, core_counts, rng=listener.choice_rng)
+         selection = limit_synchronized_action_choice(selection, candidates, action_counts, listener.choice_rng)
++        semantic_confusion = (
++            self.REQUIRE_SEMANTIC_CONFUSION and getattr(evidence.metrics, "semantic_confusion", False)
++            and now >= 12 and 0 <= now - evidence.context.client_time_s <= 4.0
++            and evidence.step > self.last_confusion_step and now - self.last_confusion_time >= 12.0
++            and agent.state.E >= self.SEMANTIC_CONFUSION_MIN_ENGAGEMENT
++            and listener.action_until <= now and not selection.action
++        )
++        if semantic_confusion:
++            variation = ("CT_05.head_tilt_recheck" if context.utterance_position == "utterance_boundary"
++                         else "CT_05.trying_to_understand")
++            if now - agent.cooldowns.get(variation, -1000.0) >= 22.0:
++                selection = replace(selection, core=BehaviorChoice(behavior_id="CT_05", variation_id=variation,
++                                                                   probability=1.0), no_op_reason=None)
++            else:
++                semantic_confusion = False
++        quiet_reaction = self._quiet_reaction(listener, evidence, now) if not selection.action else None
++        if quiet_reaction:
++            phase, behavior, variation = quiet_reaction
++            selection = replace(selection, core=BehaviorChoice(behavior_id=behavior, variation_id=variation,
++                                                               probability=1.0), no_op_reason=None)
++        clear_response = (
++            self.ENABLE_CLEAR_SPEECH_BACKCHANNEL and len(self.listeners) == 10
++            and evidence.step == self.last_publish_step and evidence.step > self.last_comprehension_step
++            and evidence.clear_speech
++            and evidence.context.utterance_position in ("during_speech", "utterance_boundary")
++            and 0 <= now - evidence.context.client_time_s <= 3.5
++            and not (selection.action or semantic_confusion
++                     or getattr(evidence.metrics, "semantic_confusion", False))
++            and agent.state.E >= .05 and agent.state.C >= -.15
++            and listener.action_until <= now and now - self.last_transient >= self.TRANSIENT_ROOM_GAP
++            and now - agent.cooldowns.get("CT_01.comprehension_nod", -1000.0) >= 29.0
++        )
++        if clear_response:
++            selection = replace(selection, core=BehaviorChoice(behavior_id="CT_01",
++                variation_id="CT_01.comprehension_nod", probability=1.0), no_op_reason=None)
+         # Compare with the last displayed core, not the last evaluation: small
+         # changes accumulate and can eventually justify a new reaction.
+-        distance = max(abs(getattr(agent.state, a) - getattr(listener.core_state, a))
+-                       for a in ("E", "V", "C")) if listener.core_state else 1
+-        if listener.current_core and distance < .12 and now - listener.last_core_at < listener.max_hold:
++        distance = self._state_distance(agent.state, listener.core_state)
++        transient = bool(quiet_reaction or semantic_confusion or
++                         selection.core and self.core_specs[selection.core.variation_id].motion_class == "transient")
++        checking_hold = bool(listener.current_core and not transient)
++        if checking_hold and distance < self.CORE_CHANGE_MIN:
+             selection = replace(selection, core=None, no_op_reason="state_change_below_threshold")
+-        if selection.core and selection.core.variation_id == listener.current_core:
++        if selection.action and selection.action.behavior_id in self.SALIENT_ACTIONS and (
++                now - self.last_salient_action < self.SALIENT_ACTION_ROOM_GAP or
++                (selection.action.behavior_id == "ACT_02" and now - evidence.context.client_time_s > 6.0)):
++            selection = replace(selection, action=None)
++        boredom_action = selection.action and selection.action.behavior_id in BOREDOM_ACTIONS
++        if transient and not (semantic_confusion or quiet_reaction or clear_response) and ((selection.action and not boredom_action) or
++                now - self.last_transient < self.TRANSIENT_ROOM_GAP or
++                self._state_distance(agent.state, listener.last_transient_state) < self.CORE_CHANGE_MIN):
++            selection = replace(selection, core=None, no_op_reason="transient_repeat_suppressed")
++        if selection.core and not quiet_reaction and selection.core.variation_id == listener.current_core:
+             selection = replace(selection, core=None, no_op_reason="same_core_kept")
++        if transient and selection.core and boredom_action:
++            selection = replace(selection, action=None)
++        if selection.core and selection.action and not self._allow_combined_reaction(selection.core, selection.action):
++            selection = replace(selection, action=None)
+ 
+         # Paired conversation is the only deliberate synchronized action. The
+         # partner must independently pass the same rear-seat/state/cooldown gates.
+@@ -199,10 +413,28 @@ class AudienceReactionScheduler:
+         commit_selection(agent, selection, now)
+         commit_command_times(agent, [c for c in commands if c.agent_id == agent.agent_id])
+         if selection.core:
+-            listener.current_core = selection.core.variation_id
+-            listener.core_state = agent.state.model_copy()
+-            listener.last_core_at = now
++            if quiet_reaction:
++                self.quiet_stage = phase
++                if phase == 1:
++                    self.quiet_check_listener = agent.agent_id
++            if semantic_confusion:
++                self.last_confusion_step, self.last_confusion_time = evidence.step, now
++            if clear_response:
++                self.last_comprehension_step = evidence.step
++            if transient:
++                listener.last_transient_state = agent.state.model_copy()
++                self.last_transient = now
++                self.last_evaluation_end = max(self.last_evaluation_end, max(
++                    c.start_time + c.duration for c in commands
++                    if c.selected_variation_id == selection.core.variation_id))
++            if not transient or quiet_reaction and phase == 2:
++                listener.current_core = selection.core.variation_id
++                listener.core_state = agent.state.model_copy()
+         if selection.action:
++            if selection.action.behavior_id in BOREDOM_ACTIONS:
++                self.last_boredom = now
++            if selection.action.behavior_id in self.SALIENT_ACTIONS:
++                self.last_salient_action = now
+             listener.action = selection.action.behavior_id
+             listener.action_until = now + max(c.duration for c in commands
+                 if c.agent_id == agent.agent_id and c.selected_behavior_id == listener.action)
+@@ -211,4 +443,131 @@ class AudienceReactionScheduler:
+             dominant_axis=selection.dominant_axis, direction=selection.direction,
+             core_behavior=selection.core, action_overlay=selection.action,
+             no_op_reason=selection.no_op_reason)
+-        return decision, commands
++        thresholds = {"state_low_max": -0.34, "state_high_min": 0.34, "checks_core_change": checking_hold}
++        if listener.boredom_samples:
++            thresholds.update(boredom_E_max=BOREDOM_LOW, boredom_C_max=BOREDOM_LOW,
++                boredom_observed_sec=boredom_seconds, boredom_min_sec=self.BOREDOM_MIN_SECONDS,
++                boredom_observed_samples=listener.boredom_samples, boredom_min_samples=self.BOREDOM_MIN_SAMPLES,
++                boredom_eligible=sustained_boredom)
++        if evidence.is_quiet:
++            thresholds.update(quiet_evidence_seconds=listener.quiet_seconds,
++                closed_posture_quiet_min=self.CLOSED_POSTURE_QUIET_SECONDS,
++                closed_posture_E_max=CLOSED_POSTURE_ENGAGEMENT,
++                closed_posture_V_max=CLOSED_POSTURE_VALENCE)
++        if checking_hold:
++            thresholds["core_change_min"] = self.CORE_CHANGE_MIN
++            thresholds["core_change_observed"] = distance
++        rules = sorted({c.selected_variation_id for c in commands})
++        if not rules and selection.no_op_reason:
++            rules = [selection.no_op_reason]
++        valence = None
++        if selection.core and selection.dominant_axis == "V":
++            valence = {"positive": "positive", "negative": "critical"}.get(selection.direction)
++        elif selection.core and selection.core.behavior_id.startswith("BL_"):
++            valence = "neutral"
++        trigger = context.utterance_position
++        if clear_response:
++            trigger = "clear_speech_understood"
++            valence = "positive"
++        if quiet_reaction:
++            trigger = "sustained_quiet_check" if phase == 1 else "sustained_quiet_disengagement"
++            valence = "neutral" if phase == 1 else "critical"
++            thresholds.update(quiet_check_min=self.QUIET_CHECK_SECONDS,
++                              quiet_disengagement_min=self.QUIET_DISENGAGEMENT_SECONDS)
++        study_decision = ReactionStudyDecision(
++            evidence_steps=evidence_steps, input_feature_code="evc_state",
++            input_feature_value=agent.state.model_copy(), trigger_threshold=thresholds,
++            mapping_rule_id=rules, intended_trigger=trigger,
++            trigger_timestamp_sec=now, selected_valence=valence)
++        return decision, commands, study_decision
++
++    def _allow_combined_reaction(self, core, action):
++        return True
++
++    def _quiet_reaction(self, listener, evidence, now):
++        if (not self.ENABLE_STAGED_QUIET_REACTIONS or len(self.listeners) != 10
++                or not evidence.is_quiet or not self.latest_evidence_is_quiet
++                or listener.action_until > now or now - self.last_transient < self.TRANSIENT_ROOM_GAP):
++            return None
++        if (self.quiet_stage == 0 and listener.quiet_seconds >= self.QUIET_CHECK_SECONDS
++                and listener.agent.state.E >= .05):
++            return 1, "AL_02", "AL_02.slight_head_tilt_check"
++        if (self.quiet_stage == 1 and listener.quiet_seconds >= self.QUIET_DISENGAGEMENT_SECONDS
++                and listener.agent.state.E <= .20 and listener.agent.agent_id != self.quiet_check_listener):
++            return 2, "EM_07", "EM_07.closed_posture_negative"
++        return None
++
++    def quiet_state_delta(self, seconds):
++        if not self.ENABLE_STAGED_QUIET_REACTIONS:
++            return AudienceState(E=-.012 * seconds, V=-.006 * seconds, C=-.005 * seconds)
++        early = min(seconds, max(0.0, 4.0 - self.room_quiet_seconds))
++        return AudienceState(E=-.020 * seconds, V=-.008 * early - .015 * (seconds - early), C=-.009 * seconds)
++
++    def _update_boredom_evidence(self, listener, evidence):
++        state = listener.agent.state
++        end = evidence.context.client_time_s
++        last = listener.last_boredom_evidence
++        if (state.E > BOREDOM_LOW or state.C > BOREDOM_LOW
++                or (last is not None and end - last > self.BOREDOM_MAX_EVIDENCE_AGE)):
++            listener.boredom_since = listener.last_boredom_evidence = None
++            listener.boredom_samples = 0
++        # Quiet evidence can end an episode but cannot establish sustained confusion.
++        if (state.E > BOREDOM_LOW or state.C > BOREDOM_LOW
++                or evidence.is_quiet or evidence.metrics.word_count == 0
++                or (listener.last_boredom_evidence is not None and end <= listener.last_boredom_evidence)):
++            return
++        if listener.boredom_since is None:
++            listener.boredom_since = end
++        listener.last_boredom_evidence = end
++        listener.boredom_samples += 1
++
++    def _clarity_recovery(self, listener, previous, evidence, evidence_steps, sensitivity, now):
++        state = listener.agent.state
++        reference = listener.recovery_reference
++        if reference is None:
++            return None
++        if now - listener.last_low_clarity_at > self.RECOVERY_MAX_EPISODE_AGE:
++            listener.recovery_reference = None
++            return None
++        boundary = evidence.context.utterance_position
++        if (state.C < self.RECOVERY_TARGET or state.C - reference < self.RECOVERY_MIN_RISE
++                or state.E <= self.RECOVERY_LOW or state.V <= self.RECOVERY_LOW
++                or boundary not in ("utterance_boundary", "silence_or_pause", "slide_transition")
++                or now - evidence.context.client_time_s > self.RECOVERY_MAX_EVIDENCE_AGE
++                or now - listener.last_recovery < self.RECOVERY_LISTENER_GAP
++                or now - self.last_salient_action < self.SALIENT_ACTION_ROOM_GAP
++                or now - self.last_transient < self.TRANSIENT_ROOM_GAP
++                or listener.action_until > now):
++            return None
++        number = listener.choice_rng.randint(1, 2)
++        variation = f"CT_04.clarity_recovery_{number:02d}"
++        choice = BehaviorChoice(behavior_id="CT_04", variation_id=variation, probability=.5)
++        command = UnityCommand(agent_id=listener.agent.agent_id, start_time=now, layer="Body",
++            action_id=f"body.clarity_recovery_{number:02d}", duration=self.RECOVERY_DURATION,
++            sync_group=uuid4(), selected_behavior_id=choice.behavior_id, selected_variation_id=variation,
++            priority=70, blend_mode="override", intensity=1.0)
++        decision = AudienceDecision(agent_id=command.agent_id, previous_state=previous,
++            sensitivity=sensitivity, state=state.model_copy(), dominant_axis="C", direction="positive",
++            core_behavior=choice, action_overlay=None)
++        study_decision = ReactionStudyDecision(
++            evidence_steps=evidence_steps, input_feature_code="clarity_recovery",
++            input_feature_value=state.model_copy(), trigger_threshold={
++                "clarity_low_max": self.RECOVERY_LOW, "clarity_low_segments": self.RECOVERY_LOW_SEGMENTS,
++                "clarity_target_min": self.RECOVERY_TARGET, "clarity_min_rise": self.RECOVERY_MIN_RISE,
++                "clarity_reference": reference, "clarity_observed_rise": state.C - reference,
++                "listener_gap_sec": self.RECOVERY_LISTENER_GAP, "room_gap_sec": self.SALIENT_ACTION_ROOM_GAP},
++            mapping_rule_id=[variation], intended_trigger=boundary, trigger_timestamp_sec=now,
++            selected_valence="positive")
++        listener.recovery_reference = None
++        listener.low_clarity_count = 0
++        listener.last_recovery = self.last_salient_action = self.last_transient = now
++        self.last_evaluation_end = now + self.RECOVERY_DURATION
++        listener.last_transient_state = state.model_copy()
++        commit_command_times(listener.agent, [command])
++        return decision, [command], study_decision
++
++    @staticmethod
++    def _state_distance(current, reference):
++        if reference is None:
++            return float("inf")
++        return max(abs(getattr(current, axis) - getattr(reference, axis)) for axis in ("E", "V", "C"))
+diff --git a/sushi-fast/odi/EVC/report_aggregation.py b/sushi-fast/odi/EVC/report_aggregation.py
+index 90fd1d6..cc344bf 100644
+--- a/sushi-fast/odi/EVC/report_aggregation.py
++++ b/sushi-fast/odi/EVC/report_aggregation.py
+@@ -2,6 +2,7 @@ from __future__ import annotations
+ 
+ from datetime import datetime, timezone
+ 
++from .evaluation import MAX_SUSTAINED_SILENCE_VOCAL_PENALTY
+ from .report_schema import (
+     AIInsight,
+     AudienceAnalysis,
+@@ -93,6 +94,7 @@ def aggregate_report(
+     insight: AIInsight | None = None,
+     generator: str = "deterministic-v1",
+     extra_warnings: list[str] | None = None,
++    sustained_silence_seconds: float = 0.0,
+ ) -> ReportFeedback:
+     if not segments:
+         raise ValueError("at least one analyzed presentation segment is required")
+@@ -105,6 +107,13 @@ def aggregate_report(
+         key: _to_score(_weighted_average(segments, lambda item, key=key: getattr(item.evaluation.delivery, key)))
+         for key in DELIVERY_KEYS
+     }
++    vocal_segments = [item for item in segments if "vocal_delivery" not in item.evaluation.missing_inputs]
++    vocal_score = _weighted_average(vocal_segments, lambda item: item.evaluation.delivery.vocal_delivery)
++    if sustained_silence_seconds > 0:
++        speech_seconds = sum(item.speech_metrics.duration_s for item in segments)
++        pause_ratio = sustained_silence_seconds / (speech_seconds + sustained_silence_seconds)
++        vocal_score -= MAX_SUSTAINED_SILENCE_VOCAL_PENALTY * pause_ratio
++    delivery["vocal_delivery"] = _to_score(vocal_score)
+     engagement = _to_score(_weighted_average(segments, lambda item: item.evc_state.E))
+     clarity = round((content["organization"] + content["central_message"] + delivery["language_clarity"] + delivery["slide_speech_alignment"]) / 4)
+     credibility = round((content["supporting_material"] + content["cer_validity"] + _to_score(_weighted_average(segments, lambda item: item.evc_state.V))) / 3)
+diff --git a/sushi-fast/odi/EVC/report_service.py b/sushi-fast/odi/EVC/report_service.py
+index 31d3183..00cc017 100644
+--- a/sushi-fast/odi/EVC/report_service.py
++++ b/sushi-fast/odi/EVC/report_service.py
+@@ -61,6 +61,7 @@ async def finish_session_with_report(
+     token: str,
+     payload: ReportFinishRequest,
+     provider: ReportInsightProvider | None = None,
++    include_ai: bool = True,
+     store: SessionStore = session_store,
+ ) -> ReportFinishResponse:
+     started_at = time.perf_counter()
+@@ -93,6 +94,7 @@ async def finish_session_with_report(
+         title = record.presentation_title
+         slides = list(record.slides)
+         segments = [item.model_copy(deep=True) for item in record.report_segments]
++        sustained_silence_seconds = record.sustained_silence_seconds
+         persistence_record = record
+         if record.pre_session_pin:
+             job = odidb.start_report_job(
+@@ -120,7 +122,7 @@ async def finish_session_with_report(
+     insight = None
+     warnings: list[str] = []
+     generator = "deterministic-v1"
+-    if provider is not None or os.getenv("OPENAI_API_KEY"):
++    if include_ai and (provider is not None or os.getenv("OPENAI_API_KEY")):
+         try:
+             insight = await generate_report_insight(
+                 {**build_report_insight_payload(title, slides, segments),
+@@ -139,6 +141,7 @@ async def finish_session_with_report(
+             insight=insight,
+             generator=generator,
+             extra_warnings=warnings,
++            sustained_silence_seconds=sustained_silence_seconds,
+         )
+         report.qa_history = qa_history
+         feedback_json = report.model_dump(mode="json")
+diff --git a/sushi-fast/odi/EVC/router.py b/sushi-fast/odi/EVC/router.py
+index 667e011..f6dcb5c 100644
+--- a/sushi-fast/odi/EVC/router.py
++++ b/sushi-fast/odi/EVC/router.py
+@@ -4,7 +4,7 @@ from pathlib import Path
+ from uuid import UUID
+ 
+ from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile, Request
+-from pydantic import ValidationError
++from pydantic import TypeAdapter, ValidationError
+ from fastapi.responses import Response
+ from .answer_service import submit_answer, checked_question
+ from .azure_speech import synthesize, VOICES, MAX_WAV_BYTES
+@@ -31,6 +31,7 @@ from .pipeline import (
+     update_pipeline,
+ )
+ from .schema import (
++    AudiencePlacement,
+     EVCUpdateResponseV2,
+     SessionResponseV2,
+     SmartStartOptions,
+@@ -81,15 +82,20 @@ async def smart_start(
+     seed: int | None = Form(None),
+     pre_session_pin: str | None = Form(None),
+     independent_reactions: bool = Form(False),
++    audience_count: int = Form(6),
++    audience_layout: str | None = Form(None, max_length=4096),
+ ):
+     stored_slide: Path | None = None
+     try:
+         options = SmartStartOptions(
+             independent_reactions=independent_reactions,
++            audience_count=audience_count,
+             presentation_title=presentation_title,
+             topic_interest=normalize_contract_setting(topic_interest),
+             prior_knowledge=normalize_contract_setting(prior_knowledge),
+             seed=seed,
++            audience_layout=TypeAdapter(list[AudiencePlacement]).validate_json(audience_layout)
++            if audience_layout is not None else None,
+         )
+         slides = []
+         if slide_file is not None:
+@@ -190,7 +196,8 @@ async def update_evc(
+     request_id: UUID = Form(...),
+     expected_step: int = Form(...),
+     client_time_s: float = Form(...),
+-    audio: UploadFile = File(...),
++    audio: UploadFile | None = File(None),
++    quiet_seconds: float = Form(0.0, ge=0.0, le=30.0, allow_inf_nan=False),
+     current_slide_index: int = Form(0),
+     utterance_position: UtterancePosition = Form("during_speech"),
+     language: str = Form("ko-KR"),
+@@ -212,6 +219,17 @@ async def update_evc(
+             event_signals=event_signals,
+             client_time_s=client_time_s,
+         )
++        if quiet_seconds > 0:
++            if (audio is not None or len(record.audiences) != 10 or record.reaction_scheduler is None
++                    or context.utterance_position != "silence_or_pause"):
++                raise HTTPException(422, detail={"code": "invalid_quiet_evidence"})
++            return await update_pipeline(
++                session_id=session_id, token=token, request_id=request_id,
++                expected_step=expected_step, context=context, audio_path=None,
++                quiet_seconds=quiet_seconds,
++            )
++        if audio is None:
++            raise HTTPException(422, detail={"code": "audio_required"})
+         async with temporary_audio_file(audio) as audio_path:
+             return await update_pipeline(
+                 session_id=session_id,
+diff --git a/sushi-fast/odi/EVC/schema.py b/sushi-fast/odi/EVC/schema.py
+index eca1724..e425311 100644
+--- a/sushi-fast/odi/EVC/schema.py
++++ b/sushi-fast/odi/EVC/schema.py
+@@ -39,9 +39,12 @@ AudienceGroup = Literal[
+ OutputLayer = Literal["Face", "Body", "GazeHead"]
+ BlendMode = Literal["override", "additive"]
+ MotionClass = Literal["stable", "transient"]
+-AudienceRow = Literal["front", "middle", "rear"]
++AudienceRow = Literal["front", "middle", "rear", "extra_1", "extra_2"]
++AudienceCount = Literal[6, 10]
++AUDIENCE_ID_PATTERN = r"^audience_(?:0[1-9]|10)$"
+ AudienceSeat = Literal["left", "right"]
+ EventName = Literal[
++    "slide_transition",
+     "information_dense",
+     "slide_reference",
+     "repeated_disengagement",
+@@ -222,6 +225,7 @@ class TranscriptSegment(StrictModel):
+     slide_index: int = Field(ge=0)
+     text: str = Field(min_length=1)
+     word_count: int = Field(ge=0)
++    utterance_position: UtterancePosition | None = None
+ 
+     @field_validator("text")
+     @classmethod
+@@ -319,7 +323,7 @@ class StateSensitivity(StrictModel):
+ 
+ 
+ class AudienceSnapshot(StrictModel):
+-    agent_id: str = Field(pattern=r"^audience_0[1-6]$")
++    agent_id: str = Field(pattern=AUDIENCE_ID_PATTERN)
+     profile: AudienceProfile
+     state: AudienceState
+ 
+@@ -336,7 +340,7 @@ class BehaviorHistoryEntry(StrictModel):
+ 
+ 
+ class AudienceRuntimeState(StrictModel):
+-    agent_id: str = Field(pattern=r"^audience_0[1-6]$")
++    agent_id: str = Field(pattern=AUDIENCE_ID_PATTERN)
+     profile: AudienceProfile
+     state: AudienceState
+     previous_dominant_axis: DominantAxis | None = None
+@@ -357,6 +361,7 @@ class AudienceRuntimeState(StrictModel):
+ 
+ 
+ class EventSignals(StrictModel):
++    slide_transition: float = Field(default=0.0, ge=0.0, le=1.0)
+     information_dense: float = Field(default=0.0, ge=0.0, le=1.0)
+     slide_reference: float = Field(default=0.0, ge=0.0, le=1.0)
+     repeated_disengagement: float = Field(default=0.0, ge=0.0, le=1.0)
+@@ -366,6 +371,7 @@ class EventSignals(StrictModel):
+     nearby_interaction: float = Field(default=0.0, ge=0.0, le=1.0)
+ 
+     @field_validator(
++        "slide_transition",
+         "information_dense",
+         "slide_reference",
+         "repeated_disengagement",
+@@ -528,7 +534,7 @@ class BehaviorChoice(StrictModel):
+ 
+ 
+ class UnityCommand(StrictModel):
+-    agent_id: str = Field(pattern=r"^audience_0[1-6]$")
++    agent_id: str = Field(pattern=AUDIENCE_ID_PATTERN)
+     start_time: float = Field(ge=0.0)
+     layer: OutputLayer
+     action_id: str = Field(pattern=r"^(face|body|gaze_head)\.[a-z0-9_]+$")
+@@ -547,7 +553,7 @@ class UnityCommand(StrictModel):
+ 
+ 
+ class AudienceDecision(StrictModel):
+-    agent_id: str = Field(pattern=r"^audience_0[1-6]$")
++    agent_id: str = Field(pattern=AUDIENCE_ID_PATTERN)
+     previous_state: AudienceState
+     sensitivity: StateSensitivity
+     state: AudienceState
+@@ -564,12 +570,21 @@ class StateDeltaBreakdown(StrictModel):
+     common: AudienceState
+ 
+ 
++class AudiencePlacement(StrictModel):
++    agent_id: str
++    row: AudienceRow
++    seat: AudienceSeat
++    has_laptop: bool
++
++
+ class SmartStartOptions(StrictModel):
+     independent_reactions: bool = False
++    audience_count: AudienceCount = 6
+     presentation_title: str = Field(min_length=1, max_length=200)
+     topic_interest: Literal[0.25, 0.5, 0.75] = 0.5
+     prior_knowledge: Literal[0.25, 0.5, 0.75] = 0.5
+     seed: int | None = Field(default=None, ge=0, le=2_147_483_647)
++    audience_layout: list[AudiencePlacement] | None = None
+ 
+     @field_validator("presentation_title")
+     @classmethod
+@@ -589,6 +604,7 @@ class UpdateRequestMetadata(StrictModel):
+ 
+ class SmartStartResponseV2(StrictModel):
+     independent_reactions: bool = False
++    supports_quiet_evidence: bool = False
+     api_version: Literal["2.0"] = "2.0"
+     session_id: UUID
+     session_token: str = Field(min_length=32)
+@@ -597,7 +613,7 @@ class SmartStartResponseV2(StrictModel):
+     initial_evc_state: AudienceState
+     topic_interest: float
+     prior_knowledge: float
+-    audiences: list[AudienceSnapshot] = Field(min_length=6, max_length=6)
++    audiences: list[AudienceSnapshot] = Field(min_length=6, max_length=10)
+     step: Literal[0] = 0
+     expires_in_s: int = Field(gt=0)
+     slide_count: int = Field(ge=0)
+@@ -617,7 +633,7 @@ class SessionResponseV2(StrictModel):
+     session_id: UUID
+     presentation_title: str
+     evc_state: AudienceState
+-    audiences: list[AudienceSnapshot] = Field(min_length=6, max_length=6)
++    audiences: list[AudienceSnapshot] = Field(min_length=6, max_length=10)
+     step: int = Field(ge=0)
+     created_at: datetime
+     updated_at: datetime
+@@ -651,7 +667,7 @@ class EVCUpdateResponseV2(StrictModel):
+     delta: StateDeltaBreakdown
+     evc_state: AudienceState
+     behavior: BehaviorCommand | None
+-    audiences: list[AudienceDecision] = Field(min_length=6, max_length=6)
++    audiences: list[AudienceDecision] = Field(min_length=6, max_length=10)
+     commands: list[UnityCommand]
+     warnings: list[str] = Field(default_factory=list)
+     no_op_reason: str | None = Field(default=None, max_length=128)
+diff --git a/sushi-fast/odi/EVC/session_store.py b/sushi-fast/odi/EVC/session_store.py
+index 8fc7bb4..9712aaf 100644
+--- a/sushi-fast/odi/EVC/session_store.py
++++ b/sushi-fast/odi/EVC/session_store.py
+@@ -86,6 +86,7 @@ class SessionRecord:
+     qa_lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
+     qa_answers: dict[int, dict] = field(default_factory=dict)
+     report_segments: list[ReportSegmentRecord] = field(default_factory=list)
++    sustained_silence_seconds: float = 0.0
+     report_generation_status: Literal[
+         "not_started", "generating", "ready", "failed"
+     ] = "not_started"
+@@ -132,7 +133,7 @@ class SessionStore:
+                 raise SessionCapacityError("maximum active EVC session count reached")
+ 
+             seed = options.seed if options.seed is not None else secrets.randbits(31)
+-            rngs = create_agent_rngs(seed)
++            rngs = create_agent_rngs(seed, options.audience_count)
+             audiences = initialize_audiences(options, seed, rngs=rngs)
+             raw_token = secrets.token_urlsafe(32)
+             now = datetime.now(timezone.utc)
+diff --git a/sushi-fast/odi/EVC/state_engine.py b/sushi-fast/odi/EVC/state_engine.py
+index 848a1b0..38edc46 100644
+--- a/sushi-fast/odi/EVC/state_engine.py
++++ b/sushi-fast/odi/EVC/state_engine.py
+@@ -10,6 +10,7 @@ from .schema import (
+     ChannelPreference,
+     MtDtEvaluation,
+     SmartStartOptions,
++    SpeechMetrics,
+     StateDeltaBreakdown,
+     StateSensitivity,
+     clamp,
+@@ -23,6 +24,10 @@ AUDIENCE_LAYOUT = (
+     ("audience_04", "middle", "right"),
+     ("audience_05", "rear", "left"),
+     ("audience_06", "rear", "right"),
++    ("audience_07", "extra_1", "left"),
++    ("audience_08", "extra_1", "right"),
++    ("audience_09", "extra_2", "left"),
++    ("audience_10", "extra_2", "right"),
+ )
+ 
+ 
+@@ -31,19 +36,32 @@ def derive_agent_seed(session_seed: int, agent_id: str) -> int:
+     return int.from_bytes(digest[:8], byteorder="big", signed=False)
+ 
+ 
+-def create_agent_rngs(session_seed: int) -> dict[str, random.Random]:
++def create_agent_rngs(session_seed: int, count: int = 6) -> dict[str, random.Random]:
+     return {
+         agent_id: random.Random(derive_agent_seed(session_seed, agent_id))
+-        for agent_id, _, _ in AUDIENCE_LAYOUT
++        for agent_id, _, _ in AUDIENCE_LAYOUT[:count]
+     }
+ 
+ 
+-def choose_laptop_agents(session_seed: int) -> set[str]:
++def choose_laptop_agents(session_seed: int, count: int) -> set[str]:
+     session_rng = random.Random(session_seed)
+-    return {
++    seats = {
+         session_rng.choice([f"audience_{index:02d}" for index in range(1, 5)]),
+         session_rng.choice(["audience_05", "audience_06"]),
+     }
++    if count == 10:
++        seats.update(session_rng.sample([entry[0] for entry in AUDIENCE_LAYOUT[6:]], 2))
++    return seats
++
++
++# Kang et al. (2014), Table 3, doi:10.1109/TAFFC.2013.2297104. Criticism on 0–6:
++# mean 1.69, SD 2.09 across four deliberately varied talks. Fit a discrete
++# maximum-entropy distribution to those moments, interpolate within score
++# bins at the ten decile midpoints, and map to the profile's [.25, .75] range.
++# The fitted proportions for scores 0–1, 2–3, and 4–6 are .628, .152, .221.
++STUDY_CRITICAL_BIAS_DECILES = (.258, .274, .290, .305, .321, .361, .410, .502, .625, .715)
++STUDY_MEDIAN_CRITICAL_BIAS = .341
++CONTENT_WEIGHT_IN_VALENCE = .55
+ 
+ 
+ def initialize_audiences(
+@@ -51,17 +69,33 @@ def initialize_audiences(
+     seed: int,
+     rngs: dict[str, random.Random] | None = None,
+ ) -> list[AudienceRuntimeState]:
+-    agent_rngs = rngs if rngs is not None else create_agent_rngs(seed)
+-    expected_ids = {agent_id for agent_id, _, _ in AUDIENCE_LAYOUT}
++    count = options.audience_count
++    layout = AUDIENCE_LAYOUT[:count]
++    agent_rngs = rngs if rngs is not None else create_agent_rngs(seed, count)
++    expected_ids = {agent_id for agent_id, _, _ in layout}
+     if set(agent_rngs) != expected_ids:
+-        raise ValueError("agent RNG map must contain exactly audience_01 through audience_06")
++        raise ValueError(f"agent RNG map must contain exactly audience_01 through audience_{count:02d}")
+ 
+-    laptop_agents = choose_laptop_agents(seed)
+-    interests = distribute_population_trait(options.topic_interest, seed, "topic_interest")
+-    knowledge = distribute_population_trait(options.prior_knowledge, seed, "prior_knowledge")
++    laptop_agents = choose_laptop_agents(seed, count)
++    placements = options.audience_layout
++    if placements is not None:
++        if (len(placements) != count or {item.agent_id for item in placements} != expected_ids or
++                {(item.row, item.seat) for item in placements} != {(row, seat) for _, row, seat in layout}):
++            raise ValueError('audience_layout must assign each listener to one distinct room seat')
++        by_id = {item.agent_id: item for item in placements}
++        layout = tuple((actor, by_id[actor].row, by_id[actor].seat) for actor, _, _ in layout)
++        laptop_agents = {item.agent_id for item in placements if item.has_laptop}
++    if count == 10:
++        interests, knowledge = study_population_traits(options.topic_interest, options.prior_knowledge, seed)
++        bias_rng = random.Random(derive_agent_seed(seed, "study-critical-bias-v1"))
++        study_biases = bias_rng.sample(STUDY_CRITICAL_BIAS_DECILES, count)
++    else:
++        interests = distribute_population_trait(options.topic_interest, seed, "topic_interest")
++        knowledge = distribute_population_trait(options.prior_knowledge, seed, "prior_knowledge")
++        study_biases = None
+     audiences: list[AudienceRuntimeState] = []
+ 
+-    for index, (agent_id, row, seat) in enumerate(AUDIENCE_LAYOUT):
++    for index, (agent_id, row, seat) in enumerate(layout):
+         rng = agent_rngs[agent_id]
+         # Preserve the independent behavioral-trait RNG sequence for an existing seed.
+         rng.uniform(-0.05, 0.05)
+@@ -73,15 +107,18 @@ def initialize_audiences(
+         face = face_raw / channel_total
+         body = body_raw / channel_total
+         gaze_head = 1.0 - face - body
++        responsiveness = rng.uniform(0.40, 0.75)
++        expressivity = rng.uniform(0.30, 0.70)
++        critical_bias = rng.uniform(0.25, 0.75)
+         profile = AudienceProfile(
+             row=row,
+             seat=seat,
+             has_laptop=agent_id in laptop_agents,
+             topic_interest=interests[index],
+             prior_knowledge=knowledge[index],
+-            responsiveness=rng.uniform(0.40, 0.75),
+-            expressivity=rng.uniform(0.30, 0.70),
+-            critical_bias=rng.uniform(0.25, 0.75),
++            responsiveness=responsiveness,
++            expressivity=expressivity,
++            critical_bias=study_biases[index] if study_biases is not None else critical_bias,
+             channel_preference=ChannelPreference(
+                 Face=face,
+                 Body=body,
+@@ -122,6 +159,24 @@ def distribute_population_trait(mean: float, seed: int, trait: str) -> list[floa
+     return values
+ 
+ 
++def study_population_traits(interest: float, knowledge: float, seed: int) -> tuple[list[float], list[float]]:
++    """Centered two-dimensional Latin hypercube with low rank correlation."""
++    rng = random.Random(derive_agent_seed(seed, "study-profile-v1"))
++    strata = list(range(10))
++    interest_ranks = rng.sample(strata, 10)
++    # Minimize |Spearman rho|. Both marginals have the same fixed rank variance.
++    knowledge_ranks = min(
++        (rng.sample(strata, 10) for _ in range(32)),
++        key=lambda ranks: abs(sum((i - 4.5) * (k - 4.5) for i, k in zip(interest_ranks, ranks))),
++    )
++
++    def values(center, ranks):
++        half_width = min(0.20, center, 1.0 - center)
++        return [center + half_width * (2 * (rank + 0.5) / 10 - 1) for rank in ranks]
++
++    return values(interest, interest_ranks), values(knowledge, knowledge_ranks)
++
++
+ 
+ def aggregate_state(audiences: list[AudienceRuntimeState]) -> AudienceState:
+     if not audiences:
+@@ -135,14 +190,19 @@ def aggregate_state(audiences: list[AudienceRuntimeState]) -> AudienceState:
+ 
+ 
+ def compute_state_delta(evaluation: MtDtEvaluation) -> StateDeltaBreakdown:
+-    org = evaluation.content.organization
+-    sup = evaluation.content.supporting_material
+-    msg = evaluation.content.central_message
+-    cer = evaluation.content.cer_validity
+-    lang = evaluation.delivery.language_clarity
+-    vocal = evaluation.delivery.vocal_delivery
+-    gaze = evaluation.delivery.gaze_delivery
+-    align = evaluation.delivery.slide_speech_alignment
++    missing = set(evaluation.missing_inputs)
++
++    def assessable_score(scores, field: str) -> float:
++        return 0.0 if field in missing else getattr(scores, field)
++
++    org = assessable_score(evaluation.content, "organization")
++    sup = assessable_score(evaluation.content, "supporting_material")
++    msg = assessable_score(evaluation.content, "central_message")
++    cer = assessable_score(evaluation.content, "cer_validity")
++    lang = assessable_score(evaluation.delivery, "language_clarity")
++    vocal = assessable_score(evaluation.delivery, "vocal_delivery")
++    gaze = assessable_score(evaluation.delivery, "gaze_delivery")
++    align = assessable_score(evaluation.delivery, "slide_speech_alignment")
+ 
+     content = AudienceState(
+         E=clamp(0.50 * org + 0.50 * msg),
+@@ -156,12 +216,36 @@ def compute_state_delta(evaluation: MtDtEvaluation) -> StateDeltaBreakdown:
+     )
+     common = AudienceState(
+         E=0.45 * content.E + 0.55 * delivery.E,
+-        V=0.55 * content.V + 0.45 * delivery.V,
++        V=CONTENT_WEIGHT_IN_VALENCE * content.V + 0.45 * delivery.V,
+         C=0.50 * content.C + 0.50 * delivery.C,
+     )
+     return StateDeltaBreakdown(content=content, delivery=delivery, common=common)
+ 
+ 
++def compute_study_speech_delta(
++    evaluation: MtDtEvaluation, metrics: SpeechMetrics,
++) -> StateDeltaBreakdown:
++    # An eight-second window often starts or ends mid-thought. Treat uncertain
++    # negative LLM judgments as weak evidence, while preserving measured delivery.
++    confidence = min(evaluation.confidence, metrics.avg_confidence)
++    negative_weight = 0.8 * (0.55 + 0.45 * confidence)
++    if metrics.word_count < 10 or "complete_sentence" in evaluation.missing_inputs:
++        negative_weight *= 0.75
++
++    def soften(value: float) -> float:
++        return value * negative_weight if value < 0 else value
++
++    content = evaluation.content.model_copy(update={
++        field: soften(value)
++        for field, value in evaluation.content.model_dump().items()
++    })
++    delivery = evaluation.delivery.model_copy(update={
++        field: soften(getattr(evaluation.delivery, field))
++        for field in ("language_clarity", "slide_speech_alignment")
++    })
++    return compute_state_delta(evaluation.model_copy(update={"content": content, "delivery": delivery}))
++
++
+ def negative_change_sensitivity(setting: float) -> float:
+     if setting == 0.25:
+         return 1.20
+@@ -184,6 +268,10 @@ def update_audience_state(
+     delta: AudienceState,
+     topic_interest: float,
+     prior_knowledge: float,
++    *,
++    study_population: bool = False,
++    speech_duration_s: float | None = None,
++    content_valence: float = 0.0,
+ ) -> tuple[AudienceState, StateSensitivity]:
+     interest = agent.profile.topic_interest
+     knowledge = agent.profile.prior_knowledge
+@@ -195,6 +283,33 @@ def update_audience_state(
+            else negative_change_sensitivity(prior_knowledge)) if delta.C < 0 else 1.0,
+     )
+     previous = agent.state
++    if study_population and interest is not None and knowledge is not None:
++        # Preserve the original 35% gain over eight seconds of speech. With
++        # shorter segments, compose retention over time instead of per request.
++        retention = .65 if not speech_duration_s else .65 ** (speech_duration_s / 8.0)
++        gain = 1.0 - retention
++        # Retain context while allowing a later segment to reverse an earlier impression.
++        # C is a changing state, while the knowledge prior is fixed across segments.
++        engagement_target = clamp(2 * interest - 1 + sensitivity.E * delta.E)
++        engagement = retention * previous.E + gain * engagement_target
++        # A single dip should not erase comprehension. Use the recent attention
++        # state, then discount new positive evidence and apply a bounded cost.
++        recent_attention = retention * previous.E + gain * engagement
++        attention_loss = max(0.0, (-recent_attention - .25) / .75)
++        clarity_evidence = sensitivity.C * delta.C
++        clarity_evidence -= max(0.0, clarity_evidence) * .40 * attention_loss
++        clarity_target = clamp(2 * knowledge - 1 + clarity_evidence - .24 * attention_loss)
++        # A more critical listener discounts favorable content evidence and
++        # gives unfavorable evidence more weight. With no content evidence,
++        # there is no disposition adjustment to delivery or silence.
++        content_weight = CONTENT_WEIGHT_IN_VALENCE * abs(content_valence)
++        skepticism = 2.0 * (agent.profile.critical_bias - STUDY_MEDIAN_CRITICAL_BIAS)
++        valence_target = clamp(.8 * (delta.V - skepticism * content_weight))
++        return AudienceState(
++            E=engagement,
++            V=retention * previous.V + gain * valence_target,
++            C=retention * previous.C + gain * clarity_target,
++        ), sensitivity
+     return AudienceState(
+         E=previous.E + sensitivity.E * delta.E,
+         V=previous.V + delta.V,
+diff --git a/sushi-fast/odi/EVC/tests/test_behavior_candidates.py b/sushi-fast/odi/EVC/tests/test_behavior_candidates.py
+index 9423121..cac197f 100644
+--- a/sushi-fast/odi/EVC/tests/test_behavior_candidates.py
++++ b/sushi-fast/odi/EVC/tests/test_behavior_candidates.py
+@@ -57,6 +57,7 @@ def candidates(
+     *,
+     word_count: int = 10,
+     now_s: float = 1.0,
++    comprehension_nod_during_speech: bool = False,
+ ):
+     return build_candidate_set(
+         agent=target,
+@@ -66,6 +67,7 @@ def candidates(
+         current_slide_text="",
+         delta=AudienceState(E=0.0, V=0.0, C=0.0),
+         now_s=now_s,
++        comprehension_nod_during_speech=comprehension_nod_during_speech,
+     )
+ 
+ 
+@@ -121,6 +123,21 @@ def test_composite_clip_conditions_route_to_explicit_parent_groups() -> None:
+     assert all(clip.parent_group == "Evaluative Monitoring" for clip in result.core)
+ 
+ 
++def test_clear_mid_speech_can_use_comprehension_nod_with_state_and_cooldown_gates() -> None:
++    target = agent(AudienceState(E=0.1, V=0.2, C=0.7))
++    live = SegmentContext(utterance_position="during_speech", client_time_s=1.0)
++    quiet = SegmentContext(utterance_position="silence_or_pause", client_time_s=1.0)
++    nod = "CT_01.comprehension_nod"
++    assert nod not in {clip.variation_id for clip in candidates(target, live).core}
++    assert nod in {clip.variation_id for clip in candidates(
++        target, live, comprehension_nod_during_speech=True).core}
++    assert nod not in {clip.variation_id for clip in candidates(
++        target, quiet, comprehension_nod_during_speech=True).core}
++    target.cooldowns[nod] = 0.0
++    assert nod not in {clip.variation_id for clip in candidates(
++        target, live, comprehension_nod_during_speech=True).core}
++
++
+ def test_action_candidates_apply_event_state_and_scene_gates() -> None:
+     laptop = agent(AudienceState(E=0.5, V=0.0, C=-0.8), has_laptop=True)
+     result = candidates(
+diff --git a/sushi-fast/odi/EVC/tests/test_behavior_selection.py b/sushi-fast/odi/EVC/tests/test_behavior_selection.py
+index 82e5b19..aedc395 100644
+--- a/sushi-fast/odi/EVC/tests/test_behavior_selection.py
++++ b/sushi-fast/odi/EVC/tests/test_behavior_selection.py
+@@ -8,7 +8,7 @@ from odi.EVC.behavior_engine import (
+     commit_selection,
+     limit_synchronized_core_choice,
+     limit_synchronized_action_choice,
+-    preference_score,
++    critical_preference,
+     sample_categorical,
+     score_core_candidate,
+     select_behaviors,
+@@ -113,17 +113,32 @@ def test_commit_updates_only_actual_choices_and_enforces_bounded_history() -> No
+ def test_critical_bias_changes_only_critical_negative_preference() -> None:
+     low_bias = agent(AudienceState(E=0.2, V=-0.8, C=0.2), critical_bias=0.25)
+     high_bias = agent(AudienceState(E=0.2, V=-0.8, C=0.2), critical_bias=0.75)
+-    assert preference_score(high_bias, 0.5, critical=True) > preference_score(
+-        low_bias, 0.5, critical=True
++    assert critical_preference(high_bias, critical=True) > critical_preference(
++        low_bias, critical=True
+     )
+ 
+     positive_low = agent(AudienceState(E=0.2, V=0.8, C=0.2), critical_bias=0.25)
+     positive_high = agent(AudienceState(E=0.2, V=0.8, C=0.2), critical_bias=0.75)
+-    assert preference_score(positive_low, 0.5, critical=True) == preference_score(
+-        positive_high, 0.5, critical=True
++    assert critical_preference(positive_low, critical=True) == critical_preference(
++        positive_high, critical=True
+     )
+ 
+ 
++def test_playback_presets_do_not_change_candidate_scores_or_emission() -> None:
++    target = agent(AudienceState(E=0.8, V=0.2, C=0.3))
++    changed = target.model_copy(update={"profile": target.profile.model_copy(update={
++        "expressivity": 0.7, "responsiveness": 0.4,
++    })})
++    for state, position in ((target.state, "utterance_boundary"),
++                            (AudienceState(E=-0.8, V=-0.8, C=-0.8), "silence_or_pause")):
++        target.state = changed.state = state
++        context = SegmentContext(utterance_position=position, client_time_s=50.0)
++        candidates = candidate_set(target, context)
++        for seed in range(10):
++            assert select_behaviors(target, candidates, random.Random(seed)) == select_behaviors(
++                changed, candidates, random.Random(seed))
++
++
+ def test_selection_returns_at_most_one_action_overlay() -> None:
+     target = agent(AudienceState(E=-0.8, V=-0.8, C=-0.8))
+     target.consecutive_low_engagement = 2
+diff --git a/sushi-fast/odi/EVC/tests/test_e2e_scenarios.py b/sushi-fast/odi/EVC/tests/test_e2e_scenarios.py
+index 7208607..7cca8c4 100644
+--- a/sushi-fast/odi/EVC/tests/test_e2e_scenarios.py
++++ b/sushi-fast/odi/EVC/tests/test_e2e_scenarios.py
+@@ -105,9 +105,9 @@ def speech_metrics(word_count: int = 10) -> SpeechMetrics:
+         ),
+         (
+             "ACT_05.seat_adjust",
+-            AudienceState(E=0.0, V=0.0, C=0.0),
++            AudienceState(E=-0.8, V=0.0, C=-0.8),
+             "silence_or_pause",
+-            EventSignals(long_static_posture=1.0),
++            EventSignals(repeated_disengagement=1.0),
+             False,
+             "audience_01",
+             "front",
+@@ -115,9 +115,9 @@ def speech_metrics(word_count: int = 10) -> SpeechMetrics:
+         ),
+         (
+             "ACT_06.small_stretch",
+-            AudienceState(E=0.0, V=0.0, C=0.0),
++            AudienceState(E=-0.8, V=0.0, C=-0.8),
+             "silence_or_pause",
+-            EventSignals(long_static_posture=1.0),
++            EventSignals(repeated_disengagement=1.0),
+             False,
+             "audience_01",
+             "front",
+@@ -125,9 +125,9 @@ def speech_metrics(word_count: int = 10) -> SpeechMetrics:
+         ),
+         (
+             "ACT_07.self_contact",
+-            AudienceState(E=0.0, V=-0.8, C=0.0),
++            AudienceState(E=-0.8, V=0.0, C=-0.8),
+             "utterance_boundary",
+-            EventSignals(tension=1.0),
++            EventSignals(repeated_disengagement=1.0),
+             False,
+             "audience_01",
+             "front",
+@@ -172,8 +172,9 @@ def test_every_action_event_can_enter_its_valid_candidate_set(
+         catalog=load_clip_pool(),
+         speech_metrics=speech_metrics(word_count),
+         current_slide_text="",
+-        delta=AudienceState(E=0.0, V=-0.2 if expected == "ACT_07.self_contact" else 0.0, C=0.0),
++        delta=AudienceState(E=0.0, V=0.0, C=0.0),
+         now_s=1.0,
++        sustained_boredom=expected.split(".")[0] in {"ACT_05", "ACT_06", "ACT_07"},
+     )
+     assert expected in {clip.variation_id for clip in result.actions}
+ 
+diff --git a/sushi-fast/odi/EVC/tests/test_evaluation.py b/sushi-fast/odi/EVC/tests/test_evaluation.py
+index c8a2a53..af06086 100644
+--- a/sushi-fast/odi/EVC/tests/test_evaluation.py
++++ b/sushi-fast/odi/EVC/tests/test_evaluation.py
+@@ -3,6 +3,7 @@ import asyncio
+ from odi.EVC.evaluation import (
+     EvaluationProviderError,
+     compute_speech_metrics,
++    compute_vocal_delivery_score,
+     evaluate_presentation_segment,
+ )
+ from odi.EVC.schema import (
+@@ -81,19 +82,28 @@ def test_evaluation_assembles_provider_audio_and_missing_inputs() -> None:
+             retries=0,
+         )
+         assert evaluation.delivery.language_clarity == 0.6
+-        assert evaluation.delivery.vocal_delivery == metrics.vocal_delivery_score
++        assert evaluation.delivery.vocal_delivery == metrics.vocal_delivery_score == 0.0
+         assert evaluation.delivery.gaze_delivery == 0.0
+         assert evaluation.delivery.slide_speech_alignment == 0.0
+         assert set(evaluation.missing_inputs) >= {
+             "gaze_delivery_score",
+             "slide_context",
+             "low_stt_confidence",
++            "vocal_delivery",
+         }
+         assert warnings == ["low_stt_confidence"]
+ 
+     asyncio.run(scenario())
+ 
+ 
++def test_vocal_delivery_uses_recognition_confidence_only_for_eligibility() -> None:
++    features = dict(speech_rate_wps=2.0, pause_total_s=0.8, filler_count=1,
++                    repeated_word_count=0, duration_s=8.0, word_count=16)
++    assert compute_vocal_delivery_score(avg_confidence=0.65, **features) == compute_vocal_delivery_score(
++        avg_confidence=0.97, **features)
++    assert compute_vocal_delivery_score(avg_confidence=0.49, **features) == 0.0
++
++
+ def test_evaluation_provider_retries_without_creating_state_or_behavior() -> None:
+     class FlakyProvider:
+         def __init__(self) -> None:
+diff --git a/sushi-fast/odi/EVC/tests/test_reaction_scheduler.py b/sushi-fast/odi/EVC/tests/test_reaction_scheduler.py
+index 819aaa0..a035402 100644
+--- a/sushi-fast/odi/EVC/tests/test_reaction_scheduler.py
++++ b/sushi-fast/odi/EVC/tests/test_reaction_scheduler.py
+@@ -32,6 +32,72 @@ def tick(s, now, session=None):
+     return s.tick(session or uuid4(), ReactionRequest(request_id=uuid4(), client_time_s=now))
+ 
+ 
++def test_study_speech_evidence_advances_listeners_without_reapplying_it():
++    seed = 42
++    options = SmartStartOptions(presentation_title="Fast evidence", seed=seed, audience_count=10)
++    s = AudienceReactionScheduler(initialize_audiences(options, seed), seed, .5, .5)
++    tick(s, 30)
++    for index, listener in enumerate(s.listeners.values()):
++        listener.next_at = 34 + index * .1
++
++    s.publish(evidence(1, context=SegmentContext(client_time_s=24)))
++    responses = [tick(s, 30 + index * .25) for index in range(10)]
++    assert all(len(response.audiences) == 1 for response in responses)
++    assert len({response.audiences[0].agent_id for response in responses}) == 10
++    assert all(response.study_decision.evidence_steps == [1] for response in responses)
++
++    s.publish(evidence(1))
++    response = tick(s, 40)
++    assert not response.audiences and not response.commands
++
++
++@pytest.mark.parametrize("clear,elapsed,first_is_eligible", [(True, .25, True), (False, .25, False), (True, 2, False)])
++def test_recent_clear_speech_prioritizes_an_eligible_listener(clear, elapsed, first_is_eligible):
++    class LiveScheduler(AudienceReactionScheduler):
++        ENABLE_COMPREHENSION_NOD_DURING_SPEECH = True
++        WEIGHT_STUDY_EVIDENCE_BY_DURATION = True
++
++    options = SmartStartOptions(presentation_title="Live evidence", seed=42, audience_count=10)
++    s = LiveScheduler(initialize_audiences(options, 42), 42, .5, .5)
++    tick(s, 5)
++    listeners = list(s.listeners.values())
++    for i, listener in enumerate(listeners):
++        listener.next_at = 6 + i
++        listener.agent.state = AudienceState(E=0, V=0, C=0)
++    eligible = listeners[-1]
++    eligible.agent.state = AudienceState(E=0, V=0, C=.8)
++    s.publish(replace(evidence(1, context=SegmentContext(client_time_s=5-elapsed)), clear_speech=clear))
++    decision = tick(s, 5).audiences[0]
++    assert (decision.agent_id == eligible.agent.agent_id) is first_is_eligible
++
++
++@pytest.mark.parametrize("seed", [7, 42, 1858806722])
++def test_long_silence_can_select_closed_posture_from_evc(seed):
++    options = SmartStartOptions(presentation_title="Measured silence", seed=seed, audience_count=10)
++    s = AudienceReactionScheduler(initialize_audiences(options, seed), seed, .5, .5)
++    closed = []
++    for frame in range(4 * 33):
++        now = frame / 4
++        if now in (8, 16, 24, 32):
++            quiet_seconds = 4 if now == 8 else 8  # The first chunk includes the grace period.
++            sample = evidence(int(now // 8), context=SegmentContext(
++                client_time_s=now, utterance_position="silence_or_pause"))
++            s.publish(replace(sample, is_quiet=True,
++                delta=AudienceState(E=-.012 * quiet_seconds, V=-.006 * quiet_seconds, C=-.005 * quiet_seconds),
++                metrics=sample.metrics.model_copy(update={"duration_s": quiet_seconds, "word_count": 0})))
++        response = tick(s, now)
++        for command in response.commands:
++            if command.layer == "Body" and command.selected_variation_id == "EM_07.closed_posture_negative":
++                closed.append((now, command.agent_id))
++                assert response.audiences[0].state.E <= -.24
++                assert response.audiences[0].state.V <= -.045
++                assert response.study_decision.trigger_threshold["quiet_evidence_seconds"] >= 11.5
++    assert closed
++    assert 20 <= min(now for now, _ in closed) < 30
++    assert sum(listener.current_core == "EM_07.closed_posture_negative"
++               for listener in s.listeners.values()) <= 2
++
++
+ def test_independent_clocks_vary_across_listeners_and_cycles():
+     s = scheduler()
+     times = defaultdict(list)
+@@ -49,6 +115,49 @@ def test_independent_clocks_vary_across_listeners_and_cycles():
+         assert len({round(b - a, 2) for a, b in zip(t, t[1:])}) >= 2
+ 
+ 
++def test_boredom_actions_need_sustained_low_engagement_and_clarity(monkeypatch):
++    import odi.EVC.reaction_scheduler as module
++    from odi.EVC.behavior_engine import BOREDOM_ACTIONS, SelectionResult
++
++    s = scheduler()
++    listener, peer = list(s.listeners.values())[:2]
++    candidates_seen = []
++
++    def choose_boredom(agent, candidates, rng):
++        eligible = [clip for clip in candidates.actions if clip.behavior_id in BOREDOM_ACTIONS]
++        candidates_seen.append({clip.behavior_id for clip in eligible})
++        action = (BehaviorChoice(behavior_id=eligible[0].behavior_id,
++            variation_id=eligible[0].variation_id, probability=1) if eligible else None)
++        return SelectionResult(None, None, None, action, None, {})
++
++    monkeypatch.setattr(module, "select_behaviors", choose_boredom)
++    sensitivity = update_audience_state(listener.agent, evidence(1).delta, .5, .5)[1]
++
++    def evaluate(target, step, end, *, quiet=False, position="utterance_boundary", e=-.75, c=-.75):
++        sample = evidence(step, context=SegmentContext(client_time_s=end, utterance_position=position))
++        target.pending.append(replace(sample, is_quiet=quiet))
++        monkeypatch.setattr(module, "update_audience_state",
++            lambda *_args, **_kwargs: (AudienceState(E=e, V=0, C=c), sensitivity))
++        return s._evaluate(target, end)
++
++    assert not evaluate(listener, 1, 10, e=.55)[1]
++    assert not evaluate(listener, 2, 14)[1]
++    assert not evaluate(listener, 3, 18, quiet=True)[1]
++    assert not evaluate(listener, 4, 18)[1]
++    assert not evaluate(listener, 5, 22, position="during_speech")[1]
++    s.last_evaluation_end = 25.5
++    assert not evaluate(listener, 6, 26)[1]
++    _, commands, log = evaluate(listener, 7, 27)
++    assert candidates_seen[-1] == BOREDOM_ACTIONS
++    assert commands[0].selected_behavior_id in BOREDOM_ACTIONS
++    assert log.trigger_threshold["boredom_observed_sec"] == 13
++
++    for step, end in enumerate((28, 32, 36), 1):
++        assert not evaluate(peer, step, end)[1]  # Room cooldown.
++    assert not evaluate(listener, 8, 37, c=.2)[1]
++    assert listener.boredom_samples == 0
++
++
+ def test_retry_silence_and_provider_stall_do_not_reapply_evidence_or_burst():
+     s = scheduler()
+     originals = {k: l.agent.model_copy(deep=True) for k, l in s.listeners.items()}
+@@ -58,6 +167,7 @@ def test_retry_silence_and_provider_stall_do_not_reapply_evidence_or_burst():
+     request = ReactionRequest(request_id=uuid4(), client_time_s=100)
+     response = s.tick(session, request)
+     assert len(response.audiences) == 1
++    assert response.study_decision.evidence_steps == [1]
+     assert s.tick(session, request) == response
+     assert tick(s, 100).audiences == []
+     for i in range(1, 120):
+@@ -77,11 +187,40 @@ def test_multiple_unseen_deltas_are_applied_in_order_once():
+         s.publish(fact)
+         for agent in expected.values():
+             agent.state, _ = update_audience_state(agent, fact.delta, .5, .5)
+-    for i in range(80):
+-        tick(s, i * .25)
++    decisions = [tick(s, i * .25).study_decision for i in range(80)]
++    assert [d.evidence_steps for d in decisions if d] == [[1, 2, 3, 4]] * 6
+     assert {k: l.agent.state for k, l in s.listeners.items()} == {k: a.state for k, a in expected.items()}
+ 
+ 
++def test_clarity_recovery_uses_one_variant_per_episode_and_room_cooldown():
++    opts = SmartStartOptions(presentation_title="Recovery", seed=42, audience_count=10)
++    s = AudienceReactionScheduler(initialize_audiences(opts, 42), 42, .5, .5)
++    first, second = list(s.listeners.values())[:2]
++    for listener in (first, second):
++        listener.agent.profile.prior_knowledge = .5
++        listener.agent.profile.topic_interest = .5
++        listener.agent.state = AudienceState(E=0, V=0, C=0)
++    def evaluate(listener, step, time, clarity, position="utterance_boundary"):
++        listener.pending.append(replace(evidence(step, context=SegmentContext(
++            client_time_s=time, utterance_position=position)), delta=AudienceState(E=.1, V=0, C=clarity)))
++        _, commands, study = s._evaluate(listener, time)
++        return [command for command in commands if command.selected_behavior_id == "CT_04"], study
++
++    for listener in (first, second):
++        assert not evaluate(listener, 1, 4, -1)[0]
++        assert not evaluate(listener, 2, 8, -1)[0]
++    assert not evaluate(first, 3, 10, 1, "during_speech")[0]
++    commands, decision = evaluate(first, 4, 12, 1)
++    assert len(commands) == 1
++    assert commands[0].layer == "Body"
++    assert commands[0].selected_variation_id in ("CT_04.clarity_recovery_01", "CT_04.clarity_recovery_02")
++    assert decision.input_feature_code == "clarity_recovery"
++    assert not evaluate(second, 3, 13, 1)[0]
++    assert not evaluate(first, 5, 14, .9)[0]
++    assert len(evaluate(second, 4, 20, .9)[0]) == 1
++    assert not evaluate(first, 6, 45, .9)[0]
++
++
+ def test_selection_failure_rolls_back_consumption_and_random_state(monkeypatch):
+     import odi.EVC.reaction_scheduler as module
+     s = scheduler()
+@@ -106,17 +245,44 @@ def test_small_changes_hold_core_but_large_changes_can_interrupt(monkeypatch):
+     listener = next(iter(s.listeners.values()))
+     listener.current_core = "BL_03.quiet_stable_posture"
+     listener.core_state = listener.agent.state.model_copy()
+-    listener.last_core_at = 10
+     choice = BehaviorChoice(behavior_id="BL_01", variation_id="BL_01.neutral_listening", probability=1)
+     monkeypatch.setattr(module, "select_behaviors", lambda *args: SelectionResult(None, None, choice, None, None, {}))
+     listener.pending.append(evidence(1, .01))
+-    decision, commands = s._evaluate(listener, 11)
++    decision, commands, log = s._evaluate(listener, 11)
+     assert decision.core_behavior is None
+     assert not commands
+-    listener.pending.append(evidence(2, -.6))
+-    decision, commands = s._evaluate(listener, 12)
++    assert log.mapping_rule_id == ["state_change_below_threshold"]
++    assert log.trigger_threshold["core_change_min"] == .12
++    listener.pending.append(evidence(2, .01))
++    decision, commands, _ = s._evaluate(listener, 60)
++    assert decision.core_behavior is None and not commands
++    listener.pending.append(evidence(3, -.6))
++    decision, commands, log = s._evaluate(listener, 61)
+     assert decision.core_behavior == choice
+     assert commands  # No wait for a previous clip duration/max-hold timer.
++    assert log.mapping_rule_id == [choice.variation_id]
++
++
++def test_transient_uses_new_evidence_once_without_replacing_the_held_core(monkeypatch):
++    import odi.EVC.reaction_scheduler as module
++    from odi.EVC.behavior_engine import SelectionResult
++    s = scheduler()
++    listener, peer = list(s.listeners.values())[:2]
++    held = "BL_03.quiet_stable_posture"
++    listener.current_core = held
++    listener.core_state = listener.agent.state.model_copy()
++    choice = BehaviorChoice(behavior_id="AL_01", variation_id="AL_01.agreement_nod", probability=1)
++    monkeypatch.setattr(module, "select_behaviors", lambda *args: SelectionResult(None, None, choice, None, None, {}))
++    listener.pending.append(evidence(1, .02))
++    _, commands, _ = s._evaluate(listener, 10)
++    assert commands and listener.current_core == held
++    peer.pending.append(evidence(1, .02))
++    _, commands, _ = s._evaluate(peer, 10.5)
++    assert not commands
++    listener.pending.append(evidence(2, .01))
++    decision, commands, _ = s._evaluate(listener, 30)
++    assert not commands and decision.no_op_reason == "transient_repeat_suppressed"
++    assert listener.current_core == held
+ 
+ 
+ def test_side_conversation_is_atomic_rear_pair_and_partner_must_qualify(monkeypatch):
+@@ -131,12 +297,12 @@ def test_side_conversation_is_atomic_rear_pair_and_partner_must_qualify(monkeypa
+     fact = evidence(1, 0, SegmentContext(client_time_s=10, utterance_position="silence_or_pause",
+         event_signals=EventSignals(nearby_interaction=1)))
+     rear[0].pending.append(fact)
+-    _, commands = s._evaluate(rear[0], 10)
++    _, commands, _ = s._evaluate(rear[0], 10)
+     assert {c.agent_id for c in commands} == {l.agent.agent_id for l in rear}
+     assert len({c.sync_group for c in commands}) == 1
+     assert len({c.start_time for c in commands}) == 1
+     rear[0].pending.append(evidence(2, 0, fact.context))
+-    _, commands = s._evaluate(rear[0], 11)
++    _, commands, _ = s._evaluate(rear[0], 11)
+     assert not commands  # Partner cooldown also prevents unilateral repeat.
+ 
+ 
+diff --git a/sushi-fast/odi/EVC/tests/test_session_initialization.py b/sushi-fast/odi/EVC/tests/test_session_initialization.py
+index 332a299..8fe63fe 100644
+--- a/sushi-fast/odi/EVC/tests/test_session_initialization.py
++++ b/sushi-fast/odi/EVC/tests/test_session_initialization.py
+@@ -88,6 +88,75 @@ def test_rng_map_must_contain_exact_agent_ids() -> None:
+         initialize_audiences(options(), 1234, rngs=rngs)
+ 
+ 
++def test_ten_study_profiles_are_stratified_matched_and_nearly_orthogonal():
++    for seed in range(100):
++        common = dict(seed=seed, audience_count=10, independent_reactions=True)
++        a = initialize_audiences(SmartStartOptions(presentation_title="Topic A", **common), seed)
++        b = initialize_audiences(SmartStartOptions(presentation_title="Topic B", **common), seed)
++        assert [member.model_dump() for member in a] == [member.model_dump() for member in b]
++        assert [member.agent_id for member in a] == [f"audience_{i:02d}" for i in range(1, 11)]
++        assert len({(member.profile.row, member.profile.seat) for member in a}) == 10
++        assert sum(member.profile.has_laptop for member in a) == 4
++        interests = [member.profile.topic_interest for member in a]
++        knowledge = [member.profile.prior_knowledge for member in a]
++        for values in (interests, knowledge):
++            assert sorted(values) == pytest.approx([.32 + .04 * i for i in range(10)])
++            assert sum(values) / len(values) == pytest.approx(.5)
++        cross = sum((i - .5) * (k - .5) for i, k in zip(interests, knowledge))
++        assert abs(cross / sum((i - .5) ** 2 for i in interests)) < .15
++
++
++def test_ten_study_profiles_use_one_shared_evaluation_for_all_listeners(tmp_path, monkeypatch):
++    import importlib
++    from functools import partial
++    from uuid import UUID, uuid4
++    from fastapi import FastAPI
++    from httpx import ASGITransport, AsyncClient
++    from odi.EVC.pipeline import update_pipeline
++    from odi.EVC.schema import SegmentContext
++    from odi.EVC.tests.test_command_pipeline_api import STTProvider, EvaluationProvider
++    routes = importlib.import_module("odi.EVC.router")
++
++    async def scenario():
++        store = SessionStore()
++        monkeypatch.setattr(routes, "session_store", store)
++        monkeypatch.setattr(routes, "create_pipeline_session", partial(create_pipeline_session, store=store))
++        app = FastAPI()
++        app.include_router(routes.router)
++        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
++            root = "/xreal_rehear/evc"
++            started = await client.post(root + "/smart-start", data={
++                "presentation_title": "Ten-seat pilot", "audience_count": "10",
++                "seed": "42", "independent_reactions": "true",
++            })
++            assert started.status_code == 200, started.text
++            payload = started.json()
++            sid = UUID(payload["session_id"])
++            token = payload["session_token"]
++            assert len(payload["audiences"]) == 10
++            response = await update_pipeline(
++                session_id=sid, token=token, request_id=uuid4(), expected_step=0,
++                context=SegmentContext(client_time_s=8), audio_path=tmp_path / "unused.wav",
++                stt_provider=STTProvider(), evaluation_provider=EvaluationProvider(), store=store)
++            assert len(response.audiences) == 10 and not response.commands
++            assert len({entry.state.C for entry in response.audiences}) == 10
++            headers = {"X-EVC-Session-Token": token}
++            seen = set()
++            for tick in range(32):
++                reactions = await client.post(f"{root}/sessions/{sid}/reactions", headers=headers,
++                    json={"request_id": str(uuid4()), "client_time_s": 8 + tick * .5})
++                assert reactions.status_code == 200, reactions.text
++                reaction = reactions.json()
++                assert len(reaction["audiences"]) <= 1
++                for decision in reaction["audiences"]:
++                    assert reaction["study_decision"]["evidence_steps"] == [1]
++                    assert decision["agent_id"] not in seen
++                    seen.add(decision["agent_id"])
++            assert seen == {f"audience_{i:02d}" for i in range(1, 11)}
++
++    asyncio.run(scenario())
++
++
+ def test_session_store_auth_capacity_and_expiry() -> None:
+     async def scenario() -> None:
+         now = [100.0]
+diff --git a/sushi-fast/odi/EVC/tests/test_state_engine.py b/sushi-fast/odi/EVC/tests/test_state_engine.py
+index 291beae..a658cd1 100644
+--- a/sushi-fast/odi/EVC/tests/test_state_engine.py
++++ b/sushi-fast/odi/EVC/tests/test_state_engine.py
+@@ -8,8 +8,14 @@ from odi.EVC.schema import (
+     ContentScores,
+     DeliveryScores,
+     MtDtEvaluation,
++    SpeechMetrics,
++)
++from odi.EVC.state_engine import (
++    compute_state_delta,
++    compute_study_speech_delta,
++    individual_negative_sensitivity,
++    update_audience_state,
+ )
+-from odi.EVC.state_engine import compute_state_delta, update_audience_state, individual_negative_sensitivity
+ 
+ 
+ def evaluation(value: float) -> MtDtEvaluation:
+@@ -99,6 +105,26 @@ def test_final_agent_state_is_clamped_after_additive_update() -> None:
+     assert next_state == AudienceState(E=1.0, V=-1.0, C=1.0)
+ 
+ 
++def test_move_changes_neither_negative_evidence_weight_nor_missing_input_handling() -> None:
++    assessment = evaluation(0.0)
++    assessment.content = ContentScores(organization=0, supporting_material=-0.5,
++                                       central_message=0, cer_validity=-0.25)
++    metrics = SpeechMetrics(duration_s=8, word_count=20, speech_rate_wps=2.5,
++                            pause_count=0, pause_total_s=0, filler_count=0,
++                            repeated_word_count=0, avg_confidence=1, vocal_delivery_score=0)
++    for move in ("Orientation", "Purpose", "Results"):
++        scored = assessment.model_copy(update={"move": move})
++        assert compute_study_speech_delta(scored, metrics).content.V == pytest.approx(-0.6)
++
++        partial = scored.model_copy(update={"missing_inputs": ["supporting_material"]})
++        assert compute_state_delta(partial).content.V == pytest.approx(-0.25)
++        assert compute_study_speech_delta(partial, metrics).content.V == pytest.approx(-0.2)
++
++        missing = scored.model_copy(update={"missing_inputs": ["supporting_material", "cer_validity"]})
++        assert compute_state_delta(missing).content == AudienceState(E=0, V=0, C=0)
++        assert compute_study_speech_delta(missing, metrics).content == AudienceState(E=0, V=0, C=0)
++
++
+ def test_non_contract_setting_is_rejected() -> None:
+     with pytest.raises(ValueError):
+         update_audience_state(
+diff --git a/sushi-fast/odi/EVC/tests/test_study_engagement_clarity.py b/sushi-fast/odi/EVC/tests/test_study_engagement_clarity.py
+new file mode 100644
+index 0000000..d96ae40
+--- /dev/null
++++ b/sushi-fast/odi/EVC/tests/test_study_engagement_clarity.py
+@@ -0,0 +1,119 @@
++from odi.EVC.evaluation import empty_evaluation
++from odi.EVC.schema import AudienceState, SmartStartOptions, SpeechMetrics
++from odi.EVC.state_engine import (
++    STUDY_CRITICAL_BIAS_DECILES,
++    compute_state_delta,
++    compute_study_speech_delta,
++    initialize_audiences,
++    update_audience_state,
++)
++
++
++def test_study_critical_bias_distribution_is_distinct_and_seeded():
++    options = SmartStartOptions(presentation_title="Bias check", audience_count=10)
++    first = initialize_audiences(options, 43)
++    paired = initialize_audiences(options.model_copy(update={"independent_reactions": True}), 43)
++    another_seed = initialize_audiences(options, 44)
++    biases = [agent.profile.critical_bias for agent in first]
++    assert tuple(sorted(biases)) == STUDY_CRITICAL_BIAS_DECILES
++    assert biases == [agent.profile.critical_bias for agent in paired]
++    assert biases != [agent.profile.critical_bias for agent in another_seed]
++    assert all(agent.state.V == 0 for agent in first)
++
++
++def test_identical_mixed_evidence_can_lead_to_different_evaluations():
++    options = SmartStartOptions(presentation_title="Mixed evidence", audience_count=10)
++    agents = sorted(initialize_audiences(options, 43), key=lambda agent: agent.profile.critical_bias)
++    for agent in agents:
++        agent.profile = agent.profile.model_copy(update={"topic_interest": .7, "prior_knowledge": .7})
++        agent.state = AudienceState(E=.4, V=0, C=.4)
++        for _ in range(5):
++            agent.state, _ = update_audience_state(
++                agent, AudienceState(E=.6, V=.075, C=.6), .5, .5,
++                study_population=True, content_valence=-.6,
++            )
++    assert agents[0].state.V > .035
++    assert abs(agents[7].state.V) < .035
++    assert agents[-1].state.V < -.10
++    assert len({agent.state.C for agent in agents}) == 1
++
++
++def test_sustained_low_engagement_slows_comprehension_and_allows_recovery():
++    options = SmartStartOptions(presentation_title="Attention check", audience_count=10)
++    audience = initialize_audiences(options, 17)[0]
++    profile = audience.profile.model_copy(update={"topic_interest": .5, "prior_knowledge": .5})
++    agent = audience.model_copy(update={"profile": profile})
++    evidence = AudienceState(E=0, V=0, C=.4)
++
++    def update(engagement, study_population=True, delta=evidence):
++        agent.state = AudienceState(E=engagement, V=0, C=.2)
++        return update_audience_state(agent, delta, .5, .5, study_population=study_population)[0]
++
++    attentive = update(.6)
++    briefly_distracted = update(0, delta=AudienceState(E=-1, V=0, C=.4))
++    distracted = update(-.8)
++    assert distracted.C < attentive.C - .05
++    assert briefly_distracted.C == attentive.C
++    assert update(-.8, False).C == update(.6, False).C
++
++    agent.state = distracted
++    for _ in range(8):
++        agent.state, _ = update_audience_state(
++            agent, AudienceState(E=.8, V=0, C=.4), .5, .5, study_population=True
++        )
++    assert agent.state.E > 0
++    assert agent.state.C > attentive.C
++
++    # Even with low engagement, a higher knowledge prior still helps.
++    baseline = update(-.8)
++    agent.profile = agent.profile.model_copy(update={"prior_knowledge": .65})
++    assert update(-.8).C > baseline.C
++
++
++def test_study_valence_retains_context_without_accumulating_early_penalties():
++    options = SmartStartOptions(presentation_title="Valence check", audience_count=10)
++    agent = initialize_audiences(options, 17)[0]
++    agent.state = AudienceState(E=0, V=0, C=0)
++    for evidence in (-.4, -.5):
++        agent.state, _ = update_audience_state(
++            agent, AudienceState(E=0, V=evidence, C=0), .5, .5, study_population=True
++        )
++    assert -.25 < agent.state.V < -.15
++    for _ in range(6):
++        agent.state, _ = update_audience_state(
++            agent, AudienceState(E=0, V=.3, C=0), .5, .5, study_population=True
++        )
++    assert agent.state.V > .15
++
++
++def test_short_intro_is_not_treated_like_a_complete_argument():
++    evaluation = empty_evaluation()
++    evaluation.move = "Orientation"
++    evaluation.confidence = .4
++    evaluation.missing_inputs = ["complete_sentence", "supporting_material"]
++    evaluation.content.supporting_material = -1
++    evaluation.content.cer_validity = -1
++    evaluation.content.central_message = -.8
++    evaluation.delivery.language_clarity = -.9
++    evaluation.delivery.vocal_delivery = .25
++    metrics = SpeechMetrics(duration_s=8, word_count=8, speech_rate_wps=1,
++        pause_count=1, pause_total_s=.5, filler_count=0, repeated_word_count=0,
++        avg_confidence=.85, vocal_delivery_score=.25)
++
++    old = compute_state_delta(evaluation)
++    revised = compute_study_speech_delta(evaluation, metrics)
++    assert old.common.C < revised.common.C < 0
++    assert old.common.V < revised.common.V
++    assert evaluation.content.supporting_material == -1
++
++    evaluation.move = "Results"
++    evaluation.confidence = .95
++    evaluation.missing_inputs = []
++    complete = compute_study_speech_delta(evaluation, metrics.model_copy(update={"word_count": 20}))
++    assert complete.common.C < revised.common.C
++
++    evaluation.content = evaluation.content.model_copy(update={
++        field: .5 for field in evaluation.content.model_dump()
++    })
++    evaluation.delivery.language_clarity = .5
++    assert compute_study_speech_delta(evaluation, metrics) == compute_state_delta(evaluation)

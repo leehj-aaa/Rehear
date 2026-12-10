@@ -19,7 +19,99 @@ internal static class RehearConversationChecks
     {
         const string request="Temp/RehearConversationChecks.request";
         if(EditorApplication.isCompiling || EditorApplication.isUpdating || EditorApplication.isPlayingOrWillChangePlaymode || !File.Exists(request))return;
-        try {File.Delete(request);Run();}catch(Exception e){File.WriteAllText("Temp/RehearConversationChecks.txt",e.ToString());}
+        try
+        {
+            string check = File.ReadAllText(request).Trim();
+            File.Delete(request);
+            if (check == "forward-layout") CheckForwardLayout();
+            else Run();
+        }
+        catch(Exception e){File.WriteAllText("Temp/RehearConversationChecks.txt",e.ToString());}
+    }
+
+    static void CheckForwardLayout()
+    {
+        var report = new StringBuilder();
+        foreach (string name in new[] { "Scene_02_Presentation", "Scene_02_Presentation_Random" })
+        {
+            var scene = EditorSceneManager.OpenPreviewScene($"Assets/01_Scene/{name}.unity");
+            var baked = new Mesh();
+            try
+            {
+                var roots = scene.GetRootGameObjects();
+                var layout = roots.SelectMany(g => g.GetComponentsInChildren<ConferenceSeatLayout>(true)).Single();
+                var seating = roots.SelectMany(g => g.GetComponentsInChildren<AudienceSeating>(true)).Single();
+                layout.SetSeatCount(10);
+                seating.ConfigureLayout(layout.ActiveSeats, layout.AudiencePrefabPool);
+                seating.Initialize(1234);
+                var desk = layout.Table.GetComponent<Renderer>().bounds;
+                var podium = roots.SelectMany(g => g.GetComponentsInChildren<Renderer>(true)).First(r => r.name == "Counter");
+                float FloorGap(Bounds other)
+                {
+                    var bounds = podium.bounds;
+                    float x = Mathf.Max(bounds.min.x - other.max.x, other.min.x - bounds.max.x);
+                    float z = Mathf.Max(bounds.min.z - other.max.z, other.min.z - bounds.max.z);
+                    return x > 0f && z > 0f ? new Vector2(x, z).magnitude : Mathf.Max(x, z);
+                }
+                float podiumGap = Mathf.Min(FloorGap(desk),
+                    layout.Chairs.SelectMany(c => c.GetComponentsInChildren<Renderer>()).Min(r => FloorGap(r.bounds)));
+                if (podiumGap < 0f || Mathf.Abs(layout.TableLength - 3.94f) > .01f)
+                    throw new InvalidOperationException($"{name}: table {layout.TableLength:F2}m, podium clearance {podiumGap:F2}m.");
+
+                var rear = seating.seats.Where(s => s.row == "rear")
+                    .Select(s => s.Occupant.GetComponent<AudienceAnimationPlayer>()).ToArray();
+                if (rear.Length != 2) throw new InvalidOperationException($"{name}: expected two rear listeners.");
+                var graphs = rear.Select(body =>
+                {
+                    body.enabled = true;
+                    typeof(AudienceAnimationPlayer).GetMethod("CreateAnimationGraph", Flags).Invoke(body, null);
+                    var graph = (PlayableGraph)typeof(AudienceAnimationPlayer).GetField("playableGraph", Flags).GetValue(body);
+                    graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+                    return graph;
+                }).ToArray();
+                var skins = rear.SelectMany(body => body.GetComponentsInChildren<SkinnedMeshRenderer>()).ToArray();
+                var vertices = new System.Collections.Generic.List<Vector3>();
+                float minimumGap = float.PositiveInfinity;
+                void Sample()
+                {
+                    foreach (var skin in skins)
+                    {
+                        skin.BakeMesh(baked);
+                        baked.GetVertices(vertices);
+                        foreach (var vertex in vertices)
+                        {
+                            var point = skin.transform.TransformPoint(vertex);
+                            if (point.z >= desk.min.z && point.z <= desk.max.z &&
+                                point.y >= desk.max.y - .06f && point.y <= desk.max.y + .01f)
+                                minimumGap = Mathf.Min(minimumGap, desk.min.x - point.x);
+                        }
+                    }
+                }
+                var advance = typeof(AudienceAnimationPlayer).GetMethod("Advance", Flags);
+                foreach (var graph in graphs) graph.Evaluate(.01f);
+                Sample();
+                if (!rear[0].PlayServerVariation("ACT_08.side_conversation_l", 4f, 1f))
+                    throw new InvalidOperationException($"{name}: rear-pair animation rejected.");
+                for (int frame = 0; frame < 40; frame++)
+                {
+                    for (int i = 0; i < rear.Length; i++)
+                    {
+                        advance.Invoke(rear[i], new object[] { .1f });
+                        graphs[i].Evaluate(.1f);
+                    }
+                    Sample();
+                }
+                if (!float.IsFinite(minimumGap) || minimumGap < 0f)
+                    throw new InvalidOperationException($"{name}: rear-pair tabletop clearance {minimumGap:F3}m.");
+                report.AppendLine($"PASS {name}: table={layout.TableLength:F2}m, podium gap={podiumGap:F3}m, rear-pair tabletop gap={minimumGap:F3}m in 41 sampled poses.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(baked);
+                EditorSceneManager.ClosePreviewScene(scene);
+            }
+        }
+        File.WriteAllText("Temp/RehearConversationChecks.txt", report.ToString());
     }
     static void Run()
     {

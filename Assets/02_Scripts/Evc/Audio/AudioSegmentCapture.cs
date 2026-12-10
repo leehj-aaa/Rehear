@@ -1,421 +1,791 @@
-using System;
-using System.IO;
-using System.Threading;
-using System.Threading.Tasks;
 using Rehear.Evc.Contracts;
 using Rehear.Evc.Transport;
+using System.Buffers;
+using System.Threading.Tasks;
+using System.Threading;
+using System;
 using UnityEngine;
 
 namespace Rehear.Evc.Audio
 {
-    public enum MicrophonePermissionState
-    {
-        Unknown,
-        Requesting,
-        Granted,
-        Denied
-    }
+	public sealed class AudioSegmentCapture : MonoBehaviour
+	{
+		internal sealed class FragmentedSpeechWindow
+		{
+			private double voiceStart = double.NegativeInfinity;
 
-   
+			private double lastVoice = double.NegativeInfinity;
 
-    public sealed class AudioSegmentCapture : MonoBehaviour
-    {
-        [SerializeField] private AudioCapturePolicy policy;
-        [SerializeField] private string microphoneDevice = string.Empty;
+			private double lastPhraseEnd = double.NegativeInfinity;
 
-        private AudioClip recording;
-        private int lastPosition;
-        private bool starting;
-        private Func<int, LiveSegmentTranscription> openLiveSegment;
-        private LiveSegmentTranscription liveSegment;
-        private Task<bool> finalizingLiveSegment;
-        private int streamedPosition;
-        private float nextLiveReadTime;
-        private bool liveReadFailed;
-        private float nextSpeechPauseCheck;
-        private float[] speechPauseSamples;
-        private const int PauseWindows = 21;
-        private const int PrecedingSpeechWindows = 30;
-        private const int MinimumVoicedWindows = 9;
+			private double lastBurstEnd = double.NegativeInfinity;
 
-        public event Action<MicrophonePermissionState> PermissionStateChanged;
+			private double firstBurst = double.NegativeInfinity;
 
-        public bool IsRecording => recording != null && Microphone.IsRecording(DeviceName);
-        public float LastQuietSegmentSeconds { get; private set; }
-        public string LastUtterancePosition { get; private set; } = "during_speech";
-        public MicrophonePermissionState PermissionState { get; private set; } = MicrophonePermissionState.Unknown;
-        private string DeviceName => string.IsNullOrWhiteSpace(microphoneDevice) ? null : microphoneDevice;
+			private int shortBursts;
 
-        public async Task<bool> StartCaptureAsync(CancellationToken cancellationToken)
-        {
-            if (IsRecording)
-                return true;
-            if (starting)
-                return false;
-            if (policy == null)
-                throw new InvalidOperationException("AudioCapturePolicy가 연결되지 않았습니다.");
+			internal bool HasResumedSpeaking => double.IsFinite(voiceStart) && lastVoice - voiceStart >= 0.9;
 
-            starting = true;
-            try
-            {
-                SetPermissionState(MicrophonePermissionState.Requesting);
-                if (!await RequestMicrophonePermissionAsync(cancellationToken))
-                {
-                    SetPermissionState(MicrophonePermissionState.Denied);
-                    return false;
-                }
+			internal void Reset()
+			{
+				voiceStart = (lastVoice = (lastPhraseEnd = (lastBurstEnd = (firstBurst = double.NegativeInfinity))));
+				shortBursts = 0;
+			}
 
-                SetPermissionState(MicrophonePermissionState.Granted);
+			internal void Observe(bool voiced, double now)
+			{
+				if (voiced)
+				{
+					if (double.IsNegativeInfinity(voiceStart))
+					{
+						voiceStart = now;
+					}
+					lastVoice = now;
+					if (HasResumedSpeaking)
+					{
+						shortBursts = 0;
+					}
+				}
+				else
+				{
+					if (double.IsNegativeInfinity(voiceStart) || now - lastVoice < 0.25)
+					{
+						return;
+					}
+					double duration = lastVoice - voiceStart;
+					if (duration >= 0.65)
+					{
+						lastPhraseEnd = lastVoice;
+					}
+					if (duration >= 0.15 && duration < 0.9)
+					{
+						if (shortBursts == 0 || voiceStart - lastBurstEnd > 3.0)
+						{
+							shortBursts = 0;
+							firstBurst = voiceStart;
+						}
+						shortBursts++;
+						lastBurstEnd = lastVoice;
+					}
+					voiceStart = double.NegativeInfinity;
+				}
+			}
 
-                recording = Microphone.Start(
-                    DeviceName,
-                    true,
-                    policy.RingBufferSeconds,
-                    policy.SampleRate);
-                lastPosition = 0;
-                nextSpeechPauseCheck = 0f;
-                await Task.Yield();
-                cancellationToken.ThrowIfCancellationRequested();
-                return recording != null;
-            }
-            finally
-            {
-                starting = false;
-            }
-        }
+			internal double EpisodeAt(double now)
+			{
+				double quietSeconds = now - lastVoice;
+				if (quietSeconds < 0.3 || quietSeconds > 10.0)
+				{
+					return double.NegativeInfinity;
+				}
+				if (shortBursts >= 2 && now - firstBurst >= 2.4)
+				{
+					return firstBurst;
+				}
+				return lastPhraseEnd == lastVoice && quietSeconds >= 3.0 ? lastVoice : double.NegativeInfinity;
+			}
+		}
 
-        public void DiscardPendingSamples()
-        {
-            if (!IsRecording) return;
-            DiscardLiveSegment();
-            int position = Microphone.GetPosition(DeviceName);
-            if (position >= 0) lastPosition = position;
-        }
+		[SerializeField]
+		private AudioCapturePolicy policy;
 
-        internal void ConfigureLiveTranscription(Func<int, LiveSegmentTranscription> openSegment)
-        {
-            DiscardLiveSegment();
-            finalizingLiveSegment = null;
-            openLiveSegment = openSegment;
-        }
+		[SerializeField]
+		private string microphoneDevice = string.Empty;
 
-        private void Update()
-        {
-            if (openLiveSegment == null || liveReadFailed || Time.unscaledTime < nextLiveReadTime || !IsRecording)
-                return;
-            if (finalizingLiveSegment != null)
-            {
-                if (!finalizingLiveSegment.IsCompleted) return;
-                liveReadFailed = !finalizingLiveSegment.IsCompletedSuccessfully || !finalizingLiveSegment.Result;
-                finalizingLiveSegment = null;
-                if (liveReadFailed) return;
-            }
-            nextLiveReadTime = Time.unscaledTime + .1f;
-            if (recording.channels != 1 || (recording.frequency != 8000 && recording.frequency != 16000 && recording.frequency != 48000))
-            {
-                openLiveSegment = null;
-                return;
-            }
+		private AudioClip recording;
 
-            int currentPosition = Microphone.GetPosition(DeviceName);
-            if (currentPosition < 0) return;
-            if (liveSegment == null)
-            {
-                if (currentPosition == lastPosition) return;
-                liveSegment = openLiveSegment(recording.frequency);
-                streamedPosition = lastPosition;
-            }
-            AppendLiveSamples(currentPosition);
-        }
+		private int lastPosition;
 
-        private void AppendLiveSamples(int currentPosition)
-        {
-            if (liveSegment == null || currentPosition == streamedPosition) return;
-            int frames = FramesBetween(streamedPosition, currentPosition);
-            var samples = ReadSamples(streamedPosition, frames);
-            if (samples.Length == 0)
-            {
-                DiscardLiveSegment();
-                liveReadFailed = true;
-                return;
-            }
-            liveSegment.Append(WavEncoder.EncodeRawPcm16(samples));
-            streamedPosition = currentPosition;
-        }
+		private bool starting;
 
-        private void DiscardLiveSegment()
-        {
-            liveSegment?.Discard();
-            liveSegment = null;
-            liveReadFailed = false;
-            nextLiveReadTime = 0f;
-        }
+		private Func<int, LiveSegmentTranscription> openLiveSegment;
 
-        public BinaryFileDto FlushSegment()
-        {
-            LastQuietSegmentSeconds = 0f;
-            if (!IsRecording || recording == null)
-                return null;
+		private LiveSegmentTranscription liveSegment;
 
-            var currentPosition = Microphone.GetPosition(DeviceName);
-            if (currentPosition < 0 || currentPosition == lastPosition)
-                return null;
+		private Task<bool> finalizingLiveSegment;
 
-            var frameCount = FramesBetween(lastPosition, currentPosition);
-            if (frameCount < Mathf.CeilToInt(recording.frequency * policy.MinimumSegmentSeconds))
-                return null;
+		private int streamedPosition;
 
-            var samples = ReadSamples(lastPosition, frameCount);
-            lastPosition = currentPosition;
-            liveReadFailed = false;
-            if (samples.Length == 0)
-            {
-                DiscardLiveSegment();
-                return null;
-            }
-            if (CalculateRms(samples) < policy.SilenceRmsThreshold)
-            {
-                DiscardLiveSegment();
-                LastQuietSegmentSeconds = (float)frameCount / recording.frequency;
-                return null;
-            }
+		private float nextLiveReadTime;
 
-            LastUtterancePosition = ClassifyUtterancePosition(samples, recording.channels,
-                recording.frequency, policy.SilenceRmsThreshold);
+		private bool liveReadFailed;
 
-            var file = new BinaryFileDto
-            {
-                bytes = WavEncoder.EncodePcm16(samples, recording.channels, recording.frequency),
-                file_name = "segment-" + Guid.NewGuid().ToString("N") + ".wav",
-                mime_type = "audio/wav"
-            };
-            AppendLiveSamples(currentPosition);
-            if (liveSegment != null)
-            {
-                file.StreamingRequestId = liveSegment.RequestId;
-                file.StreamingTranscription = finalizingLiveSegment = liveSegment.FinishAsync();
-                liveSegment = null;
-            }
-            liveReadFailed = false;
-            nextLiveReadTime = 0f;
-            return file;
-        }
+		private float nextSpeechPauseCheck;
 
-        internal bool HasSpeechPause()
-        {
-            if (!IsRecording || Time.unscaledTime < nextSpeechPauseCheck) return false;
-            nextSpeechPauseCheck = Time.unscaledTime + .1f;
-            int currentPosition = Microphone.GetPosition(DeviceName);
-            if (currentPosition < 0) return false;
-            int frames = (PauseWindows + PrecedingSpeechWindows) * (recording.frequency / 50);
-            if (FramesBetween(lastPosition, currentPosition) < frames) return false;
-            int start = (currentPosition - frames + recording.samples) % recording.samples;
-            int samples = frames * recording.channels;
-            if (speechPauseSamples == null || speechPauseSamples.Length != samples)
-                speechPauseSamples = new float[samples];
-            return recording.GetData(speechPauseSamples, start) && EndsAtSpeechPause(speechPauseSamples,
-                recording.channels, recording.frequency, policy.SilenceRmsThreshold);
-        }
+		private float[] gazePromptSpeechSamples;
 
-        public static bool EndsAtSpeechPause(float[] samples, int channels, int sampleRate, float silenceThreshold)
-        {
-            if (samples == null || channels < 1 || sampleRate < 50 || silenceThreshold <= 0f) return false;
-            int window = sampleRate / 50 * channels;
-            int start = samples.Length - (PauseWindows + PrecedingSpeechWindows) * window;
-            if (start < 0) return false;
+		private float[] gazePromptQuietSamples;
 
-            // Require recent voice before the pause so silence alone cannot trigger evaluations.
-            int pauseStart = start + PrecedingSpeechWindows * window;
-            double quietEnergy = (double)silenceThreshold * silenceThreshold * window;
-            int voicedWindows = 0;
-            for (int offset = start; offset < samples.Length; offset += window)
-            {
-                double energy = 0;
-                for (int i = offset; i < offset + window; i++) energy += samples[i] * samples[i];
-                if (energy < quietEnergy) continue;
-                if (offset >= pauseStart) return false;
-                voicedWindows++;
-            }
-            return voicedWindows >= MinimumVoicedWindows;
-        }
+		private float[] predictedBoundarySamples;
 
-        public Task<BinaryFileDto> StopAndFlushAsync(CancellationToken cancellationToken)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var segment = FlushSegment();
-            StopCapture();
-            return Task.FromResult(segment);
-        }
+		private float[] speechPauseSamples;
 
-        public Task<bool> RetryStartCaptureAsync(CancellationToken cancellationToken)
-        {
-            RefreshPermissionState();
-            return StartCaptureAsync(cancellationToken);
-        }
+		private float[] backchannelPauseSamples;
 
-        public void RefreshPermissionState()
-        {
-            SetPermissionState(HasMicrophonePermission()
-                ? MicrophonePermissionState.Granted
-                : PermissionState == MicrophonePermissionState.Unknown
-                    ? MicrophonePermissionState.Unknown
-                    : MicrophonePermissionState.Denied);
-        }
+		private float[] replyVoiceSamples;
 
-        public void StopCapture()
-        {
-            DiscardLiveSegment();
-            if (Microphone.IsRecording(DeviceName))
-                Microphone.End(DeviceName);
-            if (recording != null) Destroy(recording);
-            recording = null;
-            lastPosition = 0;
-        }
+		private float[] hesitationSamples;
 
-        private int FramesBetween(int start, int end) =>
-            end >= start ? end - start : recording.samples - start + end;
+		private float[] microphoneReadBuffer = Array.Empty<float>();
 
-        private float[] ReadSamples(int startFrame, int frameCount)
-        {
-            var channels = Math.Max(1, recording.channels);
-            var result = new float[frameCount * channels];
-            // GetData wraps at the ring boundary. Do not copy the entire two-minute
-            // buffer on every segment (large allocations can stall animation frames).
-            return recording.GetData(result, startFrame) ? result : Array.Empty<float>();
-        }
+		private double nextHesitationSample;
 
-        public static string ClassifyUtterancePosition(float[] samples, int channels, int sampleRate, float silenceThreshold)
-        {
-            if (samples == null || samples.Length == 0 || channels < 1 || sampleRate < 1) return "during_speech";
-            int window = Math.Max(channels, sampleRate / 50 * channels); // 20 ms RMS windows
-            int quietSamples = 0;
-            for (int end = samples.Length; end >= window; end -= window)
-            {
-                double energy = 0;
-                for (int i = end - window; i < end; i++) energy += samples[i] * samples[i];
-                if (Math.Sqrt(energy / window) >= silenceThreshold) break;
-                quietSamples += window;
-                if (quietSamples >= sampleRate * channels * .6f) return "silence_or_pause";
-            }
-            return quietSamples >= sampleRate * channels * .18f ? "utterance_boundary" : "during_speech";
-        }
+		private readonly FragmentedSpeechWindow fragmentedSpeech = new FragmentedSpeechWindow();
 
-        private static float CalculateRms(float[] samples)
-        {
-            if (samples == null || samples.Length == 0)
-                return 0f;
+		private int replyCaptureEnd = -1;
 
-            double squareSum = 0d;
-            for (var index = 0; index < samples.Length; index++)
-                squareSum += samples[index] * samples[index];
-            return (float)Math.Sqrt(squareSum / samples.Length);
-        }
+		private int replyScannedFrames;
 
-        private static bool HasMicrophonePermission()
-        {
-#if UNITY_ANDROID && !UNITY_EDITOR
-            return UnityEngine.Android.Permission.HasUserAuthorizedPermission(
-                UnityEngine.Android.Permission.Microphone);
-#else
-            return Application.HasUserAuthorization(UserAuthorization.Microphone);
-#endif
-        }
+		private int replyVoicedWindows;
 
-        private static async Task<bool> RequestMicrophonePermissionAsync(CancellationToken cancellationToken)
-        {
-            if (HasMicrophonePermission())
-                return true;
+		private const int ReplyMicHistorySeconds = 4;
 
-#if UNITY_ANDROID && !UNITY_EDITOR
-            var completion = new TaskCompletionSource<bool>();
-            var callbacks = new UnityEngine.Android.PermissionCallbacks();
-            callbacks.PermissionGranted += _ => completion.TrySetResult(true);
-            callbacks.PermissionDenied += _ => completion.TrySetResult(false);
-            callbacks.PermissionDeniedAndDontAskAgain += _ => completion.TrySetResult(false);
-            UnityEngine.Android.Permission.RequestUserPermission(
-                UnityEngine.Android.Permission.Microphone,
-                callbacks);
+		private const int ReplySpeechWindows = 6;
 
-            using (cancellationToken.Register(() => completion.TrySetCanceled()))
-                return await completion.Task;
-#else
-            var permission = Application.RequestUserAuthorization(UserAuthorization.Microphone);
-            while (!permission.isDone)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                await Task.Yield();
-            }
-            return HasMicrophonePermission();
-#endif
-        }
+		private const int PauseWindows = 21;
 
-        private void SetPermissionState(MicrophonePermissionState value)
-        {
-            if (PermissionState == value)
-                return;
-            PermissionState = value;
-            PermissionStateChanged?.Invoke(value);
-        }
+		private const int PredictedBoundaryPauseWindows = 7;
 
-        private void OnApplicationFocus(bool hasFocus)
-        {
-            if (hasFocus)
-                RefreshPermissionState();
-        }
+		private const int PrecedingSpeechWindows = 30;
 
-        private void OnDestroy()
-        {
-            StopCapture();
-        }
-    }
+		private const int MinimumVoicedWindows = 9;
 
-    public static class WavEncoder
-    {
-        internal static byte[] EncodeRawPcm16(float[] samples)
-        {
-            var data = new byte[samples.Length * sizeof(short)];
-            for (int index = 0; index < samples.Length; index++)
-            {
-                var value = Quantize(samples[index]);
-                data[index * 2] = unchecked((byte)value);
-                data[index * 2 + 1] = unchecked((byte)(value >> 8));
-            }
-            return data;
-        }
+		public bool IsRecording => recording != null && Microphone.IsRecording(DeviceName);
 
-        private static short Quantize(float sample) =>
-            (short)Mathf.RoundToInt(Mathf.Clamp(sample, -1f, 1f) * short.MaxValue);
+		public float LastQuietSegmentSeconds { get; private set; }
 
-        public static byte[] EncodePcm16(float[] samples, int channels, int sampleRate)
-        {
-            if (samples == null || samples.Length == 0)
-                return Array.Empty<byte>();
-            channels = Math.Max(1, channels);
-            sampleRate = Math.Max(8000, sampleRate);
-            var dataLength = samples.Length * sizeof(short);
+		public string LastUtterancePosition { get; private set; } = "during_speech";
 
-            using (var stream = new MemoryStream(44 + dataLength))
-            using (var writer = new BinaryWriter(stream))
-            {
-                writer.Write(System.Text.Encoding.ASCII.GetBytes("RIFF"));
-                writer.Write(36 + dataLength);
-                writer.Write(System.Text.Encoding.ASCII.GetBytes("WAVE"));
-                writer.Write(System.Text.Encoding.ASCII.GetBytes("fmt "));
-                writer.Write(16);
-                writer.Write((short)1);
-                writer.Write((short)channels);
-                writer.Write(sampleRate);
-                writer.Write(sampleRate * channels * sizeof(short));
-                writer.Write((short)(channels * sizeof(short)));
-                writer.Write((short)16);
-                writer.Write(System.Text.Encoding.ASCII.GetBytes("data"));
-                writer.Write(dataLength);
+		internal int LastCaptureEndPosition { get; private set; } = -1;
 
-                for (var index = 0; index < samples.Length; index++)
-                    writer.Write(Quantize(samples[index]));
-                writer.Flush();
-                return stream.ToArray();
-            }
-        }
-    }
+		internal double LastAudioSegmentSeconds { get; private set; }
+
+		internal float LastTrailingSilenceSeconds { get; private set; }
+
+		public MicrophonePermissionState PermissionState { get; private set; } = MicrophonePermissionState.Unknown;
+
+		private string DeviceName => string.IsNullOrWhiteSpace(microphoneDevice) ? null : microphoneDevice;
+
+		public event Action<MicrophonePermissionState> PermissionStateChanged;
+
+		public async Task<bool> StartCaptureAsync(CancellationToken cancellationToken)
+		{
+			if (IsRecording)
+			{
+				return true;
+			}
+			if (starting)
+			{
+				return false;
+			}
+			if (policy == null)
+			{
+				throw new InvalidOperationException("AudioCapturePolicy가 연결되지 않았습니다.");
+			}
+			starting = true;
+			try
+			{
+				SetPermissionState(MicrophonePermissionState.Requesting);
+				if (!(await RequestMicrophonePermissionAsync(cancellationToken)))
+				{
+					SetPermissionState(MicrophonePermissionState.Denied);
+					return false;
+				}
+				SetPermissionState(MicrophonePermissionState.Granted);
+				string device = DeviceName;
+				for (int attempt = 0; attempt < 2; attempt++)
+				{
+					cancellationToken.ThrowIfCancellationRequested();
+					recording = Microphone.Start(device, loop: true, policy.RingBufferSeconds, policy.SampleRate);
+					if (recording != null)
+					{
+						double deadline = Time.realtimeSinceStartupAsDouble + 0.75;
+						do
+						{
+							if (Microphone.IsRecording(device) && Microphone.GetPosition(device) > 0)
+							{
+								lastPosition = 0;
+								nextSpeechPauseCheck = 0f;
+								return true;
+							}
+							await Task.Yield();
+							cancellationToken.ThrowIfCancellationRequested();
+						}
+						while (Time.realtimeSinceStartupAsDouble < deadline);
+					}
+					StopCapture();
+					if (attempt == 0)
+					{
+						await Task.Delay(120, cancellationToken);
+					}
+				}
+				return false;
+			}
+			catch
+			{
+				StopCapture();
+				throw;
+			}
+			finally
+			{
+				starting = false;
+			}
+		}
+
+		public void DiscardPendingSamples()
+		{
+			if (IsRecording)
+			{
+				DiscardLiveSegment();
+				int position = Microphone.GetPosition(DeviceName);
+				if (position >= 0)
+				{
+					lastPosition = position;
+				}
+			}
+		}
+
+		internal void ConfigureLiveTranscription(Func<int, LiveSegmentTranscription> openSegment)
+		{
+			DiscardLiveSegment();
+			finalizingLiveSegment = null;
+			openLiveSegment = openSegment;
+		}
+
+		private void Update()
+		{
+			if (openLiveSegment == null || liveReadFailed || Time.unscaledTime < nextLiveReadTime || !IsRecording)
+			{
+				return;
+			}
+			if (finalizingLiveSegment != null)
+			{
+				if (!finalizingLiveSegment.IsCompleted)
+				{
+					return;
+				}
+				liveReadFailed = !finalizingLiveSegment.IsCompletedSuccessfully || !finalizingLiveSegment.Result;
+				finalizingLiveSegment = null;
+				if (liveReadFailed)
+				{
+					return;
+				}
+			}
+			nextLiveReadTime = Time.unscaledTime + 0.1f;
+			if (recording.channels != 1 || (recording.frequency != 8000 && recording.frequency != 16000 && recording.frequency != 48000))
+			{
+				openLiveSegment = null;
+				return;
+			}
+			int position = Microphone.GetPosition(DeviceName);
+			if (position < 0)
+			{
+				return;
+			}
+			if (liveSegment == null)
+			{
+				if (position == lastPosition)
+				{
+					return;
+				}
+				liveSegment = openLiveSegment(recording.frequency);
+				streamedPosition = lastPosition;
+			}
+			AppendLiveSamples(position);
+		}
+
+		private void AppendLiveSamples(int currentPosition)
+		{
+			if (liveSegment != null && currentPosition != streamedPosition)
+			{
+				int frameCount = FramesBetween(streamedPosition, currentPosition);
+				ReadOnlySpan<float> samples = ReadSamples(streamedPosition, frameCount);
+				if (samples.Length == 0)
+				{
+					DiscardLiveSegment();
+					liveReadFailed = true;
+					return;
+				}
+				int num = samples.Length * 2;
+				byte[] array = ArrayPool<byte>.Shared.Rent(num);
+				WavEncoder.EncodeRawPcm16(samples, MemoryExtensions.AsSpan(array, 0, num));
+				liveSegment.AppendPooledPcm(array, num);
+				streamedPosition = currentPosition;
+			}
+		}
+
+		private void DiscardLiveSegment()
+		{
+			liveSegment?.Discard();
+			liveSegment = null;
+			liveReadFailed = false;
+			nextLiveReadTime = 0f;
+		}
+
+		public BinaryFileDto FlushSegment()
+		{
+			LastQuietSegmentSeconds = 0f;
+			LastCaptureEndPosition = -1;
+			LastAudioSegmentSeconds = 0.0;
+			if (!IsRecording || recording == null)
+			{
+				return null;
+			}
+			int position = Microphone.GetPosition(DeviceName);
+			if (position < 0 || position == lastPosition)
+			{
+				return null;
+			}
+			int num = FramesBetween(lastPosition, position);
+			if (num < Mathf.CeilToInt((float)recording.frequency * policy.MinimumSegmentSeconds))
+			{
+				return null;
+			}
+			ReadOnlySpan<float> samples = ReadSamples(lastPosition, num);
+			lastPosition = position;
+			liveReadFailed = false;
+			if (samples.Length == 0)
+			{
+				DiscardLiveSegment();
+				return null;
+			}
+			if (CalculateRms(samples) < policy.SilenceRmsThreshold)
+			{
+				DiscardLiveSegment();
+				LastCaptureEndPosition = position;
+				LastQuietSegmentSeconds = (float)num / (float)recording.frequency;
+				return null;
+			}
+			LastCaptureEndPosition = position;
+			LastAudioSegmentSeconds = (double)num / (double)recording.frequency;
+			LastTrailingSilenceSeconds = TrailingSilence(samples, recording.channels, recording.frequency, policy.SilenceRmsThreshold);
+			LastUtterancePosition = UtterancePosition(LastTrailingSilenceSeconds);
+			BinaryFileDto binaryFileDto = new BinaryFileDto
+			{
+				bytes = WavEncoder.EncodePcm16(samples, recording.channels, recording.frequency),
+				file_name = "segment-" + Guid.NewGuid().ToString("N") + ".wav",
+				mime_type = "audio/wav"
+			};
+			AppendLiveSamples(position);
+			if (liveSegment != null)
+			{
+				binaryFileDto.StreamingRequestId = liveSegment.RequestId;
+				binaryFileDto.StreamingTranscription = (finalizingLiveSegment = liveSegment.FinishAsync());
+				liveSegment = null;
+			}
+			liveReadFailed = false;
+			nextLiveReadTime = 0f;
+			return binaryFileDto;
+		}
+
+		internal bool HasSpeechPause(bool forLiveReply = false)
+		{
+			if (!IsRecording || Time.unscaledTime < nextSpeechPauseCheck)
+			{
+				return false;
+			}
+			nextSpeechPauseCheck = Time.unscaledTime + 0.1f;
+			int position = Microphone.GetPosition(DeviceName);
+			if (position < 0)
+			{
+				return false;
+			}
+			int num = (forLiveReply ? 13 : 21);
+			int num2 = (num + 30) * (recording.frequency / 50);
+			if (FramesBetween(lastPosition, position) < num2)
+			{
+				return false;
+			}
+			return DetectSpeechPause(position, num2, num, ref speechPauseSamples);
+		}
+
+		internal bool HasPredictedSpeechBoundary()
+		{
+			LiveSegmentTranscription liveSegmentTranscription = liveSegment;
+			if (liveSegmentTranscription == null || !liveSegmentTranscription.HasBoundaryCandidate || !IsRecording)
+			{
+				return false;
+			}
+			int position = Microphone.GetPosition(DeviceName);
+			if (position < 0)
+			{
+				return false;
+			}
+			int num = 37 * (recording.frequency / 50);
+			if (FramesBetween(lastPosition, position) < Mathf.Max(num, Mathf.CeilToInt((float)recording.frequency * policy.MinimumSegmentSeconds)))
+			{
+				return false;
+			}
+			return DetectSpeechPause(position, num, 7, ref predictedBoundarySamples);
+		}
+
+		internal bool HasBackchannelSpeechPause(int pauseWindows = 12)
+		{
+			if (!IsRecording)
+			{
+				return false;
+			}
+			// Use the microphone ring buffer so a transcript flush cannot erase a recent pause.
+			int frames = (pauseWindows + 30) * (recording.frequency / 50);
+			int position = Microphone.GetPosition(DeviceName);
+			return position >= 0 && frames > 0 && frames < recording.samples &&
+				DetectSpeechPause(position, frames, pauseWindows, ref backchannelPauseSamples);
+		}
+
+		internal bool HasGazePromptSpeechPause()
+		{
+			if (!IsRecording)
+			{
+				return false;
+			}
+			int position = Microphone.GetPosition(DeviceName);
+			int frames = 51 * (recording.frequency / 50);
+			return position >= 0 && DetectSpeechPause(position, frames, 21, ref gazePromptSpeechSamples);
+		}
+
+		internal bool HasGazePromptQuietWindow()
+		{
+			if (!IsRecording)
+			{
+				return false;
+			}
+			int position = Microphone.GetPosition(DeviceName);
+			int num = recording.frequency * 36 / 100;
+			if (position < 0 || num <= 0 || num >= recording.samples)
+			{
+				return false;
+			}
+			int num2 = num * recording.channels;
+			if (gazePromptQuietSamples == null || gazePromptQuietSamples.Length != num2)
+			{
+				gazePromptQuietSamples = new float[num2];
+			}
+			int offsetSamples = (position - num + recording.samples) % recording.samples;
+			return recording.GetData(gazePromptQuietSamples, offsetSamples) && CalculateRms(gazePromptQuietSamples) < policy.SilenceRmsThreshold * 0.7f;
+		}
+
+		private bool DetectSpeechPause(int currentPosition, int frames, int pauseWindows, ref float[] samplesBuffer)
+		{
+			int offsetSamples = (currentPosition - frames + recording.samples) % recording.samples;
+			int num = frames * recording.channels;
+			if (samplesBuffer == null || samplesBuffer.Length != num)
+			{
+				samplesBuffer = new float[num];
+			}
+			return recording.GetData(samplesBuffer, offsetSamples) && EndsAtSpeechPause(samplesBuffer, recording.channels, recording.frequency, policy.SilenceRmsThreshold, pauseWindows);
+		}
+
+		internal bool HasVoiceSince(int captureEnd)
+		{
+			if (!IsRecording || captureEnd < 0 || captureEnd >= recording.samples)
+			{
+				return true;
+			}
+			int position = Microphone.GetPosition(DeviceName);
+			if (position < 0)
+			{
+				return true;
+			}
+			if (replyCaptureEnd != captureEnd)
+			{
+				replyCaptureEnd = captureEnd;
+				replyScannedFrames = (replyVoicedWindows = 0);
+			}
+			if (replyVoicedWindows >= 6)
+			{
+				return true;
+			}
+			int num = FramesBetween(captureEnd, position);
+			if (num > recording.frequency * 4)
+			{
+				return true;
+			}
+			int num2 = recording.frequency / 50;
+			if (num2 <= 0)
+			{
+				return true;
+			}
+			int num3 = (num - replyScannedFrames) / num2;
+			if (num3 <= 0)
+			{
+				return false;
+			}
+			int num4 = num2 * recording.channels;
+			if (replyVoiceSamples == null || replyVoiceSamples.Length != num4 * 10)
+			{
+				replyVoiceSamples = new float[num4 * 10];
+			}
+			double threshold = (double)policy.SilenceRmsThreshold * (double)policy.SilenceRmsThreshold * (double)num4;
+			while (num3 > 0)
+			{
+				int num5 = Math.Min(num3, 10);
+				int offsetSamples = (captureEnd + replyScannedFrames) % recording.samples;
+				if (!recording.GetData(replyVoiceSamples, offsetSamples))
+				{
+					return true;
+				}
+				if (HasSustainedReplyVoice(replyVoiceSamples, num5, num4, threshold, ref replyVoicedWindows))
+				{
+					return true;
+				}
+				replyScannedFrames += num5 * num2;
+				num3 -= num5;
+			}
+			return false;
+		}
+
+		internal void ResetFragmentedSpeech()
+		{
+			nextHesitationSample = 0.0;
+			fragmentedSpeech.Reset();
+		}
+
+		internal bool HasResumedHesitationSpeech => fragmentedSpeech.HasResumedSpeaking;
+
+		internal double ObserveFragmentedSpeech(double now)
+		{
+			if (now < nextHesitationSample)
+			{
+				return fragmentedSpeech.EpisodeAt(now);
+			}
+			nextHesitationSample = now + 0.1;
+			if (!IsRecording)
+			{
+				fragmentedSpeech.Reset();
+				return double.NegativeInfinity;
+			}
+			int position = Microphone.GetPosition(DeviceName);
+			int num = recording.frequency / 10;
+			if (position < 0 || num <= 0 || num >= recording.samples)
+			{
+				fragmentedSpeech.Reset();
+				return double.NegativeInfinity;
+			}
+			int num2 = num * recording.channels;
+			if (hesitationSamples == null || hesitationSamples.Length != num2)
+			{
+				hesitationSamples = new float[num2];
+			}
+			int offsetSamples = (position - num + recording.samples) % recording.samples;
+			if (!recording.GetData(hesitationSamples, offsetSamples))
+			{
+				fragmentedSpeech.Reset();
+				return double.NegativeInfinity;
+			}
+			fragmentedSpeech.Observe(CalculateRms(hesitationSamples) >= policy.SilenceRmsThreshold, now);
+			return fragmentedSpeech.EpisodeAt(now);
+		}
+
+		private static bool HasSustainedReplyVoice(float[] samples, int windows, int window, double threshold, ref int voiced)
+		{
+			for (int i = 0; i < windows * window; i += window)
+			{
+				double num = 0.0;
+				for (int j = i; j < i + window; j++)
+				{
+					num += (double)(samples[j] * samples[j]);
+				}
+				voiced = ((num >= threshold) ? (voiced + 1) : 0);
+				if (voiced >= 6)
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		public static bool EndsAtSpeechPause(float[] samples, int channels, int sampleRate, float silenceThreshold)
+		{
+			return EndsAtSpeechPause(samples, channels, sampleRate, silenceThreshold, 21);
+		}
+
+		private static bool EndsAtSpeechPause(float[] samples, int channels, int sampleRate, float silenceThreshold, int pauseWindows)
+		{
+			if (samples == null || channels < 1 || sampleRate < 50 || silenceThreshold <= 0f)
+			{
+				return false;
+			}
+			int num = sampleRate / 50 * channels;
+			int num2 = samples.Length - (pauseWindows + 30) * num;
+			if (num2 < 0)
+			{
+				return false;
+			}
+			int num3 = num2 + 30 * num;
+			double num4 = (double)silenceThreshold * (double)silenceThreshold * (double)num;
+			int num5 = 0;
+			for (int i = num2; i < samples.Length; i += num)
+			{
+				double num6 = 0.0;
+				for (int j = i; j < i + num; j++)
+				{
+					num6 += (double)(samples[j] * samples[j]);
+				}
+				if (!(num6 < num4))
+				{
+					if (i >= num3)
+					{
+						return false;
+					}
+					num5++;
+				}
+			}
+			return num5 >= 9;
+		}
+
+		public Task<BinaryFileDto> StopAndFlushAsync(CancellationToken cancellationToken)
+		{
+			cancellationToken.ThrowIfCancellationRequested();
+			BinaryFileDto result = FlushSegment();
+			StopCapture();
+			return Task.FromResult(result);
+		}
+
+		public Task<bool> RetryStartCaptureAsync(CancellationToken cancellationToken)
+		{
+			RefreshPermissionState();
+			return StartCaptureAsync(cancellationToken);
+		}
+
+		public void RefreshPermissionState()
+		{
+			SetPermissionState(HasMicrophonePermission() ? MicrophonePermissionState.Granted : ((PermissionState != MicrophonePermissionState.Unknown) ? MicrophonePermissionState.Denied : MicrophonePermissionState.Unknown));
+		}
+
+		public void StopCapture()
+		{
+			DiscardLiveSegment();
+			if (Microphone.IsRecording(DeviceName))
+			{
+				Microphone.End(DeviceName);
+			}
+			if (recording != null)
+			{
+				UnityEngine.Object.Destroy(recording);
+			}
+			recording = null;
+			lastPosition = 0;
+			replyCaptureEnd = -1;
+		}
+
+		private int FramesBetween(int start, int end)
+		{
+			return (end >= start) ? (end - start) : (recording.samples - start + end);
+		}
+
+		private ReadOnlySpan<float> ReadSamples(int startFrame, int frameCount)
+		{
+			int num = Math.Max(1, recording.channels);
+			int num2 = frameCount * num;
+			if (microphoneReadBuffer.Length < num2)
+			{
+				microphoneReadBuffer = new float[Math.Max(num2, Math.Max(2048, microphoneReadBuffer.Length * 2))];
+			}
+			Span<float> span = MemoryExtensions.AsSpan(microphoneReadBuffer, 0, num2);
+			return recording.GetData(span, startFrame) ? ((ReadOnlySpan<float>)span) : ReadOnlySpan<float>.Empty;
+		}
+
+		public static string ClassifyUtterancePosition(float[] samples, int channels, int sampleRate, float silenceThreshold)
+		{
+			return UtterancePosition(TrailingSilence(samples, channels, sampleRate, silenceThreshold));
+		}
+
+		private static string UtterancePosition(float silence)
+		{
+			string result;
+			if (silence >= 0.6f)
+			{
+				result = "silence_or_pause";
+			}
+			else
+			{
+				result = ((silence >= 0.18f) ? "utterance_boundary" : "during_speech");
+			}
+			return result;
+		}
+
+		private static float TrailingSilence(ReadOnlySpan<float> samples, int channels, int sampleRate, float silenceThreshold)
+		{
+			if (channels < 1 || sampleRate < 1)
+			{
+				return 0f;
+			}
+			int num = Math.Max(channels, sampleRate / 50 * channels);
+			int num2 = 0;
+			for (int num3 = samples.Length; num3 >= num; num3 -= num)
+			{
+				double num4 = 0.0;
+				for (int i = num3 - num; i < num3; i++)
+				{
+					num4 += (double)(samples[i] * samples[i]);
+				}
+				if (Math.Sqrt(num4 / (double)num) >= (double)silenceThreshold)
+				{
+					break;
+				}
+				num2 += num;
+				if ((float)num2 >= (float)(sampleRate * channels) * 1.5f)
+				{
+					break;
+				}
+			}
+			return (float)num2 / (float)(sampleRate * channels);
+		}
+
+		private static float CalculateRms(ReadOnlySpan<float> samples)
+		{
+			if (samples.IsEmpty)
+			{
+				return 0f;
+			}
+			double num = 0.0;
+			for (int i = 0; i < samples.Length; i++)
+			{
+				num += (double)(samples[i] * samples[i]);
+			}
+			return (float)Math.Sqrt(num / (double)samples.Length);
+		}
+
+		private static bool HasMicrophonePermission()
+		{
+			return Application.HasUserAuthorization(UserAuthorization.Microphone);
+		}
+
+		public static async Task<bool> RequestMicrophonePermissionAsync(CancellationToken cancellationToken)
+		{
+			if (HasMicrophonePermission())
+			{
+				return true;
+			}
+			AsyncOperation permission = Application.RequestUserAuthorization(UserAuthorization.Microphone);
+			while (!permission.isDone)
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				await Task.Yield();
+			}
+			return HasMicrophonePermission();
+		}
+
+		private void SetPermissionState(MicrophonePermissionState value)
+		{
+			if (PermissionState != value)
+			{
+				PermissionState = value;
+				PermissionStateChanged?.Invoke(value);
+			}
+		}
+
+		private void OnApplicationFocus(bool hasFocus)
+		{
+			if (hasFocus)
+			{
+				RefreshPermissionState();
+			}
+		}
+
+		private void OnDestroy()
+		{
+			StopCapture();
+		}
+	}
 }

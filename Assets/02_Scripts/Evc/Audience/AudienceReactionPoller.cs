@@ -12,12 +12,21 @@ namespace Rehear.Evc.Audience
     {
         private readonly IAudienceReactionClient client;
         private readonly Func<int, CancellationToken, Task> delay;
+        private readonly SemaphoreSlim appraisalReady = new SemaphoreSlim(0, 1);
 
         public AudienceReactionPoller(IAudienceReactionClient client,
             Func<int, CancellationToken, Task> delay = null)
         {
             this.client = client ?? throw new ArgumentNullException(nameof(client));
             this.delay = delay ?? Task.Delay;
+        }
+
+        public void NotifyAppraisalReady()
+        {
+            lock (appraisalReady)
+            {
+                if (appraisalReady.CurrentCount == 0) appraisalReady.Release();
+            }
         }
 
         public async Task RunAsync(string sessionId, string token, IPresentationClock clock,
@@ -69,7 +78,8 @@ namespace Rehear.Evc.Audience
                     }
                     request = null;
                     reportedError = false;
-                    await delay(pollIntervalMs, cancellationToken);
+                    if (active() && clock.IsRunning)
+                        await appraisalReady.WaitAsync(pollIntervalMs, cancellationToken);
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }

@@ -1,0 +1,70 @@
+diff --git a/sushi-fast/odi/EVC/reaction_scheduler.py b/sushi-fast/odi/EVC/reaction_scheduler.py
+--- a/sushi-fast/odi/EVC/reaction_scheduler.py
++++ b/sushi-fast/odi/EVC/reaction_scheduler.py
+@@ -96,7 +96,6 @@
+     CORE_SYNCHRONIZATION_WINDOW = None
+     REQUIRE_SEMANTIC_CONFUSION = False
+     ENABLE_CLEAR_SPEECH_BACKCHANNEL = False
+-    CLEAR_SPEECH_BACKCHANNEL_GAP = 12.0
+     ENABLE_STAGED_QUIET_REACTIONS = False
+     QUIET_CHECK_SECONDS = 3.5
+     QUIET_DISENGAGEMENT_SECONDS = 11.5
+@@ -139,7 +138,7 @@
+         self.last_transient = self.last_salient_action = -1000.0
+         self.last_boredom = self.last_evaluation_end = -1000.0
+         self.last_confusion_step, self.last_confusion_time = 0, -1000.0
+-        self.last_comprehension_nod = -1000.0
++        self.last_comprehension_step = 0
+         self.quiet_stage = 0
+         self.quiet_check_listener = None
+         self.latest_evidence_is_quiet = False
+@@ -342,14 +341,14 @@
+                                                                probability=1.0), no_op_reason=None)
+         clear_response = (
+             self.ENABLE_CLEAR_SPEECH_BACKCHANNEL and len(self.listeners) == 10
+-            and evidence.step == self.last_publish_step and evidence.clear_speech
++            and evidence.step == self.last_publish_step and evidence.step > self.last_comprehension_step
++            and evidence.clear_speech
+             and evidence.context.utterance_position in ("during_speech", "utterance_boundary")
+             and 0 <= now - evidence.context.client_time_s <= 3.5
+             and not (selection.action or semantic_confusion
+                      or getattr(evidence.metrics, "semantic_confusion", False))
+             and agent.state.E >= .05 and agent.state.C >= -.15
+             and listener.action_until <= now and now - self.last_transient >= self.TRANSIENT_ROOM_GAP
+-            and now - self.last_comprehension_nod >= self.CLEAR_SPEECH_BACKCHANNEL_GAP
+             and now - agent.cooldowns.get("CT_01.comprehension_nod", -1000.0) >= 29.0
+         )
+         if clear_response:
+@@ -413,8 +412,8 @@
+                     self.quiet_check_listener = agent.agent_id
+             if semantic_confusion:
+                 self.last_confusion_step, self.last_confusion_time = evidence.step, now
+-            if selection.core.variation_id == "CT_01.comprehension_nod":
+-                self.last_comprehension_nod = now
++            if clear_response:
++                self.last_comprehension_step = evidence.step
+             if transient:
+                 listener.last_transient_state = agent.state.model_copy()
+                 self.last_transient = now
+diff --git a/sushi-fast/odi/EVC/pipeline.py b/sushi-fast/odi/EVC/pipeline.py
+--- a/sushi-fast/odi/EVC/pipeline.py
++++ b/sushi-fast/odi/EVC/pipeline.py
+@@ -1,6 +1,7 @@
+ from __future__ import annotations
+ 
+ import random
++import re
+ import time
+ from datetime import datetime, timedelta, timezone
+ from collections import OrderedDict
+@@ -396,6 +397,10 @@
+                             "language_clarity" not in evaluation.missing_inputs and
+                             not separate_response and
+                             speech_metrics.avg_confidence >= .50 and speech_metrics.word_count >= 3)
++            if clear_speech and scheduler.ENABLE_CLEAR_SPEECH_BACKCHANNEL:
++                words = re.findall(r"\w+", transcript.casefold())
++                clear_speech = not any(words == re.findall(r"\w+", previous.text.casefold())
++                                       for previous in record.transcript_segments[-5:-1])
+             scheduler.publish(Evidence(next_step, delta.common.model_copy(),
+                 context.model_copy(deep=True), speech_metrics.model_copy(), current_slide_text,
+                 clear_speech=clear_speech))

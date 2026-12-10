@@ -122,12 +122,13 @@ InitTestScene*.unity*
 /_Blender/
 
 # Speech server local secrets, environments and recorded research data
-/Server/AzureSpeech/.env
+.env
+.env.*
+!.env.example
 /Server/AzureSpeech/.venv/
 /Server/AzureSpeech/data/
-/Server/AzureSpeech/__pycache__/
-/Server/LocalRecording/.env
-/Server/LocalRecording/__pycache__/
+__pycache__/
+.pytest_cache/
 
 # Participant research data and derived CSV files
 /사용자 로그/
@@ -135,6 +136,13 @@ InitTestScene*.unity*
 /[Pp][Dd][Ff]/
 /evc_uploads/
 /output/
+/outputs/
+/.rehear-transfer/
+/ReHear-Audio/
+/rehear-cloth-audition.html
+/rehear-hand-raise-audition.html
+/XR-Audience-Note-Taking.png
+/XR-Audience-preview.jpg
 /docx-review-*/
 /.mail-transfer-*/
 /Assets/_Recovery/
@@ -156,3 +164,7 @@ control-trace.json
 
 # Local reference papers
 /paper/
+
+# Thesis drafts and research writing
+/Thesis/
+/ReHear/Thesis/

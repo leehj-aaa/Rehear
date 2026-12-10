@@ -1,0 +1,79 @@
+diff --git a/sushi-fast/odi/EVC/reaction_scheduler.py b/sushi-fast/odi/EVC/reaction_scheduler.py
+--- a/sushi-fast/odi/EVC/reaction_scheduler.py
++++ b/sushi-fast/odi/EVC/reaction_scheduler.py
+@@ -93,6 +93,8 @@
+     ENABLE_COMPREHENSION_NOD_DURING_SPEECH = False
+     LIVE_NOD_MAX_EVIDENCE_AGE = 1.5
+     CORE_CHANGE_MIN = .12
++    CORE_SYNCHRONIZATION_WINDOW = None
++    REQUIRE_SEMANTIC_CONFUSION = False
+     CLOSED_POSTURE_QUIET_SECONDS = 11.5
+     CLOSED_POSTURE_OPENING_SECONDS = 20.0
+     TRANSIENT_ROOM_GAP = 1.5
+@@ -131,6 +133,7 @@
+         self.last_dispatch = -1000.0
+         self.last_transient = self.last_salient_action = -1000.0
+         self.last_boredom = self.last_evaluation_end = -1000.0
++        self.last_confusion_step, self.last_confusion_time = 0, -1000.0
+         self.last_time = 0.0
+         self.sequence = 0
+         self.cache = OrderedDict()
+@@ -285,16 +288,38 @@
+             delta=evidence.delta, now_s=now, sustained_quiet=sustained_quiet,
+             comprehension_nod_during_speech=self._live_nod_evidence(evidence, now),
+             sustained_boredom=sustained_boredom)
++        if self.REQUIRE_SEMANTIC_CONFUSION:
++            candidates = replace(candidates, core=tuple(c for c in candidates.core if c.behavior_id != "CT_05"))
+         selection = select_behaviors(agent, candidates, listener.choice_rng)
+         peers = [l for l in self.listeners.values() if l is not listener]
+-        core_counts = Counter(l.current_core for l in peers if l.current_core)
++        window = self.CORE_SYNCHRONIZATION_WINDOW
++        if window is None:
++            core_counts = Counter(l.current_core for l in peers if l.current_core)
++        else:
++            # Count recent starts, not listening poses that have been held for an entire talk.
++            recent = (l.agent.core_history[-1] for l in peers if l.agent.core_history)
++            core_counts = Counter(entry.variation_id for entry in recent if now - entry.start_time < window)
+         action_counts = Counter(l.action for l in peers if l.action and l.action_until > now)
+         selection = limit_synchronized_core_choice(selection, candidates, core_counts, rng=listener.choice_rng)
+         selection = limit_synchronized_action_choice(selection, candidates, action_counts, listener.choice_rng)
++        semantic_confusion = (
++            self.REQUIRE_SEMANTIC_CONFUSION and getattr(evidence.metrics, "semantic_confusion", False)
++            and now >= 12 and 0 <= now - evidence.context.client_time_s <= 4.0
++            and evidence.step > self.last_confusion_step and now - self.last_confusion_time >= 12.0
++            and agent.state.E >= .12 and listener.action_until <= now and not selection.action
++        )
++        if semantic_confusion:
++            variation = ("CT_05.head_tilt_recheck" if context.utterance_position == "utterance_boundary"
++                         else "CT_05.trying_to_understand")
++            if now - agent.cooldowns.get(variation, -1000.0) >= 22.0:
++                selection = replace(selection, core=BehaviorChoice(behavior_id="CT_05", variation_id=variation,
++                                                                   probability=1.0), no_op_reason=None)
++            else:
++                semantic_confusion = False
+         # Compare with the last displayed core, not the last evaluation: small
+         # changes accumulate and can eventually justify a new reaction.
+         distance = self._state_distance(agent.state, listener.core_state)
+-        transient = bool(selection.core and self.core_specs[selection.core.variation_id].motion_class == "transient")
++        transient = semantic_confusion or bool(selection.core and self.core_specs[selection.core.variation_id].motion_class == "transient")
+         checking_hold = bool(listener.current_core and not transient)
+         if checking_hold and distance < self.CORE_CHANGE_MIN:
+             selection = replace(selection, core=None, no_op_reason="state_change_below_threshold")
+@@ -303,7 +328,7 @@
+                 (selection.action.behavior_id == "ACT_02" and now - evidence.context.client_time_s > 6.0)):
+             selection = replace(selection, action=None)
+         boredom_action = selection.action and selection.action.behavior_id in BOREDOM_ACTIONS
+-        if transient and ((selection.action and not boredom_action) or
++        if transient and not semantic_confusion and ((selection.action and not boredom_action) or
+                 now - self.last_transient < self.TRANSIENT_ROOM_GAP or
+                 self._state_distance(agent.state, listener.last_transient_state) < self.CORE_CHANGE_MIN):
+             selection = replace(selection, core=None, no_op_reason="transient_repeat_suppressed")
+@@ -342,6 +367,8 @@
+         commit_selection(agent, selection, now)
+         commit_command_times(agent, [c for c in commands if c.agent_id == agent.agent_id])
+         if selection.core:
++            if semantic_confusion:
++                self.last_confusion_step, self.last_confusion_time = evidence.step, now
+             if transient:
+                 listener.last_transient_state = agent.state.model_copy()
+                 self.last_transient = now

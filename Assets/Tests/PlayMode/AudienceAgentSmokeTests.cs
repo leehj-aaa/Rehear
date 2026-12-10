@@ -210,6 +210,111 @@ namespace Rehear.Evc.Tests
             fixture.Dispose();
         }
 
+        [UnityTest]
+        public IEnumerator LiveAppraisal_BodyStartsDuringContinuousSpeechAndVoiceWaitsForPause()
+        {
+            var fixture = CreateFixture();
+            using var study = new StudyRecorder("000", new StudyEvent { task_duration_sec = 180 }, null);
+            study.StartRound(1, "A", "Continuous speech appraisal regression");
+            bool speechPause = false;
+            SetPrivateField(study, "HasLiveSpeechPause", new System.Func<bool>(() => speechPause));
+            SetPrivateField(study, "HasPresenterResumed", new System.Func<int, bool>(_ => false));
+            fixture.Coordinator.SetStudyRecorder(study);
+
+            void Speech(int step, double end)
+            {
+                study.Record(new StudyEvent
+                {
+                    event_type = "audio_evaluation", step = step, speech_end_sec = end, segment_end_sec = end,
+                    utterance_position = "during_speech", capture_end_position = step * 400,
+                    speech_metrics = new StudySpeechMetrics { word_count = 5 }
+                });
+            }
+            void Schedule(string id, string action, int step, float start)
+            {
+                var motion = Command("Body", action, id, 70);
+                motion.start_time = start;
+                var reaction = new AudienceReactionResponse
+                {
+                    request_id = id, sequence = step, commands = new[] { motion },
+                    study_decision = new ReactionStudyDecision { intended_trigger = "critical_content", evidence_steps = new[] { step } }
+                };
+                study.RecordOpportunity(reaction, fixture.Clock.Elapsed, replay: false);
+                fixture.Coordinator.HandleIndependentReaction(reaction);
+            }
+
+            try
+            {
+                Speech(1, 30.0);
+                fixture.Clock.Elapsed = 30.2;
+                Schedule("current-appraisal", "body.test", 1, 30.5f);
+                fixture.Clock.Elapsed = 30.55;
+                yield return null;
+                yield return null;
+                Assert.That(fixture.Players["Body"].PlayedActionIds, Is.EqualTo(new[] { "body.test" }));
+                Assert.That(study.ContentVocalBlock("current-appraisal", 30.55, 4.0, true, true),
+                    Is.EqualTo("speech_boundary_unconfirmed"));
+                speechPause = true;
+                Assert.That(study.ContentVocalBlock("current-appraisal", 30.8, 4.0, true, true), Is.Null);
+
+                Speech(2, 34.0);
+                fixture.Clock.Elapsed = 34.2;
+                Schedule("superseded-appraisal", "body.high", 2, 34.7f);
+                Speech(3, 34.5);
+                fixture.Clock.Elapsed = 34.8;
+                yield return null;
+                yield return null;
+                Assert.That(fixture.Players["Body"].PlayedActionIds, Is.EqualTo(new[] { "body.test" }));
+            }
+            finally { fixture.Dispose(); }
+        }
+
+        [UnityTest]
+        public IEnumerator ResponseDelay_AppliesToBackchannelGroupWithoutDelayingBackgroundMotion()
+        {
+            var fixture = CreateFixture();
+            try
+            {
+                typeof(AudienceReactionCoordinator).GetMethod("SetAudiencePresets", BindingFlags.Instance | BindingFlags.NonPublic)
+                    .Invoke(fixture.Coordinator, new object[] { new[]
+                    {
+                        new AudienceDto
+                        {
+                            agent_id = "audience_01",
+                            profile = new AudienceSeatingProfile { responsiveness = .40f }
+                        }
+                    } });
+                fixture.Clock.Elapsed = 10.0;
+                var background = Command("GazeHead", "gaze.test", "background", 10);
+                background.selected_behavior_id = "BL_01";
+                background.start_time = 10f;
+                var nod = Command("Body", "body.test", "backchannel", 20);
+                nod.selected_behavior_id = "CT_01";
+                nod.start_time = 10f;
+                var face = Command("Face", "face.test", "backchannel", 20);
+                face.start_time = 10f;
+
+                fixture.Coordinator.HandleCommands("mixed-presets", new[] { background, nod, face });
+                fixture.Clock.Elapsed = 10.05;
+                yield return null;
+                yield return null;
+                Assert.That(fixture.Players["GazeHead"].PlayedActionIds, Is.EqualTo(new[] { "gaze.test" }));
+                Assert.That(fixture.Players["Body"].PlayedActionIds, Is.Empty);
+                Assert.That(fixture.Players["Face"].PlayedActionIds, Is.Empty);
+
+                fixture.Clock.Elapsed = 10.12;
+                yield return null;
+                yield return null;
+                Assert.That(fixture.Players["Body"].PlayedActionIds, Is.EqualTo(new[] { "body.test" }));
+                Assert.That(fixture.Players["Face"].PlayedActionIds, Is.EqualTo(new[] { "face.test" }));
+                Assert.That(fixture.Players["Body"].PlayFrames, Is.EqualTo(fixture.Players["Face"].PlayFrames));
+            }
+            finally
+            {
+                fixture.Dispose();
+            }
+        }
+
         private static UnityCommandDto Command(string layer, string actionId, string syncGroup, int priority)
         {
             return new UnityCommandDto

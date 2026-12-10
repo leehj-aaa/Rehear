@@ -44,7 +44,7 @@ internal static class RehearBoundarySoundSetup
             var source = so.FindProperty("practiceAudioSource").objectReferenceValue as AudioSource;
             if (!source) throw new Exception("Missing practice audio source.");
             Undo.RecordObject(source, "Configure VR UI feedback sound");
-            source.spatialBlend = 0;
+            source.spatialBlend = 1f;
             source.dopplerLevel = 0;
             source.playOnAwake = false;
             source.loop = false;

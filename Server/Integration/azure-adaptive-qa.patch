@@ -248,9 +248,9 @@ index 0000000..cce058e
 +                failures.append("InvalidDetailedResult")
 +
 +    def canceled(event):
-+        if event.reason == sdk.CancellationReason.Error:
++        if event.cancellation_details.reason == sdk.CancellationReason.Error:
 +            # Raw SDK errors can contain URLs and credentials. Return the enum only.
-+            failures.append(str(event.error_code))
++            failures.append(str(event.cancellation_details.code))
 +        done.set()
 +
 +    recognizer.recognized.connect(recognized)

@@ -1737,7 +1737,7 @@ MonoBehaviour:
   defaultIdleVariation: BL_03.quiet_stable_posture
   randomizeIdleStartTime: 1
   blendDuration: 1.4
-  printAnimationLog: 1
+  printAnimationLog: 0
   photoPhone: {fileID: 0}
   devicePhone: {fileID: 0}
   photoShutter: {fileID: 0}

@@ -1,0 +1,1905 @@
+{
+  "source_session_id": "fixed_verified_linked_v121_reference",
+  "framework_version": "pilot",
+  "mapping_rule_version": "fixed_natural_listening_v13",
+  "animation_set_version": "pilot-authored-ct-v3",
+  "audience_seed": 1900725046,
+  "task_duration_sec": 180,
+  "opportunities": [
+    {
+      "time_sec": 2.4534,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_08",
+          "layer": "Body",
+          "action_id": "body.neutral_listening",
+          "duration": 2.0,
+          "sync_group": "control-v121-001-00",
+          "selected_behavior_id": "BL_01",
+          "selected_variation_id": "BL_01.neutral_listening",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 2.4534,
+          "backchannel_vocal": 1
+        },
+        {
+          "agent_id": "audience_08",
+          "layer": "GazeHead",
+          "action_id": "gaze_head.neutral_listening",
+          "duration": 2.0,
+          "sync_group": "control-v121-001-01",
+          "selected_behavior_id": "BL_01",
+          "selected_variation_id": "BL_01.neutral_listening",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 2.4534,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 10.6768,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_02",
+          "layer": "Body",
+          "action_id": "body.neutral_listening",
+          "duration": 2.0,
+          "sync_group": "control-v121-002-00",
+          "selected_behavior_id": "BL_01",
+          "selected_variation_id": "BL_01.neutral_listening",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 10.6768,
+          "backchannel_vocal": 1
+        },
+        {
+          "agent_id": "audience_02",
+          "layer": "GazeHead",
+          "action_id": "gaze_head.neutral_listening",
+          "duration": 2.0,
+          "sync_group": "control-v121-002-01",
+          "selected_behavior_id": "BL_01",
+          "selected_variation_id": "BL_01.neutral_listening",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 10.6768,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 11.6926,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_04",
+          "layer": "Body",
+          "action_id": "body.quiet_stable_posture",
+          "duration": 3.0,
+          "sync_group": "control-v121-003-00",
+          "selected_behavior_id": "BL_03",
+          "selected_variation_id": "BL_03.quiet_stable_posture",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 11.6926,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 12.7215,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_01",
+          "layer": "Body",
+          "action_id": "body.watch_check",
+          "duration": 5.599999904632568,
+          "sync_group": "control-v121-004-00",
+          "selected_behavior_id": "DX_01",
+          "selected_variation_id": "DX_01.watch_check",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 0.8500000238418579,
+          "start_time": 12.7215,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 19.224,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_06",
+          "layer": "Body",
+          "action_id": "body.neutral_listening",
+          "duration": 2.0,
+          "sync_group": "control-v121-005-00",
+          "selected_behavior_id": "BL_01",
+          "selected_variation_id": "BL_01.neutral_listening",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 19.224,
+          "backchannel_vocal": 1
+        },
+        {
+          "agent_id": "audience_06",
+          "layer": "GazeHead",
+          "action_id": "gaze_head.neutral_listening",
+          "duration": 2.0,
+          "sync_group": "control-v121-005-01",
+          "selected_behavior_id": "BL_01",
+          "selected_variation_id": "BL_01.neutral_listening",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 19.224,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 22.8651,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_02",
+          "layer": "Body",
+          "action_id": "body.quiet_stable_posture",
+          "duration": 3.0,
+          "sync_group": "control-v121-006-00",
+          "selected_behavior_id": "BL_03",
+          "selected_variation_id": "BL_03.quiet_stable_posture",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 22.8651,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 23.8848,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_05",
+          "layer": "Body",
+          "action_id": "body.hair_touch",
+          "duration": 5.800000190734863,
+          "sync_group": "control-v121-007-00",
+          "selected_behavior_id": "DX_03",
+          "selected_variation_id": "DX_03.hair_touch",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 0.8500000238418579,
+          "start_time": 23.8848,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 28.3788,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_10",
+          "layer": "Body",
+          "action_id": "body.slight_head_tilt_check",
+          "duration": 1.399999976158142,
+          "sync_group": "control-v121-008-00",
+          "selected_behavior_id": "",
+          "selected_variation_id": "AL_02.slight_head_tilt_check",
+          "priority": 45,
+          "blend_mode": "override",
+          "intensity": 0.9399999976158142,
+          "start_time": 28.3788,
+          "backchannel_vocal": 8
+        },
+        {
+          "agent_id": "audience_10",
+          "layer": "GazeHead",
+          "action_id": "gaze_head.presenter_eye_contact",
+          "duration": 1.5,
+          "sync_group": "control-v121-008-01",
+          "selected_behavior_id": "",
+          "selected_variation_id": "AL_02.slight_head_tilt_check",
+          "priority": 0,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 28.3788,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 31.1614,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_05",
+          "layer": "Body",
+          "action_id": "body.quiet_stable_posture",
+          "duration": 3.0,
+          "sync_group": "control-v121-009-00",
+          "selected_behavior_id": "BL_03",
+          "selected_variation_id": "BL_03.quiet_stable_posture",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 31.1614,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 39.3304,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_01",
+          "layer": "Body",
+          "action_id": "body.neutral_listening",
+          "duration": 2.0,
+          "sync_group": "control-v121-010-00",
+          "selected_behavior_id": "BL_01",
+          "selected_variation_id": "BL_01.neutral_listening",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 39.3304,
+          "backchannel_vocal": 1
+        },
+        {
+          "agent_id": "audience_01",
+          "layer": "GazeHead",
+          "action_id": "gaze_head.neutral_listening",
+          "duration": 2.0,
+          "sync_group": "control-v121-010-01",
+          "selected_behavior_id": "BL_01",
+          "selected_variation_id": "BL_01.neutral_listening",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 39.3304,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 42.0009,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_10",
+          "layer": "Body",
+          "action_id": "body.quiet_stable_posture",
+          "duration": 3.0,
+          "sync_group": "control-v121-011-00",
+          "selected_behavior_id": "BL_03",
+          "selected_variation_id": "BL_03.quiet_stable_posture",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 42.0009,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 46.2951,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_07",
+          "layer": "Body",
+          "action_id": "body.head_tilt_recheck",
+          "duration": 1.5,
+          "sync_group": "control-v121-012-00",
+          "selected_behavior_id": "CT_05",
+          "selected_variation_id": "CT_05.head_tilt_recheck",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 46.2951,
+          "backchannel_vocal": 3
+        }
+      ]
+    },
+    {
+      "time_sec": 46.7092,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_06",
+          "layer": "Body",
+          "action_id": "body.laptop_typing",
+          "duration": 7.320000171661377,
+          "sync_group": "control-v121-013-00",
+          "selected_behavior_id": "ACT_01",
+          "selected_variation_id": "ACT_01.laptoptyping",
+          "priority": 100,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 46.7092,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 50.3694,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_03",
+          "layer": "Body",
+          "action_id": "body.disengaged_negative",
+          "duration": 3.5,
+          "sync_group": "control-v121-014-00",
+          "selected_behavior_id": "EM_07",
+          "selected_variation_id": "EM_07.disengaged_negative",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 0.9599999785423279,
+          "start_time": 50.3694,
+          "backchannel_vocal": 9
+        }
+      ]
+    },
+    {
+      "time_sec": 56.2912,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_01",
+          "layer": "Body",
+          "action_id": "body.small_stretch",
+          "duration": 3.0,
+          "sync_group": "control-v121-015-00",
+          "selected_behavior_id": "ACT_06",
+          "selected_variation_id": "ACT_06.small_stretch",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 0.8500000238418579,
+          "start_time": 56.2912,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 62.6288,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_09",
+          "layer": "Body",
+          "action_id": "body.head_tilt_recheck",
+          "duration": 1.5,
+          "sync_group": "control-v121-016-00",
+          "selected_behavior_id": "CT_05",
+          "selected_variation_id": "CT_05.head_tilt_recheck",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 62.6288,
+          "backchannel_vocal": 3
+        }
+      ]
+    },
+    {
+      "time_sec": 62.7078,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_04",
+          "layer": "Body",
+          "action_id": "body.note_taking",
+          "duration": 8.9399995803833,
+          "sync_group": "control-v121-017-00",
+          "selected_behavior_id": "ACT_09",
+          "selected_variation_id": "ACT_09.note_taking",
+          "priority": 100,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 62.7078,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 63.012,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_02",
+          "layer": "Body",
+          "action_id": "body.note_taking",
+          "duration": 6.590000152587891,
+          "sync_group": "control-v121-018-00",
+          "selected_behavior_id": "ACT_09",
+          "selected_variation_id": "ACT_09.note_taking",
+          "priority": 100,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 63.012,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 63.6893,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_08",
+          "layer": "Body",
+          "action_id": "body.comprehension_nod",
+          "duration": 1.2000000476837158,
+          "sync_group": "control-v121-019-00",
+          "selected_behavior_id": "CT_01",
+          "selected_variation_id": "CT_01.comprehension_nod",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 63.6893,
+          "backchannel_vocal": 13
+        }
+      ]
+    },
+    {
+      "time_sec": 72.3863,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_06",
+          "layer": "Body",
+          "action_id": "body.comprehension_nod",
+          "duration": 1.2000000476837158,
+          "sync_group": "control-v121-020-00",
+          "selected_behavior_id": "CT_01",
+          "selected_variation_id": "CT_01.comprehension_nod",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 72.3863,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 79.3973,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_10",
+          "layer": "Body",
+          "action_id": "body.head_tilt_recheck",
+          "duration": 2.299999952316284,
+          "sync_group": "control-v121-021-00",
+          "selected_behavior_id": "CT_05",
+          "selected_variation_id": "CT_05.head_tilt_recheck",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 0.9599999785423279,
+          "start_time": 79.3973,
+          "backchannel_vocal": 1
+        },
+        {
+          "agent_id": "audience_10",
+          "layer": "Face",
+          "action_id": "face.listening_strain",
+          "duration": 2.6500000953674316,
+          "sync_group": "control-v121-021-01",
+          "selected_behavior_id": "CT_05",
+          "selected_variation_id": "CT_05.head_tilt_recheck",
+          "priority": 45,
+          "blend_mode": "additive",
+          "intensity": 0.9599999785423279,
+          "start_time": 79.3973,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 82.4149,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_07",
+          "layer": "Body",
+          "action_id": "body.seat_adjust",
+          "duration": 3.0,
+          "sync_group": "control-v121-022-00",
+          "selected_behavior_id": "ACT_05",
+          "selected_variation_id": "ACT_05.seatadjust",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 0.9599999785423279,
+          "start_time": 82.4149,
+          "backchannel_vocal": 1
+        },
+        {
+          "agent_id": "audience_07",
+          "layer": "GazeHead",
+          "action_id": "gaze_head.presenter_brief_aversion",
+          "duration": 1.899999976158142,
+          "sync_group": "control-v121-022-01",
+          "selected_behavior_id": "ACT_05",
+          "selected_variation_id": "ACT_05.seatadjust",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 0.9599999785423279,
+          "start_time": 82.4149,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 86.1883,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_03",
+          "layer": "Body",
+          "action_id": "body.slight_head_tilt_check",
+          "duration": 1.399999976158142,
+          "sync_group": "control-v121-023-00",
+          "selected_behavior_id": "",
+          "selected_variation_id": "AL_02.slight_head_tilt_check",
+          "priority": 45,
+          "blend_mode": "override",
+          "intensity": 0.9399999976158142,
+          "start_time": 86.1883,
+          "backchannel_vocal": 8
+        },
+        {
+          "agent_id": "audience_03",
+          "layer": "GazeHead",
+          "action_id": "gaze_head.presenter_eye_contact",
+          "duration": 1.5,
+          "sync_group": "control-v121-023-01",
+          "selected_behavior_id": "",
+          "selected_variation_id": "AL_02.slight_head_tilt_check",
+          "priority": 0,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 86.1883,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 90.6057,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_08",
+          "layer": "Body",
+          "action_id": "body.quiet_stable_posture",
+          "duration": 3.0,
+          "sync_group": "control-v121-024-00",
+          "selected_behavior_id": "BL_03",
+          "selected_variation_id": "BL_03.quiet_stable_posture",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 90.6057,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 91.0223,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_04",
+          "layer": "Body",
+          "action_id": "body.still_scrutiny",
+          "duration": 8.0,
+          "sync_group": "control-v121-025-00",
+          "selected_behavior_id": "EM_09",
+          "selected_variation_id": "EM_09.still_scrutiny",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 91.0223,
+          "backchannel_vocal": 1
+        },
+        {
+          "agent_id": "audience_04",
+          "layer": "Face",
+          "action_id": "face.withheld_approval",
+          "duration": 3.9000000953674316,
+          "sync_group": "control-v121-025-01",
+          "selected_behavior_id": "EM_09",
+          "selected_variation_id": "EM_09.still_scrutiny",
+          "priority": 50,
+          "blend_mode": "additive",
+          "intensity": 0.8799999952316284,
+          "start_time": 91.0223,
+          "backchannel_vocal": 1
+        },
+        {
+          "agent_id": "audience_04",
+          "layer": "GazeHead",
+          "action_id": "gaze_head.appraisal_presenter_eye_contact",
+          "duration": 2.5,
+          "sync_group": "control-v121-025-02",
+          "selected_behavior_id": "EM_09",
+          "selected_variation_id": "EM_09.still_scrutiny",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 0.9200000166893005,
+          "start_time": 91.0223,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 91.2518,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_07",
+          "layer": "Body",
+          "action_id": "body.comprehension_nod",
+          "duration": 1.2000000476837158,
+          "sync_group": "control-v121-026-00",
+          "selected_behavior_id": "CT_01",
+          "selected_variation_id": "CT_01.comprehension_nod",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 91.2518,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 91.5427,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_10",
+          "layer": "Face",
+          "action_id": "face.absorbed_focus",
+          "duration": 2.4000000953674316,
+          "sync_group": "control-v121-027-00",
+          "selected_behavior_id": "FX_13",
+          "selected_variation_id": "FX_13.absorbed_focus",
+          "priority": 56,
+          "blend_mode": "additive",
+          "intensity": 0.8999999761581421,
+          "start_time": 91.5427,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 92.0294,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_02",
+          "layer": "Body",
+          "action_id": "body.note_taking",
+          "duration": 6.869999885559082,
+          "sync_group": "control-v121-028-00",
+          "selected_behavior_id": "ACT_09",
+          "selected_variation_id": "ACT_09.note_taking",
+          "priority": 100,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 92.0294,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 92.0294,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_09",
+          "layer": "Body",
+          "action_id": "body.finger_to_lips",
+          "duration": 8.199999809265137,
+          "sync_group": "control-v121-029-00",
+          "selected_behavior_id": "EM_09",
+          "selected_variation_id": "EM_09.finger_to_lips",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 92.0294,
+          "backchannel_vocal": 1
+        },
+        {
+          "agent_id": "audience_09",
+          "layer": "Face",
+          "action_id": "face.withheld_approval",
+          "duration": 3.1500000953674316,
+          "sync_group": "control-v121-029-01",
+          "selected_behavior_id": "EM_09",
+          "selected_variation_id": "EM_09.finger_to_lips",
+          "priority": 45,
+          "blend_mode": "additive",
+          "intensity": 0.8600000143051147,
+          "start_time": 92.0294,
+          "backchannel_vocal": 1
+        },
+        {
+          "agent_id": "audience_09",
+          "layer": "GazeHead",
+          "action_id": "gaze_head.appraisal_presenter_eye_contact",
+          "duration": 3.0999999046325684,
+          "sync_group": "control-v121-029-02",
+          "selected_behavior_id": "EM_09",
+          "selected_variation_id": "EM_09.finger_to_lips",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 0.9399999976158142,
+          "start_time": 92.0294,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 92.2019,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_03",
+          "layer": "Face",
+          "action_id": "face.brow_knit_focus",
+          "duration": 2.4000000953674316,
+          "sync_group": "control-v121-030-00",
+          "selected_behavior_id": "FX_08",
+          "selected_variation_id": "FX_08.brow_knit_focus",
+          "priority": 56,
+          "blend_mode": "additive",
+          "intensity": 0.9399999976158142,
+          "start_time": 92.2019,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 92.9342,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_06",
+          "layer": "Body",
+          "action_id": "body.laptop_typing",
+          "duration": 7.429999828338623,
+          "sync_group": "control-v121-031-00",
+          "selected_behavior_id": "ACT_01",
+          "selected_variation_id": "ACT_01.laptoptyping",
+          "priority": 100,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 92.9342,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 93.9595,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_01",
+          "layer": "Body",
+          "action_id": "body.slight_head_tilt_check",
+          "duration": 1.399999976158142,
+          "sync_group": "control-v121-032-00",
+          "selected_behavior_id": "AL_02",
+          "selected_variation_id": "AL_02.slight_head_tilt_check",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 0.8500000238418579,
+          "start_time": 93.9595,
+          "backchannel_vocal": 8
+        },
+        {
+          "agent_id": "audience_01",
+          "layer": "Face",
+          "action_id": "face.listening_strain",
+          "duration": 2.6500000953674316,
+          "sync_group": "control-v121-032-01",
+          "selected_behavior_id": "AL_02",
+          "selected_variation_id": "AL_02.slight_head_tilt_check",
+          "priority": 45,
+          "blend_mode": "additive",
+          "intensity": 0.9599999785423279,
+          "start_time": 93.9595,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 101.5985,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_07",
+          "layer": "Body",
+          "action_id": "body.quiet_stable_posture",
+          "duration": 3.0,
+          "sync_group": "control-v121-033-00",
+          "selected_behavior_id": "BL_03",
+          "selected_variation_id": "BL_03.quiet_stable_posture",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 101.5985,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 104.3522,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_04",
+          "layer": "Body",
+          "action_id": "body.slight_head_tilt_check",
+          "duration": 1.399999976158142,
+          "sync_group": "control-v121-034-00",
+          "selected_behavior_id": "AL_02",
+          "selected_variation_id": "AL_02.slight_head_tilt_check",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 0.8500000238418579,
+          "start_time": 104.3522,
+          "backchannel_vocal": 8
+        },
+        {
+          "agent_id": "audience_04",
+          "layer": "Face",
+          "action_id": "face.listening_strain",
+          "duration": 2.6500000953674316,
+          "sync_group": "control-v121-034-01",
+          "selected_behavior_id": "AL_02",
+          "selected_variation_id": "AL_02.slight_head_tilt_check",
+          "priority": 45,
+          "blend_mode": "additive",
+          "intensity": 0.9599999785423279,
+          "start_time": 104.3522,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 107.786,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_05",
+          "layer": "Body",
+          "action_id": "body.self_contact",
+          "duration": 3.0,
+          "sync_group": "control-v121-035-00",
+          "selected_behavior_id": "ACT_07",
+          "selected_variation_id": "ACT_07.self_contact",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 0.8500000238418579,
+          "start_time": 107.786,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 112.6567,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_05",
+          "layer": "Body",
+          "action_id": "body.hmm_tilt",
+          "duration": 8.199999809265137,
+          "sync_group": "control-v121-036-00",
+          "selected_behavior_id": "EM_09",
+          "selected_variation_id": "EM_09.hmm_tilt",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 112.6567,
+          "backchannel_vocal": 1
+        },
+        {
+          "agent_id": "audience_05",
+          "layer": "Face",
+          "action_id": "face.proposal_rationale",
+          "duration": 3.799999952316284,
+          "sync_group": "control-v121-036-01",
+          "selected_behavior_id": "EM_09",
+          "selected_variation_id": "EM_09.hmm_tilt",
+          "priority": 50,
+          "blend_mode": "additive",
+          "intensity": 0.9300000071525574,
+          "start_time": 112.6567,
+          "backchannel_vocal": 1
+        },
+        {
+          "agent_id": "audience_05",
+          "layer": "GazeHead",
+          "action_id": "gaze_head.appraisal_presenter_eye_contact",
+          "duration": 2.3499999046325684,
+          "sync_group": "control-v121-036-02",
+          "selected_behavior_id": "EM_09",
+          "selected_variation_id": "EM_09.hmm_tilt",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 0.8999999761581421,
+          "start_time": 112.6567,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 113.0226,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_07",
+          "layer": "Body",
+          "action_id": "body.head_tilt_recheck",
+          "duration": 1.5,
+          "sync_group": "control-v121-037-00",
+          "selected_behavior_id": "CT_05",
+          "selected_variation_id": "CT_05.head_tilt_recheck",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 113.0226,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 113.0949,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_04",
+          "layer": "Face",
+          "action_id": "face.assess_squint",
+          "duration": 2.4000000953674316,
+          "sync_group": "control-v121-038-00",
+          "selected_behavior_id": "FX_09",
+          "selected_variation_id": "FX_09.assess_squint",
+          "priority": 101,
+          "blend_mode": "additive",
+          "intensity": 0.9399999976158142,
+          "start_time": 113.0949,
+          "backchannel_vocal": 1
+        },
+        {
+          "agent_id": "audience_04",
+          "layer": "Body",
+          "action_id": "body.note_taking",
+          "duration": 9.119999885559082,
+          "sync_group": "control-v121-038-01",
+          "selected_behavior_id": "ACT_09",
+          "selected_variation_id": "ACT_09.note_taking",
+          "priority": 100,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 113.0949,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 114.901,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_05",
+          "layer": "Face",
+          "action_id": "face.faint_smile",
+          "duration": 2.4000000953674316,
+          "sync_group": "control-v121-039-00",
+          "selected_behavior_id": "FX_06",
+          "selected_variation_id": "FX_06.faint_smile",
+          "priority": 65,
+          "blend_mode": "additive",
+          "intensity": 0.9200000166893005,
+          "start_time": 114.901,
+          "backchannel_vocal": 1
+        },
+        {
+          "agent_id": "audience_05",
+          "layer": "Body",
+          "action_id": "body.approving_nod",
+          "duration": 4.599999904632568,
+          "sync_group": "control-v121-039-01",
+          "selected_behavior_id": "RX_11",
+          "selected_variation_id": "RX_11.approving_nod",
+          "priority": 65,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 115.0625,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 115.0625,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_07",
+          "layer": "Face",
+          "action_id": "face.faint_smile",
+          "duration": 2.4000000953674316,
+          "sync_group": "control-v121-040-00",
+          "selected_behavior_id": "FX_06",
+          "selected_variation_id": "FX_06.faint_smile",
+          "priority": 65,
+          "blend_mode": "additive",
+          "intensity": 0.9200000166893005,
+          "start_time": 115.0625,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 115.2257,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_02",
+          "layer": "Face",
+          "action_id": "face.faint_smile",
+          "duration": 2.4000000953674316,
+          "sync_group": "control-v121-041-00",
+          "selected_behavior_id": "FX_06",
+          "selected_variation_id": "FX_06.faint_smile",
+          "priority": 56,
+          "blend_mode": "additive",
+          "intensity": 0.8700000047683716,
+          "start_time": 115.2257,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 116.2454,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_04",
+          "layer": "Body",
+          "action_id": "body.recording_check",
+          "duration": 6.400000095367432,
+          "sync_group": "control-v121-042-00",
+          "selected_behavior_id": "RX_01",
+          "selected_variation_id": "RX_01.pen_pause_look",
+          "priority": 75,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 116.2454,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 124.8567,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_01",
+          "layer": "Body",
+          "action_id": "body.quiet_stable_posture",
+          "duration": 3.0,
+          "sync_group": "control-v121-043-00",
+          "selected_behavior_id": "BL_03",
+          "selected_variation_id": "BL_03.quiet_stable_posture",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 124.8567,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 124.8567,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_01",
+          "layer": "Face",
+          "action_id": "face.faint_smile",
+          "duration": 2.4000000953674316,
+          "sync_group": "control-v121-044-00",
+          "selected_behavior_id": "FX_06",
+          "selected_variation_id": "FX_06.faint_smile",
+          "priority": 65,
+          "blend_mode": "additive",
+          "intensity": 0.9200000166893005,
+          "start_time": 124.8567,
+          "backchannel_vocal": 1
+        },
+        {
+          "agent_id": "audience_01",
+          "layer": "Body",
+          "action_id": "body.slide_to_speaker_nod",
+          "duration": 5.400000095367432,
+          "sync_group": "control-v121-044-01",
+          "selected_behavior_id": "RX_12",
+          "selected_variation_id": "RX_12.slide_to_speaker_nod",
+          "priority": 60,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 125.5234,
+          "backchannel_vocal": 15
+        }
+      ]
+    },
+    {
+      "time_sec": 125.5234,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_08",
+          "layer": "Face",
+          "action_id": "face.faint_smile",
+          "duration": 2.4000000953674316,
+          "sync_group": "control-v121-045-00",
+          "selected_behavior_id": "FX_06",
+          "selected_variation_id": "FX_06.faint_smile",
+          "priority": 56,
+          "blend_mode": "additive",
+          "intensity": 0.8700000047683716,
+          "start_time": 125.5234,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 126.2101,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_09",
+          "layer": "Body",
+          "action_id": "body.lean_back_weigh",
+          "duration": 9.0,
+          "sync_group": "control-v121-046-00",
+          "selected_behavior_id": "EM_09",
+          "selected_variation_id": "EM_09.lean_back_weigh",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 126.2101,
+          "backchannel_vocal": 1
+        },
+        {
+          "agent_id": "audience_09",
+          "layer": "Face",
+          "action_id": "face.proposal_rationale",
+          "duration": 3.799999952316284,
+          "sync_group": "control-v121-046-01",
+          "selected_behavior_id": "EM_09",
+          "selected_variation_id": "EM_09.lean_back_weigh",
+          "priority": 50,
+          "blend_mode": "additive",
+          "intensity": 0.9300000071525574,
+          "start_time": 126.2101,
+          "backchannel_vocal": 1
+        },
+        {
+          "agent_id": "audience_09",
+          "layer": "GazeHead",
+          "action_id": "gaze_head.appraisal_presenter_eye_contact",
+          "duration": 2.3499999046325684,
+          "sync_group": "control-v121-046-02",
+          "selected_behavior_id": "EM_09",
+          "selected_variation_id": "EM_09.lean_back_weigh",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 0.8999999761581421,
+          "start_time": 126.2101,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 126.8239,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_08",
+          "layer": "Body",
+          "action_id": "body.limited_nod_reserved",
+          "duration": 1.399999976158142,
+          "sync_group": "control-v121-047-00",
+          "selected_behavior_id": "CT_02",
+          "selected_variation_id": "CT_02.limited_nod_reserved",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 126.8239,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 127.8507,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_03",
+          "layer": "Body",
+          "action_id": "body.seat_adjust",
+          "duration": 3.0,
+          "sync_group": "control-v121-048-00",
+          "selected_behavior_id": "ACT_05",
+          "selected_variation_id": "ACT_05.seatadjust",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 0.9599999785423279,
+          "start_time": 127.8507,
+          "backchannel_vocal": 1
+        },
+        {
+          "agent_id": "audience_03",
+          "layer": "GazeHead",
+          "action_id": "gaze_head.presenter_brief_aversion",
+          "duration": 1.899999976158142,
+          "sync_group": "control-v121-048-01",
+          "selected_behavior_id": "ACT_05",
+          "selected_variation_id": "ACT_05.seatadjust",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 0.9599999785423279,
+          "start_time": 127.8507,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 133.249,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_08",
+          "layer": "Body",
+          "action_id": "body.neutral_listening",
+          "duration": 2.0,
+          "sync_group": "control-v121-049-00",
+          "selected_behavior_id": "BL_01",
+          "selected_variation_id": "BL_01.neutral_listening",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 133.249,
+          "backchannel_vocal": 1
+        },
+        {
+          "agent_id": "audience_08",
+          "layer": "GazeHead",
+          "action_id": "gaze_head.neutral_listening",
+          "duration": 2.0,
+          "sync_group": "control-v121-049-01",
+          "selected_behavior_id": "BL_01",
+          "selected_variation_id": "BL_01.neutral_listening",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 133.249,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 135.1324,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_06",
+          "layer": "Body",
+          "action_id": "body.folded_arms_review_compact",
+          "duration": 6.599999904632568,
+          "sync_group": "control-v121-050-00",
+          "selected_behavior_id": "EM_09",
+          "selected_variation_id": "EM_09.folded_arms_review_compact",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 135.1324,
+          "backchannel_vocal": 1
+        },
+        {
+          "agent_id": "audience_06",
+          "layer": "Face",
+          "action_id": "face.proposal_effect",
+          "duration": 3.6500000953674316,
+          "sync_group": "control-v121-050-01",
+          "selected_behavior_id": "EM_09",
+          "selected_variation_id": "EM_09.folded_arms_review_compact",
+          "priority": 50,
+          "blend_mode": "additive",
+          "intensity": 0.9300000071525574,
+          "start_time": 135.1324,
+          "backchannel_vocal": 1
+        },
+        {
+          "agent_id": "audience_06",
+          "layer": "GazeHead",
+          "action_id": "gaze_head.appraisal_presenter_eye_contact",
+          "duration": 2.3499999046325684,
+          "sync_group": "control-v121-050-02",
+          "selected_behavior_id": "EM_09",
+          "selected_variation_id": "EM_09.folded_arms_review_compact",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 0.8999999761581421,
+          "start_time": 135.1324,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 135.2279,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_03",
+          "layer": "Face",
+          "action_id": "face.brow_knit_focus",
+          "duration": 2.4000000953674316,
+          "sync_group": "control-v121-051-00",
+          "selected_behavior_id": "FX_08",
+          "selected_variation_id": "FX_08.brow_knit_focus",
+          "priority": 56,
+          "blend_mode": "additive",
+          "intensity": 0.9399999976158142,
+          "start_time": 135.2279,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 135.5969,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_07",
+          "layer": "Body",
+          "action_id": "body.understood_but_reserved",
+          "duration": 2.299999952316284,
+          "sync_group": "control-v121-052-00",
+          "selected_behavior_id": "CT_02",
+          "selected_variation_id": "CT_02.understood_but_reserved",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 135.5969,
+          "backchannel_vocal": 1
+        },
+        {
+          "agent_id": "audience_07",
+          "layer": "GazeHead",
+          "action_id": "gaze_head.understood_but_reserved",
+          "duration": 2.299999952316284,
+          "sync_group": "control-v121-052-01",
+          "selected_behavior_id": "CT_02",
+          "selected_variation_id": "CT_02.understood_but_reserved",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 135.5969,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 136.0585,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_10",
+          "layer": "Body",
+          "action_id": "body.chin_stroke",
+          "duration": 9.0,
+          "sync_group": "control-v121-053-00",
+          "selected_behavior_id": "EM_09",
+          "selected_variation_id": "EM_09.chin_stroke",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 136.0585,
+          "backchannel_vocal": 1
+        },
+        {
+          "agent_id": "audience_10",
+          "layer": "Face",
+          "action_id": "face.withheld_approval",
+          "duration": 3.1500000953674316,
+          "sync_group": "control-v121-053-01",
+          "selected_behavior_id": "EM_09",
+          "selected_variation_id": "EM_09.chin_stroke",
+          "priority": 45,
+          "blend_mode": "additive",
+          "intensity": 0.8600000143051147,
+          "start_time": 136.0585,
+          "backchannel_vocal": 1
+        },
+        {
+          "agent_id": "audience_10",
+          "layer": "GazeHead",
+          "action_id": "gaze_head.appraisal_presenter_eye_contact",
+          "duration": 3.0999999046325684,
+          "sync_group": "control-v121-053-02",
+          "selected_behavior_id": "EM_09",
+          "selected_variation_id": "EM_09.chin_stroke",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 0.9399999976158142,
+          "start_time": 136.0585,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 141.6167,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_02",
+          "layer": "Body",
+          "action_id": "body.neutral_listening",
+          "duration": 2.0,
+          "sync_group": "control-v121-054-00",
+          "selected_behavior_id": "BL_01",
+          "selected_variation_id": "BL_01.neutral_listening",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 141.6167,
+          "backchannel_vocal": 1
+        },
+        {
+          "agent_id": "audience_02",
+          "layer": "GazeHead",
+          "action_id": "gaze_head.neutral_listening",
+          "duration": 2.0,
+          "sync_group": "control-v121-054-01",
+          "selected_behavior_id": "BL_01",
+          "selected_variation_id": "BL_01.neutral_listening",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 141.6167,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 143.6613,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_08",
+          "layer": "Body",
+          "action_id": "body.quiet_stable_posture",
+          "duration": 3.0,
+          "sync_group": "control-v121-055-00",
+          "selected_behavior_id": "BL_03",
+          "selected_variation_id": "BL_03.quiet_stable_posture",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 143.6613,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 152.1382,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_04",
+          "layer": "Body",
+          "action_id": "body.folded_arms_review_compact",
+          "duration": 6.599999904632568,
+          "sync_group": "control-v121-056-00",
+          "selected_behavior_id": "EM_09",
+          "selected_variation_id": "EM_09.folded_arms_review_compact",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 152.1382,
+          "backchannel_vocal": 1
+        },
+        {
+          "agent_id": "audience_04",
+          "layer": "Face",
+          "action_id": "face.concentrated_review",
+          "duration": 4.449999809265137,
+          "sync_group": "control-v121-056-01",
+          "selected_behavior_id": "EM_09",
+          "selected_variation_id": "EM_09.folded_arms_review_compact",
+          "priority": 50,
+          "blend_mode": "additive",
+          "intensity": 0.9200000166893005,
+          "start_time": 152.1382,
+          "backchannel_vocal": 1
+        },
+        {
+          "agent_id": "audience_04",
+          "layer": "GazeHead",
+          "action_id": "gaze_head.appraisal_presenter_eye_contact",
+          "duration": 2.5,
+          "sync_group": "control-v121-056-02",
+          "selected_behavior_id": "EM_09",
+          "selected_variation_id": "EM_09.folded_arms_review_compact",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 0.9399999976158142,
+          "start_time": 152.1382,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 152.3787,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_06",
+          "layer": "Body",
+          "action_id": "body.understood_but_reserved",
+          "duration": 2.299999952316284,
+          "sync_group": "control-v121-057-00",
+          "selected_behavior_id": "CT_02",
+          "selected_variation_id": "CT_02.understood_but_reserved",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 152.3787,
+          "backchannel_vocal": 1
+        },
+        {
+          "agent_id": "audience_06",
+          "layer": "GazeHead",
+          "action_id": "gaze_head.understood_but_reserved",
+          "duration": 2.299999952316284,
+          "sync_group": "control-v121-057-01",
+          "selected_behavior_id": "CT_02",
+          "selected_variation_id": "CT_02.understood_but_reserved",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 152.3787,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 152.5507,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_08",
+          "layer": "Face",
+          "action_id": "face.absorbed_focus",
+          "duration": 2.4000000953674316,
+          "sync_group": "control-v121-058-00",
+          "selected_behavior_id": "FX_13",
+          "selected_variation_id": "FX_13.absorbed_focus",
+          "priority": 63,
+          "blend_mode": "additive",
+          "intensity": 0.8999999761581421,
+          "start_time": 152.5507,
+          "backchannel_vocal": 1
+        },
+        {
+          "agent_id": "audience_08",
+          "layer": "GazeHead",
+          "action_id": "gaze_head.stable_comprehension",
+          "duration": 2.200000047683716,
+          "sync_group": "control-v121-058-01",
+          "selected_behavior_id": "CT_01",
+          "selected_variation_id": "CT_01.stable_comprehension",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 152.5507,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 155.5908,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_01",
+          "layer": "Body",
+          "action_id": "body.neutral_listening",
+          "duration": 2.0,
+          "sync_group": "control-v121-059-00",
+          "selected_behavior_id": "BL_01",
+          "selected_variation_id": "BL_01.neutral_listening",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 155.5908,
+          "backchannel_vocal": 1
+        },
+        {
+          "agent_id": "audience_01",
+          "layer": "GazeHead",
+          "action_id": "gaze_head.neutral_listening",
+          "duration": 2.0,
+          "sync_group": "control-v121-059-01",
+          "selected_behavior_id": "BL_01",
+          "selected_variation_id": "BL_01.neutral_listening",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 155.5908,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 159.8675,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_07",
+          "layer": "Body",
+          "action_id": "body.slight_head_tilt_check",
+          "duration": 1.399999976158142,
+          "sync_group": "control-v121-060-00",
+          "selected_behavior_id": "",
+          "selected_variation_id": "AL_02.slight_head_tilt_check",
+          "priority": 45,
+          "blend_mode": "override",
+          "intensity": 0.9399999976158142,
+          "start_time": 159.8675,
+          "backchannel_vocal": 8
+        },
+        {
+          "agent_id": "audience_07",
+          "layer": "GazeHead",
+          "action_id": "gaze_head.presenter_eye_contact",
+          "duration": 1.5,
+          "sync_group": "control-v121-060-01",
+          "selected_behavior_id": "",
+          "selected_variation_id": "AL_02.slight_head_tilt_check",
+          "priority": 0,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 159.8675,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 161.8522,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_09",
+          "layer": "Body",
+          "action_id": "body.quiet_stable_posture",
+          "duration": 3.0,
+          "sync_group": "control-v121-061-00",
+          "selected_behavior_id": "BL_03",
+          "selected_variation_id": "BL_03.quiet_stable_posture",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 161.8522,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 165.1049,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_10",
+          "layer": "Body",
+          "action_id": "body.slight_head_tilt_check",
+          "duration": 1.399999976158142,
+          "sync_group": "control-v121-062-00",
+          "selected_behavior_id": "AL_02",
+          "selected_variation_id": "AL_02.slight_head_tilt_check",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 0.8500000238418579,
+          "start_time": 165.1049,
+          "backchannel_vocal": 1
+        },
+        {
+          "agent_id": "audience_10",
+          "layer": "Face",
+          "action_id": "face.listening_strain",
+          "duration": 2.6500000953674316,
+          "sync_group": "control-v121-062-01",
+          "selected_behavior_id": "AL_02",
+          "selected_variation_id": "AL_02.slight_head_tilt_check",
+          "priority": 45,
+          "blend_mode": "additive",
+          "intensity": 0.9599999785423279,
+          "start_time": 165.1049,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 170.2394,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_08",
+          "layer": "Body",
+          "action_id": "body.neutral_listening",
+          "duration": 2.0,
+          "sync_group": "control-v121-063-00",
+          "selected_behavior_id": "BL_01",
+          "selected_variation_id": "BL_01.neutral_listening",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 170.2394,
+          "backchannel_vocal": 1
+        },
+        {
+          "agent_id": "audience_08",
+          "layer": "GazeHead",
+          "action_id": "gaze_head.neutral_listening",
+          "duration": 2.0,
+          "sync_group": "control-v121-063-01",
+          "selected_behavior_id": "BL_01",
+          "selected_variation_id": "BL_01.neutral_listening",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 170.2394,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 176.2754,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_04",
+          "layer": "Body",
+          "action_id": "body.stable_attention",
+          "duration": 2.0,
+          "sync_group": "control-v121-064-00",
+          "selected_behavior_id": "AL_01",
+          "selected_variation_id": "AL_01.stable_attention",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 176.2754,
+          "backchannel_vocal": 1
+        },
+        {
+          "agent_id": "audience_04",
+          "layer": "GazeHead",
+          "action_id": "gaze_head.stable_attention",
+          "duration": 2.0,
+          "sync_group": "control-v121-064-01",
+          "selected_behavior_id": "AL_01",
+          "selected_variation_id": "AL_01.stable_attention",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 176.2754,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 176.9541,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_09",
+          "layer": "Body",
+          "action_id": "body.evaluating_cheek",
+          "duration": 8.600000381469727,
+          "sync_group": "control-v121-065-00",
+          "selected_behavior_id": "EM_09",
+          "selected_variation_id": "EM_09.evaluating_cheek",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 176.9541,
+          "backchannel_vocal": 1
+        },
+        {
+          "agent_id": "audience_09",
+          "layer": "Face",
+          "action_id": "face.proposal_effect",
+          "duration": 3.6500000953674316,
+          "sync_group": "control-v121-065-01",
+          "selected_behavior_id": "EM_09",
+          "selected_variation_id": "EM_09.evaluating_cheek",
+          "priority": 50,
+          "blend_mode": "additive",
+          "intensity": 0.9300000071525574,
+          "start_time": 176.9541,
+          "backchannel_vocal": 1
+        },
+        {
+          "agent_id": "audience_09",
+          "layer": "GazeHead",
+          "action_id": "gaze_head.appraisal_presenter_eye_contact",
+          "duration": 2.3499999046325684,
+          "sync_group": "control-v121-065-02",
+          "selected_behavior_id": "EM_09",
+          "selected_variation_id": "EM_09.evaluating_cheek",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 0.8999999761581421,
+          "start_time": 176.9541,
+          "backchannel_vocal": 1
+        }
+      ]
+    },
+    {
+      "time_sec": 179.9433,
+      "audiences": [],
+      "commands": [
+        {
+          "agent_id": "audience_07",
+          "layer": "Body",
+          "action_id": "body.neutral_listening",
+          "duration": 2.0,
+          "sync_group": "control-v121-066-00",
+          "selected_behavior_id": "BL_01",
+          "selected_variation_id": "BL_01.neutral_listening",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 179.9433,
+          "backchannel_vocal": 1
+        },
+        {
+          "agent_id": "audience_07",
+          "layer": "GazeHead",
+          "action_id": "gaze_head.neutral_listening",
+          "duration": 2.0,
+          "sync_group": "control-v121-066-01",
+          "selected_behavior_id": "BL_01",
+          "selected_variation_id": "BL_01.neutral_listening",
+          "priority": 50,
+          "blend_mode": "override",
+          "intensity": 1.0,
+          "start_time": 179.9433,
+          "backchannel_vocal": 1
+        }
+      ]
+    }
+  ],
+  "reaction_policy_version": "jev-content-backchannel-v121"
+}

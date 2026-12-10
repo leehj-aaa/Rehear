@@ -1,219 +1,201 @@
-using System;
-using System.Collections.Generic;
 using Rehear.Evc.Contracts;
+using System.Collections.Generic;
+using System;
 using UnityEngine;
 
 namespace Rehear.Evc.Audience
 {
-    public interface IActionPlayer
-    {
-        string Layer { get; }
-        bool CanPlay(AudienceActionDefinition action, string blendMode);
-        void Play(AudienceActionDefinition action, UnityCommandDto command);
-        void StopAndRestoreBaseline();
-    }
+	public sealed class AudienceAgent : MonoBehaviour
+	{
+		[SerializeField]
+		private string agentId;
 
-    public interface IRawCommandPlayer
-    {
-        string Layer { get; }
+		[SerializeField]
+		private AudienceActionRegistry actionRegistry;
 
-        bool TryPlayCommand(
-            UnityCommandDto command,
-            out string reason
-        );
+		[SerializeField]
+		private MonoBehaviour[] actionPlayerBehaviours = Array.Empty<MonoBehaviour>();
 
-        void StopCommand();
-    }
+		private readonly List<IRawCommandPlayer> rawCommandPlayers = new List<IRawCommandPlayer>();
 
-    public interface IIntegratedCommandPlayer : IRawCommandPlayer
-    {
-        bool TryPlayIntegratedCommand(UnityCommandDto command, out string reason);
-    }
+		private readonly Dictionary<string, List<IActionPlayer>> players = new Dictionary<string, List<IActionPlayer>>(StringComparer.Ordinal);
 
-    public interface IAudienceStateReceiver
-    {
-        void ApplyAudienceState(float engagement, float clarity, float valence = 0f);
-    }
+		public string AgentId => agentId;
 
-    public interface IAudienceQuestionWaitReceiver
-    {
-        void SetQuestionGenerationWaiting(bool waiting);
-    }
+		public AudienceActionRegistry ActionRegistry => actionRegistry;
 
-    public interface IAudienceQuestionPhaseReceiver
-    {
-        void SetQuestionPhaseActive(bool active);
-    }
+		private void Awake()
+		{
+			RebuildPlayers();
+		}
 
-    public sealed class AudienceAgent : MonoBehaviour
-    {
-        [SerializeField] private string agentId;
-        [SerializeField] private AudienceActionRegistry actionRegistry;
-        [SerializeField] private MonoBehaviour[] actionPlayerBehaviours = Array.Empty<MonoBehaviour>();
+		public void Configure(string id, AudienceActionRegistry registry)
+		{
+			agentId = id;
+			actionRegistry = registry;
+			RebuildPlayers();
+		}
 
+		public bool TryExecute(UnityCommandDto command, out string reason)
+		{
+			reason = string.Empty;
+			if (command == null || command.agent_id != agentId)
+			{
+				reason = "agent_mismatch";
+				return false;
+			}
+			if (!EvcContractRules.IsLayer(command.layer))
+			{
+				reason = "unknown_layer";
+				return false;
+			}
+			AudienceSeatAssignment component = GetComponent<AudienceSeatAssignment>();
+			if ((bool)component && (!component.Allows(command.action_id) || !component.Allows(command.selected_variation_id)))
+			{
+				reason = "seat_action_not_available";
+				return false;
+			}
+			if (!EvcContractRules.IsBlendMode(command.blend_mode))
+			{
+				reason = "unknown_blend_mode";
+				return false;
+			}
+			string text = null;
+			for (int i = 0; i < rawCommandPlayers.Count; i++)
+			{
+				IRawCommandPlayer rawCommandPlayer = rawCommandPlayers[i];
+				if (rawCommandPlayer != null && !(rawCommandPlayer.Layer != command.layer))
+				{
+					if (rawCommandPlayer.TryPlayCommand(command, out reason))
+					{
+						return true;
+					}
+					text = reason;
+				}
+			}
+			if (actionRegistry != null && actionRegistry.TryGet(command.action_id, out var definition))
+			{
+				if (definition.layer != command.layer)
+				{
+					reason = "action_layer_mismatch";
+					return false;
+				}
+				if (players.TryGetValue(command.layer, out var value))
+				{
+					foreach (IActionPlayer item in value)
+					{
+						if (!item.CanPlay(definition, command.blend_mode))
+						{
+							continue;
+						}
+						item.Play(definition, command);
+						return true;
+					}
+				}
+				if (text == null)
+				{
+					text = ((command.blend_mode == "additive") ? "additive_not_supported" : "player_unavailable");
+				}
+			}
+			foreach (IRawCommandPlayer rawCommandPlayer2 in rawCommandPlayers)
+			{
+				if (!(rawCommandPlayer2.Layer == command.layer) && rawCommandPlayer2 is IIntegratedCommandPlayer integratedCommandPlayer)
+				{
+					if (integratedCommandPlayer.TryPlayIntegratedCommand(command, out reason))
+					{
+						return true;
+					}
+					if (text == null)
+					{
+						text = reason;
+					}
+				}
+			}
+			reason = text ?? "unknown_action";
+			return false;
+		}
 
-        private readonly List<IRawCommandPlayer>
-            rawCommandPlayers =
-                new List<IRawCommandPlayer>();
-        
-        private readonly Dictionary<string, List<IActionPlayer>> players =
-            new Dictionary<string, List<IActionPlayer>>(StringComparer.Ordinal);
+		public void StopAll()
+		{
+			foreach (List<IActionPlayer> value in players.Values)
+			{
+				for (int i = 0; i < value.Count; i++)
+				{
+					value[i].StopAndRestoreBaseline();
+				}
+			}
+			for (int j = 0; j < rawCommandPlayers.Count; j++)
+			{
+				rawCommandPlayers[j]?.StopCommand();
+			}
+		}
 
-        public string AgentId => agentId;
-        public AudienceActionRegistry ActionRegistry => actionRegistry;
+		public void YieldBackgroundGesture()
+		{
+			foreach (IRawCommandPlayer rawCommandPlayer in rawCommandPlayers)
+			{
+				if (rawCommandPlayer is IAudienceBackgroundGesturePlayer audienceBackgroundGesturePlayer)
+				{
+					audienceBackgroundGesturePlayer.YieldBackgroundGesture();
+				}
+			}
+		}
 
-        private void Awake()
-        {
-            RebuildPlayers();
-        }
+		public void SetServerMode(bool enabled)
+		{
+			MonoBehaviour[] components = GetComponents<MonoBehaviour>();
+			foreach (MonoBehaviour monoBehaviour in components)
+			{
+				if (monoBehaviour != null && monoBehaviour.GetType().Name == "RandomAudienceAnimator")
+				{
+					monoBehaviour.enabled = !enabled;
+				}
+			}
+		}
 
-        public void Configure(string id, AudienceActionRegistry registry)
-        {
-            agentId = id;
-            actionRegistry = registry;
-            RebuildPlayers();
-        }
+		public void ApplyAudienceState(float engagement, float clarity, float valence = 0f)
+		{
+			MonoBehaviour[] components = GetComponents<MonoBehaviour>();
+			for (int i = 0; i < components.Length; i++)
+			{
+				if (components[i] is IAudienceStateReceiver audienceStateReceiver)
+				{
+					audienceStateReceiver.ApplyAudienceState(engagement, clarity, valence);
+				}
+			}
+		}
 
-        public bool TryExecute(UnityCommandDto command, out string reason)
-        {
-            reason = string.Empty;
-            if (command == null || command.agent_id != agentId)
-            {
-                reason = "agent_mismatch";
-                return false;
-            }
-
-            if (!EvcContractRules.IsLayer(command.layer))
-            {
-                reason = "unknown_layer";
-                return false;
-            }
-
-            var seating = GetComponent<AudienceSeatAssignment>();
-            if (seating && (!seating.Allows(command.action_id) || !seating.Allows(command.selected_variation_id)))
-            {
-                reason = "seat_action_not_available";
-                return false;
-            }
-
-            if (!EvcContractRules.IsBlendMode(command.blend_mode))
-            {
-                reason = "unknown_blend_mode";
-                return false;
-            }
-
-            string rawFailure = null;
-            for (int index = 0;
-                index < rawCommandPlayers.Count;
-                index++)
-            {
-                IRawCommandPlayer rawPlayer =
-                    rawCommandPlayers[index];
-
-                if (rawPlayer == null ||
-                    rawPlayer.Layer != command.layer)
-                {
-                    continue;
-                }
-
-                if (rawPlayer.TryPlayCommand(
-                        command,
-                        out reason))
-                {
-                    return true;
-                }
-                rawFailure = reason;
-            }
-
-            if (actionRegistry != null && actionRegistry.TryGet(command.action_id, out var action))
-            {
-                if (action.layer != command.layer)
-                {
-                    reason = "action_layer_mismatch";
-                    return false;
-                }
-                if (players.TryGetValue(command.layer, out var layerPlayers))
-                    foreach (var player in layerPlayers)
-                    {
-                        if (!player.CanPlay(action, command.blend_mode)) continue;
-                        player.Play(action, command);
-                        return true;
-                    }
-                rawFailure ??= command.blend_mode == "additive" ? "additive_not_supported" : "player_unavailable";
-            }
-
-            foreach (var raw in rawCommandPlayers)
-            {
-                if (raw.Layer == command.layer || !(raw is IIntegratedCommandPlayer integrated)) continue;
-                if (integrated.TryPlayIntegratedCommand(command, out reason)) return true;
-                rawFailure ??= reason;
-            }
-            reason = rawFailure ?? "unknown_action";
-            return false;
-        }
-
-        public void StopAll()
-        {
-            foreach (var layerPlayers in players.Values)
-            {
-                for (var index = 0; index < layerPlayers.Count; index++)
-                    layerPlayers[index].StopAndRestoreBaseline();
-            }
-
-            for (int index = 0;
-                index < rawCommandPlayers.Count;
-                index++)
-            {
-                rawCommandPlayers[index]
-                    ?.StopCommand();
-            }
-        }
-
-        public void SetServerMode(bool enabled)
-        {
-            var behaviours = GetComponents<MonoBehaviour>();
-            for (var index = 0; index < behaviours.Length; index++)
-            {
-                var behaviour = behaviours[index];
-                if (behaviour != null && behaviour.GetType().Name == "RandomAudienceAnimator")
-                    behaviour.enabled = !enabled;
-            }
-        }
-
-        public void ApplyAudienceState(float engagement, float clarity, float valence = 0f)
-        {
-            var behaviours = GetComponents<MonoBehaviour>();
-            for (var index = 0; index < behaviours.Length; index++)
-            {
-                if (behaviours[index] is IAudienceStateReceiver receiver)
-                    receiver.ApplyAudienceState(engagement, clarity, valence);
-            }
-        }
-
-        private void RebuildPlayers()
-        {
-            players.Clear();
-            rawCommandPlayers.Clear();
-
-            var local = GetComponents<MonoBehaviour>();
-            var configured = actionPlayerBehaviours != null && actionPlayerBehaviours.Length > 0
-                ? actionPlayerBehaviours : local;
-            foreach (var behaviour in configured)
-            {
-                if (behaviour is IRawCommandPlayer rawPlayer)
-                    rawCommandPlayers.Add(rawPlayer);
-                if (!(behaviour is IActionPlayer player) || string.IsNullOrWhiteSpace(player.Layer))
-                    continue;
-                if (!players.TryGetValue(player.Layer, out var layerPlayers))
-                {
-                    layerPlayers = new List<IActionPlayer>();
-                    players.Add(player.Layer, layerPlayers);
-                }
-                layerPlayers.Add(player);
-            }
-            foreach (var behaviour in local)
-                if (behaviour is IIntegratedCommandPlayer integrated && !rawCommandPlayers.Contains(integrated))
-                    rawCommandPlayers.Add(integrated);
-        }
-    }
+		private void RebuildPlayers()
+		{
+			players.Clear();
+			rawCommandPlayers.Clear();
+			MonoBehaviour[] components = GetComponents<MonoBehaviour>();
+			MonoBehaviour[] array = ((actionPlayerBehaviours != null && actionPlayerBehaviours.Length != 0) ? actionPlayerBehaviours : components);
+			MonoBehaviour[] array2 = array;
+			foreach (MonoBehaviour monoBehaviour in array2)
+			{
+				if (monoBehaviour is IRawCommandPlayer item)
+				{
+					rawCommandPlayers.Add(item);
+				}
+				if (monoBehaviour is IActionPlayer actionPlayer && !string.IsNullOrWhiteSpace(actionPlayer.Layer))
+				{
+					if (!players.TryGetValue(actionPlayer.Layer, out var value))
+					{
+						value = new List<IActionPlayer>();
+						players.Add(actionPlayer.Layer, value);
+					}
+					value.Add(actionPlayer);
+				}
+			}
+			MonoBehaviour[] array3 = components;
+			foreach (MonoBehaviour monoBehaviour2 in array3)
+			{
+				if (monoBehaviour2 is IIntegratedCommandPlayer item2 && !rawCommandPlayers.Contains(item2))
+				{
+					rawCommandPlayers.Add(item2);
+				}
+			}
+		}
+	}
 }

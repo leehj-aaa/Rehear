@@ -1,99 +1,9 @@
 fileFormatVersion: 2
 guid: d2b87990241f4324aafeae660c253c4d
 ModelImporter:
-  serializedVersion: 22200
+  serializedVersion: 24200
   internalIDToNameTable: []
-  externalObjects:
-  - first:
-      type: UnityEngine:Material
-      assembly: UnityEngine.CoreModule
-      name: LX Laptop DVD Darker Metal
-    second: {fileID: 2100000, guid: 0ca1f0b701de4924b903c230262d4d78, type: 2}
-  - first:
-      type: UnityEngine:Material
-      assembly: UnityEngine.CoreModule
-      name: LX Laptop DVD Lens
-    second: {fileID: 2100000, guid: f222a13b4bc096e4b9297251955f2664, type: 2}
-  - first:
-      type: UnityEngine:Material
-      assembly: UnityEngine.CoreModule
-      name: LX Laptop DVD Metal
-    second: {fileID: 2100000, guid: 5d82fcd6afaae9e458bc60ea402220d2, type: 2}
-  - first:
-      type: UnityEngine:Material
-      assembly: UnityEngine.CoreModule
-      name: LX Laptop Display
-    second: {fileID: 2100000, guid: 841f8c62bd5daaa4abbc6525428f3800, type: 2}
-  - first:
-      type: UnityEngine:Material
-      assembly: UnityEngine.CoreModule
-      name: LX Laptop Gold Plating
-    second: {fileID: 2100000, guid: f6e02d5010c988a48b3283e0fd0aacd9, type: 2}
-  - first:
-      type: UnityEngine:Material
-      assembly: UnityEngine.CoreModule
-      name: LX Laptop Hinges
-    second: {fileID: 2100000, guid: 007692b114c50f049991e9f43a9c0e9d, type: 2}
-  - first:
-      type: UnityEngine:Material
-      assembly: UnityEngine.CoreModule
-      name: LX Laptop Keyboard
-    second: {fileID: 2100000, guid: 5eabdb7b945bee24a88a9f433f5c7f8f, type: 2}
-  - first:
-      type: UnityEngine:Material
-      assembly: UnityEngine.CoreModule
-      name: LX Laptop Keyboard Text
-    second: {fileID: 2100000, guid: f740a6891e508264b9c7f8af855822e2, type: 2}
-  - first:
-      type: UnityEngine:Material
-      assembly: UnityEngine.CoreModule
-      name: LX Laptop Logo
-    second: {fileID: 2100000, guid: 6f72b09997f2d4247a7dcf3e35a6e5bb, type: 2}
-  - first:
-      type: UnityEngine:Material
-      assembly: UnityEngine.CoreModule
-      name: LX Laptop Main Color
-    second: {fileID: 2100000, guid: c354938f89cff82499036f0b5efa1864, type: 2}
-  - first:
-      type: UnityEngine:Material
-      assembly: UnityEngine.CoreModule
-      name: LX Laptop Matte Black
-    second: {fileID: 2100000, guid: e73eaea3f1a9e8a469a4d83fd82a2ab1, type: 2}
-  - first:
-      type: UnityEngine:Material
-      assembly: UnityEngine.CoreModule
-      name: LX Laptop Port Shielding
-    second: {fileID: 2100000, guid: 41a5d8a6a523e2c43b8bed6fba598410, type: 2}
-  - first:
-      type: UnityEngine:Material
-      assembly: UnityEngine.CoreModule
-      name: LX Laptop USB-A Contact Base
-    second: {fileID: 2100000, guid: 9adb2e04fe9bdcf45b68d425b90d6d26, type: 2}
-  - first:
-      type: UnityEngine:Material
-      assembly: UnityEngine.CoreModule
-      name: LX Laptop Webcam
-    second: {fileID: 2100000, guid: afb8fe3b75d972549a23d760386e448c, type: 2}
-  - first:
-      type: UnityEngine:Material
-      assembly: UnityEngine.CoreModule
-      name: Laptop Secondary Color
-    second: {fileID: 2100000, guid: 0f8a5d25faa3f0e4688820b7980de49d, type: 2}
-  - first:
-      type: UnityEngine:Texture2D
-      assembly: UnityEngine.CoreModule
-      name: Keyboard Text Logo
-    second: {fileID: 2800000, guid: afe12f4e9f543284383d3359553c145f, type: 3}
-  - first:
-      type: UnityEngine:Texture2D
-      assembly: UnityEngine.CoreModule
-      name: Logo Place Holder
-    second: {fileID: 2800000, guid: 3fe09ad7ba0d07f48949c34563a7e08e, type: 3}
-  - first:
-      type: UnityEngine:Texture2D
-      assembly: UnityEngine.CoreModule
-      name: Webcam
-    second: {fileID: 2800000, guid: 4bf54cabe251cfc4784db2479f3ec910, type: 3}
+  externalObjects: {}
   materials:
     materialImportMode: 2
     materialName: 0
@@ -106,8 +16,6 @@ ModelImporter:
     optimizeGameObjects: 0
     removeConstantScaleCurves: 0
     motionNodeName: 
-    rigImportErrors: 
-    rigImportWarnings: 
     animationImportErrors: 
     animationImportWarnings: 
     animationRetargetingWarnings: 
@@ -148,6 +56,9 @@ ModelImporter:
     maxBonesPerVertex: 4
     minBoneWeight: 0.001
     optimizeBones: 1
+    generateMeshLods: 0
+    meshLodGenerationFlags: 0
+    maximumMeshLod: -1
     meshOptimizationFlags: -1
     indexFormat: 0
     secondaryUVAngleDistortion: 8
@@ -197,11 +108,3 @@ ModelImporter:
   userData: 
   assetBundleName: 
   assetBundleVariant: 
-AssetOrigin:
-  serializedVersion: 1
-  productId: 309004
-  packageName: LX Laptop
-  packageVersion: 1.0
-  assetPath: Assets/LX Laptop/Asset/Models/LX Laptop Simple Customization With Hinges/LX
-    Laptop.fbx
-  uploadId: 730934

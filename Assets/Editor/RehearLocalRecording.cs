@@ -30,6 +30,8 @@ internal static class RehearLocalRecording
     static PropertyInfo compositionManagerActive;
     static bool suppressedColorPass;
     static System.Diagnostics.Process localServer;
+    static bool comparingReplyModels;
+    static LocalServerHealth verifiedServer;
     static readonly SemaphoreSlim serverStartup = new SemaphoreSlim(1, 1);
     static readonly HttpClient healthClient = new HttpClient(new HttpClientHandler
     {
@@ -40,10 +42,11 @@ internal static class RehearLocalRecording
     {
         SessionState.SetBool(EnabledKey, EditorPrefs.GetBool(PreferenceKey, SessionState.GetBool(EnabledKey, false)));
         Apply();
+        EditorApplication.delayCall += ConfigureEditorRendering;
         EditorApplication.playModeStateChanged += state => {
             if (state == PlayModeStateChange.ExitingEditMode || state == PlayModeStateChange.EnteredPlayMode) Apply();
             if (state == PlayModeStateChange.EnteredPlayMode) EditorApplication.delayCall += ConfigureActiveScene;
-            if (state == PlayModeStateChange.ExitingPlayMode) RestoreStudyRendering();
+            if (state == PlayModeStateChange.EnteredEditMode) EditorApplication.delayCall += ConfigureEditorRendering;
         };
         SceneManager.activeSceneChanged += (_, _) => EditorApplication.delayCall += ConfigureActiveScene;
         EditorApplication.quitting += RestoreHttpSetting;
@@ -71,6 +74,43 @@ internal static class RehearLocalRecording
         Apply();
     }
 
+    [MenuItem("Rehear/PC Recording/Compare Live Reply Models")]
+    static async void CompareLiveReplyModels()
+    {
+        if (EditorApplication.isPlayingOrWillChangePlaymode || comparingReplyModels) return;
+        comparingReplyModels = true;
+        const string resultPath = "Temp/RehearLiveReplyComparison.txt";
+        try
+        {
+            File.WriteAllText(resultPath, "Running.");
+            var root = Directory.GetParent(Application.dataPath).FullName;
+            var python = Path.Combine(root, "Server/AzureSpeech/.venv/Scripts/python.exe");
+            var script = Path.Combine(root, "Tools/Study/compare_live_reply_providers.py");
+            var start = new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = python,
+                Arguments = "\"" + script + "\"",
+                WorkingDirectory = root,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                StandardOutputEncoding = Encoding.UTF8,
+            };
+            start.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8";
+            using var process = System.Diagnostics.Process.Start(start);
+            if (process == null) throw new InvalidOperationException("The comparison could not be started.");
+            var output = await process.StandardOutput.ReadToEndAsync();
+            process.WaitForExit();
+            File.WriteAllText(resultPath, output + Environment.NewLine + "Exit code: " + process.ExitCode);
+            Debug.Log("[Local Recording] Live reply comparison saved to " + resultPath);
+        }
+        catch (Exception error)
+        {
+            File.WriteAllText(resultPath, "Comparison failed: " + error.GetType().Name);
+        }
+        finally { comparingReplyModels = false; }
+    }
+
     static void RestoreHttpSetting()
     {
         int previous = SessionState.GetInt(HttpKey, -1);
@@ -96,7 +136,7 @@ internal static class RehearLocalRecording
 
     static async void ConfigureActiveScene()
     {
-        ConfigureStudyRendering();
+        ConfigureEditorRendering();
         if (!EditorApplication.isPlaying || !EvcEnvironmentConfig.UseLocalRecordingServer ||
             SceneManager.GetActiveScene().name != AudienceExperiment.LauncherScene) return;
         try { await EnsureServerReadyAsync(Application.exitCancellationToken); }
@@ -184,7 +224,19 @@ internal static class RehearLocalRecording
                     var health = JsonUtility.FromJson<LocalServerHealth>(await response.Content.ReadAsStringAsync());
                     if (health?.service == "rehear-local-recording" && health.ready && !health.mock)
                     {
-                        if (health.slide_upload_unlimited && health.source_revision == SourceRevision()) return true;
+                        if (health.slide_upload_unlimited)
+                        {
+                            // Keep the server validated at registration throughout this participant's A/B pair.
+                            // Source edits apply to the next participant and do not invalidate a running backend.
+                            if (HasActiveStudy && verifiedServer != null && health.process_id == verifiedServer.process_id &&
+                                health.source_revision == verifiedServer.source_revision && health.script_path == verifiedServer.script_path)
+                                return true;
+                            if (health.source_revision == SourceRevision())
+                            {
+                                verifiedServer = health;
+                                return true;
+                            }
+                        }
                         await StopOutdatedServerAsync(health, cancellationToken);
                         return false;
                     }
@@ -208,12 +260,15 @@ internal static class RehearLocalRecording
         return Hex(Encoding.UTF8.GetBytes(manifest.ToString()));
     }
 
+    static bool HasActiveStudy => EditorApplication.isPlaying && AudienceExperiment.Study != null &&
+        !AudienceExperiment.IsComplete && !AudienceExperiment.Aborted;
+
     static async Task StopOutdatedServerAsync(LocalServerHealth health, CancellationToken cancellationToken)
     {
         // Never replace a backend beneath a participant, including between A/B rounds.
         if (EditorApplication.isPlaying &&
             (SceneManager.GetActiveScene().name != AudienceExperiment.LauncherScene ||
-             (AudienceExperiment.Study != null && !AudienceExperiment.IsComplete && !AudienceExperiment.Aborted)))
+             HasActiveStudy))
             throw ServerNotReady("Local server code changed. Finish or stop this study before restarting the server.");
         var script = Path.GetFullPath(Path.Combine(Application.dataPath, "../Server/LocalRecording/server.py"));
         if (health.process_id <= 0 || string.IsNullOrEmpty(health.script_path) ||
@@ -234,6 +289,7 @@ internal static class RehearLocalRecording
         catch (ArgumentException) { /* Already exited. */ }
         localServer?.Dispose();
         localServer = null;
+        verifiedServer = null;
         Debug.Log("[Local Recording] Replacing outdated local server before study startup.");
     }
 
@@ -252,16 +308,16 @@ internal static class RehearLocalRecording
         public string script_path = null;
     }
 
-    static void ConfigureStudyRendering()
+    static void ConfigureEditorRendering()
     {
-        if (!EditorApplication.isPlaying || !AudienceExperiment.IsStudyRound(SceneManager.GetActiveScene().name))
+        if (AssetDatabase.IsAssetImportWorkerProcess()) return;
+        var renderGraph = GraphicsSettings.GetRenderPipelineSettings<RenderGraphSettings>();
+        if (renderGraph == null || !renderGraph.enableRenderCompatibilityMode)
         {
-            RestoreStudyRendering();
+            RestoreEditorRendering();
             return;
         }
-
-        var renderGraph = GraphicsSettings.GetRenderPipelineSettings<RenderGraphSettings>();
-        if (colorPassRegistered != null || renderGraph == null || !renderGraph.enableRenderCompatibilityMode) return;
+        if (colorPassRegistered != null) return;
 
         const string name = "Unity.XR.CompositionLayers.Emulation.EmulationColorScaleBiasPass";
         var pass = AppDomain.CurrentDomain.GetAssemblies()
@@ -290,11 +346,11 @@ internal static class RehearLocalRecording
         // It has no executable compatibility-mode implementation.
         unregisterColorPass.Invoke(null, null);
         if (!suppressedColorPass)
-            Debug.Log("[Study] Disabled unsupported XR editor color pass during presentation.");
+            Debug.Log("[Study] Disabled unsupported XR color pass in Unity Editor compatibility mode.");
         suppressedColorPass = true;
     }
 
-    static void RestoreStudyRendering()
+    static void RestoreEditorRendering()
     {
         if (colorPassRegistered == null) return;
         RenderPipelineManager.beginContextRendering -= SuppressUnsupportedColorPass;
@@ -314,6 +370,7 @@ internal static class RehearLocalRecording
         {
             if (command == "enable") Enable();
             else if (command == "disable") Restore();
+            else if (command == "compare-live-reply") CompareLiveReplyModels();
             else throw new InvalidOperationException("Unknown recording command.");
             File.WriteAllText("Temp/RehearLocalRecording.txt", "PASS: " + command);
         }

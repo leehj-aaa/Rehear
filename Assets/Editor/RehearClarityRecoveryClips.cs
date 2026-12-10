@@ -27,23 +27,35 @@ internal static class RehearClarityRecoveryClips
             .Where(go => go && go.GetComponent<AudienceAnimationPlayer>())
             .ToArray();
         var entries = catalog.Entries.Where(e => !AudienceAnimationCatalog.IsClarityRecovery(e.variationId)).ToList();
+        var report = new List<string>();
         for (int number = 1; number <= 2; number++)
         {
             string stem = $"CT_04_clarity_recovery_{number:D2}";
+            var male = ImportVariant(stem, AudienceGender.Male, actors, out float maleCue);
+            var female = ImportVariant(stem, AudienceGender.Female, actors, out float femaleCue);
+            report.Add($"{stem}: M={maleCue:F3}s, F={femaleCue:F3}s (jaw opening)");
             entries.Add(new AudienceAnimationCatalog.Entry
             {
                 variationId = $"CT_04.clarity_recovery_{number:D2}",
                 oneShot = true,
-                maleClip = ImportVariant(stem, AudienceGender.Male, actors),
-                femaleClip = ImportVariant(stem, AudienceGender.Female, actors)
+                maleClip = male,
+                femaleClip = female,
+                maleComprehensionCueTime = maleCue,
+                femaleComprehensionCueTime = femaleCue
             });
         }
         catalog.EditorSetEntries(entries.OrderBy(e => e.variationId, StringComparer.Ordinal).ToList());
         EditorUtility.SetDirty(catalog);
-        AssetDatabase.SaveAssets();
+        foreach (var entry in entries.Where(e => AudienceAnimationCatalog.IsClarityRecovery(e.variationId)))
+        {
+            AssetDatabase.SaveAssetIfDirty(entry.maleClip);
+            AssetDatabase.SaveAssetIfDirty(entry.femaleClip);
+        }
+        AssetDatabase.SaveAssetIfDirty(catalog);
+        File.WriteAllLines("Temp/RehearCt04Import.txt", report);
     }
 
-    private static AnimationClip ImportVariant(string stem, AudienceGender gender, GameObject[] actors)
+    private static AnimationClip ImportVariant(string stem, AudienceGender gender, GameObject[] actors, out float cueTime)
     {
         string name = stem + (gender == AudienceGender.Male ? "_M" : "_F");
         string source = $"{Clips}/{gender}/{name}.fbx";
@@ -92,6 +104,14 @@ internal static class RehearClarityRecoveryClips
                 }
             }
         }
+
+        var jaw = curves.FirstOrDefault(pair => pair.Key.path.Contains("Skin_Head") &&
+            AudienceAnimationCatalog.BlendShapeKey(pair.Key.propertyName) == "jawOpen").Value;
+        if (jaw == null || jaw.keys.Max(key => key.value) < 5f)
+            throw new InvalidOperationException($"{name}: no imported jaw opening to match the audio.");
+        float threshold = jaw.keys.Max(key => key.value) * .25f;
+        // These short voice clips have about 40–60 ms of leading breath/silence.
+        cueTime = Mathf.Max(.1f, jaw.keys.First(key => key.value >= threshold).time - .04f);
 
         string output = $"{Output}/{name}.anim";
         var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(output);

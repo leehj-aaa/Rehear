@@ -1,4 +1,4 @@
-﻿#if UNITY_EDITOR
+#if UNITY_EDITOR
 
 using System;
 using System.Collections.Generic;
@@ -29,6 +29,11 @@ public static class AudienceAnimationCatalogBuilder
         "Rehear/AI/Rebuild Audience Animation Catalog"
     )]
     public static void RebuildCatalog()
+    {
+        RebuildCatalog(true);
+    }
+
+    internal static void RebuildCatalog(bool interactive)
     {
         EnsureCatalogFolderExists();
 
@@ -73,21 +78,31 @@ public static class AudienceAnimationCatalogBuilder
             entries
         );
 
+        EnsureTypingLoop();
         AddSharedActClips(entries);
         AddFaceClips(entries);
+        AddStrongReactionFaces(entries);
+        AddReviewedTransitions(entries);
+        foreach (var entry in entries.Values) SetMotionBlending(entry);
 
         foreach (var previous in catalog.Entries)
         {
             if (AudienceAnimationCatalog.IsClarityRecovery(previous.variationId))
                 entries[previous.variationId] = previous;
-            else if (previous.oneShot && entries.TryGetValue(previous.variationId, out var current))
+            else if (entries.TryGetValue(AudienceAnimationCatalog.CanonicalVariationId(previous.variationId), out var current))
             {
-                current.oneShot = true;
-                // Keep installed, retargeted Generic clips when rebuilding the catalog.
-                if (previous.maleClip && AssetDatabase.GetAssetPath(previous.maleClip).StartsWith(ClipsRoot + "/Recovery/", StringComparison.Ordinal))
-                    current.maleClip = previous.maleClip;
-                if (previous.femaleClip && AssetDatabase.GetAssetPath(previous.femaleClip).StartsWith(ClipsRoot + "/Recovery/", StringComparison.Ordinal))
-                    current.femaleClip = previous.femaleClip;
+                current.oneShot = previous.oneShot || PlaysOnce(current.variationId);
+                current.maleComprehensionCueTime = previous.maleComprehensionCueTime;
+                current.femaleComprehensionCueTime = previous.femaleComprehensionCueTime;
+                // The gender FBX is authoritative. Only CT_04 needs the dedicated
+                // retargeted copy above; old V4 overrides must not hide new exports.
+                // Preserve separately authored faces, but never revive stale approval
+                // curves when the replacement approval FBX has no facial animation.
+                if (current.variationId != "EM_01.approving_smile")
+                {
+                    current.maleFace ??= previous.maleFace;
+                    current.femaleFace ??= previous.femaleFace;
+                }
             }
         }
 
@@ -105,8 +120,7 @@ public static class AudienceAnimationCatalogBuilder
         );
 
         EditorUtility.SetDirty(catalog);
-        AssetDatabase.SaveAssets();
-        AssetDatabase.Refresh();
+        AssetDatabase.SaveAssetIfDirty(catalog);
 
         int maleCount =
             sortedEntries.Count(
@@ -132,8 +146,33 @@ public static class AudienceAnimationCatalogBuilder
             CatalogPath
         );
 
-        Selection.activeObject = catalog;
-        EditorGUIUtility.PingObject(catalog);
+        if (interactive)
+        {
+            Selection.activeObject = catalog;
+            EditorGUIUtility.PingObject(catalog);
+        }
+    }
+
+    private static void EnsureTypingLoop()
+    {
+        if (AssetImporter.GetAtPath(ClipsRoot + "/ACT_01_LaptopTyping.fbx") is not ModelImporter importer) return;
+        var clips = importer.clipAnimations;
+        if (clips.Length == 0) clips = importer.defaultClipAnimations;
+        if (clips.Length != 1 || clips[0].loopTime) return;
+        clips[0].loopTime = true;
+        importer.clipAnimations = clips;
+        importer.SaveAndReimport();
+    }
+
+    private static void AddStrongReactionFaces(Dictionary<string, AudienceAnimationCatalog.Entry> entries)
+    {
+        foreach (var entry in entries.Values)
+        {
+            if (!AudienceAnimationCatalog.IsStrongBodyReaction(entry.variationId) &&
+                !AudienceAnimationCatalog.IsStrongFaceReaction(entry.variationId)) continue;
+            if (entry.maleClip) entry.maleFace = ReadFaceCurves(entry.maleClip, expressionOnly: true);
+            if (entry.femaleClip) entry.femaleFace = ReadFaceCurves(entry.femaleClip, expressionOnly: true);
+        }
     }
 
     private static void AddFaceClips(Dictionary<string, AudienceAnimationCatalog.Entry> entries)
@@ -150,17 +189,7 @@ public static class AudienceAnimationCatalogBuilder
             if (!AudienceAnimationCatalog.IsFaceReaction(variation)) continue;
             var clip = LoadMainAnimationClip(path);
             if (!clip) continue;
-            var curves = AnimationUtility.GetCurveBindings(clip)
-                .Where(binding => binding.type == typeof(SkinnedMeshRenderer) &&
-                    binding.propertyName.StartsWith("blendShape.", StringComparison.Ordinal))
-                .GroupBy(binding => AudienceAnimationCatalog.BlendShapeKey(binding.propertyName),
-                    StringComparer.OrdinalIgnoreCase)
-                .Select(group => new AudienceAnimationCatalog.FaceCurve
-                {
-                    shape = group.Key,
-                    weight = AnimationUtility.GetEditorCurve(clip, group.First())
-                })
-                .Where(channel => channel.weight != null && channel.weight.length > 0).ToArray();
+            var curves = ReadFaceCurves(clip);
             if (curves.Length == 0)
             {
                 Debug.LogWarning("Audience face clip has no blend shape curves: " + path);
@@ -170,6 +199,115 @@ public static class AudienceAnimationCatalogBuilder
             if (female) entry.femaleFace = curves;
             else entry.maleFace = curves;
         }
+    }
+
+    // Clips that hold folded or crossed arms from their first frame, rebuilt with an authored entry from and exit to the
+    // listening pose (ClaudeReview/*_EntryExit, built by _Blender/claude_review_build_all.sh). femaleEnd / maleEnd are
+    // the last frame of the held body, counted from 0 (the build reports count from 1).
+    // hold: posture loops keep the body looping between entry and exit until the next posture arrives; reactions that
+    // play once only swap to the wrapped clip, which starts and ends in the listening pose.
+    private static readonly (string id, string file, float femaleEnd, float maleEnd, bool hold)[] ReviewedEntryExit =
+    {
+        ("CT_05.trying_to_understand", "CT_05_TryingToUnderstand_EntryExit", 400f, 407f, true),
+        ("CT_05.confused_glance", "CT_05_ConfusedGlance_EntryExit", 400f, 407f, true),
+        ("CT_05.head_tilt_recheck", "CT_05_HeadTiltRecheck_EntryExit", 400f, 407f, true),
+        ("EM_07.closed_posture_negative", "EM_07_ClosedPosture_EntryExit", 640f, 648f, true),
+        ("AL_03.low_engagement_positive", "AL_03_LowEngagement_EntryExit", 292f, 407f, true),
+        // 2026-11-22 transition audit (_Blender/Review/TRANSITIONS/transition_audit.csv)
+        ("CT_06.confused_skeptical", "CT_06_ConfusedSkeptical_EntryExit", 400f, 407f, true),
+        ("CT_07.lost_understanding", "CT_07_LostUnderstanding_EntryExit", 400f, 406f, true),
+        ("CT_07.low_response_flat", "CT_07_LowResponseFlat_EntryExit", 400f, 406f, true),
+        ("CT_08.collapsed_posture_confusion", "CT_08_CollapsedPosture_EntryExit", 638f, 644f, true),
+        ("CT_08.strong_confusion_disengagement", "CT_08_StrongConfusion_EntryExit", 638f, 644f, true),
+        ("EM_07.disengaged_negative", "EM_07_DisengagedNegative_EntryExit", 640f, 648f, true),
+        ("AL_03.passive_acceptance", "AL_03_PassiveAcceptance_EntryExit", 292f, 407f, true),
+        ("CT_06.furrowed_head_tilt", "CT_06_FurrowedHeadTilt_EntryExit", 0f, 0f, false),
+        ("CT_06.skeptical_slide_check", "CT_06_SkepticalSlideCheck_EntryExit", 0f, 0f, false),
+        ("CT_07.off_target_gaze", "CT_07_OffTargetGaze_EntryExit", 0f, 0f, false),
+        ("CT_08.gaze_withdrawal_confusion", "CT_08_GazeWithdrawalConfusion_EntryExit", 0f, 0f, false),
+        ("EM_05.restrained_disagreement", "EM_05_RestrainedDisagreement_EntryExit", 0f, 0f, false),
+        ("EM_05.skeptical_monitoring", "EM_05_SkepticalMonitoring_EntryExit", 0f, 0f, false),
+        ("EM_07.gaze_withdrawal_negative", "EM_07_GazeWithdrawalNegative_EntryExit", 0f, 0f, false),
+    };
+
+    private static bool HasReviewedEntryExit(string id) =>
+        Array.Exists(ReviewedEntryExit, pose => string.Equals(pose.id, id, StringComparison.OrdinalIgnoreCase));
+
+    private static void AddReviewedTransitions(Dictionary<string, AudienceAnimationCatalog.Entry> entries)
+    {
+        const string folder = ClipsRoot + "/ClaudeReview/";
+        foreach (var (id, file, femaleEnd, maleEnd, hold) in ReviewedEntryExit)
+        {
+            if (!entries.TryGetValue(id, out var entry)) continue;
+            var male = LoadMainAnimationClip(folder + file + "_M.fbx");
+            var female = LoadMainAnimationClip(folder + file + "_F.fbx");
+            if (!male || !female) continue;
+            entry.maleClip = male;
+            entry.femaleClip = female;
+            if (!hold || maleEnd <= 48f || femaleEnd <= 42f) continue;
+            entry.malePoseHoldRange = new Vector2(48f / 30f, maleEnd / 30f);
+            entry.femalePoseHoldRange = new Vector2(42f / 30f, femaleEnd / 30f);
+        }
+        var typing = GetOrCreateEntry("ACT_01.typing_slide_look", entries);
+        typing.maleClip = LoadMainAnimationClip(folder + "ACT_01_TypingPauseLook_M.fbx");
+        typing.femaleClip = LoadMainAnimationClip(folder + "ACT_01_TypingPauseLook_F.fbx");
+        typing.oneShot = true;
+        var note = GetOrCreateEntry("ACT_09.note_taking_long", entries);
+        note.maleClip = LoadMainAnimationClip(folder + "ACT_09_NoteTakingLoop_M.fbx");
+        note.femaleClip = LoadMainAnimationClip(folder + "ACT_09_NoteTakingLoop_F.fbx");
+        note.malePoseHoldRange = new Vector2(45f / 30f, 345f / 30f);
+        note.femalePoseHoldRange = new Vector2(39f / 30f, 300f / 30f);
+    }
+
+    internal static void SetMotionBlending(AudienceAnimationCatalog.Entry entry)
+    {
+        string id = entry.variationId;
+        bool review = AudienceAnimationCatalog.IsReservedEvaluation(id);
+        bool offTask = AudienceAnimationCatalog.IsOffTask(id);
+        bool reaction = id.StartsWith("RX_", StringComparison.OrdinalIgnoreCase);
+        // Wrapped clips start and end in the listening pose, whether they hold in between or play once.
+        bool authoredEntry = HasReviewedEntryExit(id) && entry.maleClip && entry.femaleClip &&
+            AssetDatabase.GetAssetPath(entry.maleClip).Contains("/ClaudeReview/") &&
+            AssetDatabase.GetAssetPath(entry.femaleClip).Contains("/ClaudeReview/");
+        if (review || offTask || reaction || authoredEntry)
+        {
+            // Clips authored on the writing or typing loop start from that loop, not from the listening pose.
+            entry.startsNeutral = id is not ("RX_01.pen_pause_look" or "RX_02.typing_compare" or
+                "RX_07.underline" or "RX_08.pen_rest_lean_back" or "RX_13.note_nod" or "RX_14.typing_nod"
+                or "RX_26.note_doubt" or "RX_27.typing_doubt");
+            entry.blendInSeconds = reaction ? .27f : authoredEntry ? .38f : .32f;
+            entry.blendOutSeconds = reaction ? .34f : .40f;
+        }
+        if (offTask || reaction || id.StartsWith("FX_", StringComparison.Ordinal)) entry.oneShot = true;
+        bool fullBodyReaction = id is "RX_24.slow_head_shake" or "RX_26.note_doubt" or "RX_27.typing_doubt"
+            or "RX_28.not_sure_wobble" or "RX_29.interested_lean_in" or "RX_30.disappointed_sigh";
+        entry.upperBodyOnly = (offTask && id != "DX_04.cheek_slump") || (reaction && !fullBodyReaction);
+    }
+
+    internal static AudienceAnimationCatalog.FaceCurve[] ReadFaceCurves(AnimationClip clip, bool expressionOnly = false)
+    {
+        var channels = AnimationUtility.GetCurveBindings(clip)
+            .Where(binding => binding.type == typeof(SkinnedMeshRenderer) &&
+                binding.propertyName.StartsWith("blendShape.", StringComparison.Ordinal))
+            .GroupBy(binding => AudienceAnimationCatalog.BlendShapeKey(binding.propertyName),
+                StringComparer.OrdinalIgnoreCase)
+            .Select(group => new AudienceAnimationCatalog.FaceCurve
+            {
+                shape = group.Key,
+                weight = group.Select(binding => AnimationUtility.GetEditorCurve(clip, binding))
+                    .FirstOrDefault(curve => curve != null && curve.keys.Any(key => key.value != 0f))
+            })
+            .Where(channel => channel.weight != null).ToArray();
+        if (!expressionOnly) return channels;
+        // Add only the authored expression change to the actor's live facial pose.
+        foreach (var channel in channels)
+        {
+            var keys = channel.weight.keys;
+            float neutral = keys[0].value;
+            for (int i = 0; i < keys.Length; i++) keys[i].value -= neutral;
+            channel.weight = new AnimationCurve(keys);
+        }
+        return channels.Where(channel => channel.weight.keys.Any(key => Mathf.Abs(key.value) > .25f)).ToArray();
     }
 
     private static void AddGenderFolder(
@@ -247,10 +385,14 @@ public static class AudienceAnimationCatalogBuilder
                 AudienceGender.Male)
             {
                 entry.maleClip = clip;
+                if (variationId == "EM_01.approving_smile" || variationId.StartsWith("FX_", StringComparison.Ordinal))
+                    entry.maleFace = ReadFaceCurves(clip, variationId.StartsWith("FX_", StringComparison.Ordinal));
             }
             else
             {
                 entry.femaleClip = clip;
+                if (variationId == "EM_01.approving_smile" || variationId.StartsWith("FX_", StringComparison.Ordinal))
+                    entry.femaleFace = ReadFaceCurves(clip, variationId.StartsWith("FX_", StringComparison.Ordinal));
             }
         }
     }
@@ -345,6 +487,14 @@ public static class AudienceAnimationCatalogBuilder
         }
     }
 
+    // Reactions authored to leave and return to their base pose play once: yawns, off-task motions (DX_),
+    // reserved evaluation (EM_09) and evaluative reactions (RX_).
+    private static bool PlaysOnce(string variationId) =>
+        AudienceAnimationCatalog.IsYawn(variationId) ||
+        AudienceAnimationCatalog.IsOffTask(variationId) ||
+        AudienceAnimationCatalog.IsReservedEvaluation(variationId) ||
+        variationId.StartsWith("RX_", StringComparison.OrdinalIgnoreCase);
+
     private static AudienceAnimationCatalog.Entry
         GetOrCreateEntry(
             string variationId,
@@ -364,7 +514,8 @@ public static class AudienceAnimationCatalogBuilder
         AudienceAnimationCatalog.Entry entry =
             new AudienceAnimationCatalog.Entry
             {
-                variationId = variationId
+                variationId = variationId,
+                oneShot = PlaysOnce(variationId)
             };
 
         entries.Add(
@@ -459,9 +610,7 @@ public static class AudienceAnimationCatalogBuilder
                 parts.Skip(2)
             ).ToLowerInvariant();
 
-        return behaviorId +
-               "." +
-               variationName;
+        return AudienceAnimationCatalog.CanonicalVariationId(behaviorId + "." + variationName);
     }
 
     private static string RemoveEnding(
