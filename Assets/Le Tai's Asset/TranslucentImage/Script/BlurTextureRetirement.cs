@@ -10,15 +10,19 @@ internal sealed class BlurTextureRetirement : MonoBehaviour
     static BlurTextureRetirement instance;
     int pending;
 
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+    static void Initialize()
+    {
+        if (instance) return;
+        var owner = new GameObject("Blur texture retirement");
+        DontDestroyOnLoad(owner);
+        instance = owner.AddComponent<BlurTextureRetirement>();
+    }
+
     internal static void Retire(RenderTexture texture)
     {
-        if (!instance)
-        {
-            var owner = new GameObject("Blur texture retirement");
-            DontDestroyOnLoad(owner);
-            instance = owner.AddComponent<BlurTextureRetirement>();
-        }
-        instance.StartCoroutine(instance.ReleaseAfterRendering(texture));
+        if (instance && texture)
+            instance.StartCoroutine(instance.ReleaseAfterRendering(texture));
     }
 
     IEnumerator ReleaseAfterRendering(RenderTexture texture)
