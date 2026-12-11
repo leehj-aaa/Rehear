@@ -1,16 +1,17 @@
 using System.Linq;
 using System;
+using Rehear.Evc.Presentation;
 using UnityEngine;
 
 [DefaultExecutionOrder(-300)]
 public sealed class ConferenceSeatLayout : MonoBehaviour
 {
-	public const int MinimumSeats = 6;
+	public const int MinimumSeats = 4;
 
 	public const int MaximumSeats = 10;
 
 	[SerializeField]
-	[Range(6f, 10f)]
+	[Range(MinimumSeats, MaximumSeats)]
 	private int seatCount = 6;
 
 	[SerializeField]
@@ -95,24 +96,12 @@ public sealed class ConferenceSeatLayout : MonoBehaviour
 	[HideInInspector]
 	private int lengthAxis;
 
+	private static readonly int[] FourSeats = { 0, 1, 4, 5 };
+	private static readonly int[] FiveSeats = { 0, 1, 2, 4, 5 };
+
 	public int SeatCount => seatCount;
 
-	public int ChairCapacity
-	{
-		get
-		{
-			int result;
-			if (seatCount == 6)
-			{
-				result = 6;
-			}
-			else
-			{
-				result = ((seatCount <= 8) ? 8 : 10);
-			}
-			return result;
-		}
-	}
+	public int ChairCapacity => ((seatCount + 1) / 2) * 2;
 
 	public Transform Table => table;
 
@@ -124,7 +113,7 @@ public sealed class ConferenceSeatLayout : MonoBehaviour
 
 	public float TableLength => originalLength * Mathf.Abs(table.localScale[lengthAxis] / originalTableScale[lengthAxis]);
 
-	public AudienceSeat[] ActiveSeats => seatPool.Take(seatCount).ToArray();
+	public AudienceSeat[] ActiveSeats => SeatIndices(seatCount).Select(index => seatPool[index]).ToArray();
 
 	public event Action<int> LayoutChanged;
 
@@ -132,7 +121,9 @@ public sealed class ConferenceSeatLayout : MonoBehaviour
 	{
 		if (chairs.Length == 10)
 		{
-			SetSeatCount(seatCount);
+			int count = RuntimeSessionData.IsLoaded && !AudienceExperiment.IsStudyRound(gameObject.scene.name)
+				? RuntimeSessionData.AudienceScale : seatCount;
+			SetSeatCount(count);
 			if ((bool)audienceSeating)
 			{
 				audienceSeating.ConfigureLayout(ActiveSeats, audiencePrefabPool);
@@ -186,9 +177,9 @@ public sealed class ConferenceSeatLayout : MonoBehaviour
 
 	public void SetSeatCount(int count)
 	{
-		if (count < 6 || count > 10)
+		if (count < MinimumSeats || count > MaximumSeats)
 		{
-			throw new ArgumentOutOfRangeException("count", "Choose 6–10 seats.");
+			throw new ArgumentOutOfRangeException(nameof(count), "Choose 4–10 seats.");
 		}
 		if (!table || chairs.Length != 10 || seatPool.Length != 10 || chairs.Any((Transform c) => !c) || seatPool.Any((AudienceSeat s) => !s))
 		{
@@ -204,7 +195,9 @@ public sealed class ConferenceSeatLayout : MonoBehaviour
 			CaptureLaptopOffsets();
 		}
 		int num = (count + 1) / 2;
-		float num2 = ((count == 6) ? originalLength : Mathf.Max(originalLength, (float)(num - 1) * chairSpacing + 2f * tableEndMargin));
+		float requiredLength = (num - 1) * chairSpacing + 2f * tableEndMargin;
+		float num2 = count == MinimumSeats ? requiredLength :
+			count <= 6 ? originalLength : Mathf.Max(originalLength, requiredLength);
 		Vector3 localScale = originalTableScale;
 		localScale[lengthAxis] *= num2 / originalLength;
 		table.localScale = localScale;
@@ -219,7 +212,9 @@ public sealed class ConferenceSeatLayout : MonoBehaviour
 		Vector3 vector6 = Vector3.Cross(Vector3.up, vector5);
 		int[] array3 = SideOrder(ChairCapacity, left: true);
 		int[] array4 = SideOrder(ChairCapacity, left: false);
-		int[] source = array4.Where((int index) => index < count).Take(3).ToArray();
+		int[] activeIndices = SeatIndices(count);
+		int[] chairIndices = SeatIndices(ChairCapacity);
+		int[] source = array4.Where(activeIndices.Contains).Take(3).ToArray();
 		Renderer component = table.GetComponent<Renderer>();
 		var tableExtents = table.GetComponent<MeshFilter>().sharedMesh.bounds.extents;
 		float tableHalfWidth = Mathf.Abs(Vector3.Dot(table.TransformVector(Vector3.right * tableExtents.x), vector6))
@@ -230,18 +225,19 @@ public sealed class ConferenceSeatLayout : MonoBehaviour
 			seatPool[num3].LaptopBlockedByLayout = source.Contains(num3);
 			seatPool[num3].conversationPartner = null;
 			seatPool[num3].Tabletop = component;
-			bool flag = num3 < count;
-			chairs[num3].gameObject.SetActive(num3 < ChairCapacity);
+			bool flag = activeIndices.Contains(num3);
+			bool hasChair = chairIndices.Contains(num3);
+			chairs[num3].gameObject.SetActive(hasChair);
 			seatPool[num3].gameObject.SetActive(flag);
 			if (!flag)
 			{
 				seatPool[num3].Assign(null, laptop: false);
 			}
-			if (num3 >= ChairCapacity)
+			if (!hasChair)
 			{
 				continue;
 			}
-			if (count == 6)
+			if (ChairCapacity == 6)
 			{
 				chairs[num3].SetPositionAndRotation(originalChairs[num3] + vector, chairRotations[num3]);
 				seatPool[num3].transform.SetPositionAndRotation(originalSeats[num3] + vector, seatRotations[num3]);
@@ -285,7 +281,7 @@ public sealed class ConferenceSeatLayout : MonoBehaviour
 					}
 				}
 			}
-			if (count == 6 && (bool)seatPool[num3].laptopAnchor)
+			if (ChairCapacity == 6 && (bool)seatPool[num3].laptopAnchor)
 			{
 				seatPool[num3].laptopAnchor.position = seatPool[num3].transform.TransformPoint(laptopOffsets[num3]);
 			}
@@ -313,12 +309,15 @@ public sealed class ConferenceSeatLayout : MonoBehaviour
 			array[num11].transform.position += array[num11].Seat.transform.position - array2[num11];
 		}
 		Physics.SyncTransforms();
-		for (int num12 = 0; num12 < count; num12++)
+		foreach (int index in activeIndices)
 		{
-			seatPool[num12].SetBackrest(chairs[num12]);
+			seatPool[index].SetBackrest(chairs[index]);
 		}
-		seatPool[2].conversationPartner = seatPool[3];
-		seatPool[3].conversationPartner = seatPool[2];
+		if (activeIndices.Contains(2) && activeIndices.Contains(3))
+		{
+			seatPool[2].conversationPartner = seatPool[3];
+			seatPool[3].conversationPartner = seatPool[2];
+		}
 		LayoutChanged?.Invoke(count);
 	}
 
@@ -327,12 +326,19 @@ public sealed class ConferenceSeatLayout : MonoBehaviour
 		laptopOffsets = seatPool.Select((AudienceSeat seat) => seat.laptopAnchor ? seat.transform.InverseTransformPoint(seat.laptopAnchor.position) : Vector3.zero).ToArray();
 	}
 
+	private static int[] SeatIndices(int count) => count switch
+	{
+		4 => FourSeats,
+		5 => FiveSeats,
+		_ => Enumerable.Range(0, count).ToArray()
+	};
+
 	public static int[] SideOrder(int count, bool left)
 	{
-		if (count < 6 || count > 10)
+		if (count < MinimumSeats || count > MaximumSeats)
 		{
 			throw new ArgumentOutOfRangeException("count");
 		}
-		return ((!left) ? new int[5] { 5, 7, 4, 9, 3 } : new int[5] { 0, 6, 1, 8, 2 }).Where((int i) => i < count).ToArray();
+		return ((!left) ? new int[5] { 5, 7, 4, 9, 3 } : new int[5] { 0, 6, 1, 8, 2 }).Where(SeatIndices(count).Contains).ToArray();
 	}
 }

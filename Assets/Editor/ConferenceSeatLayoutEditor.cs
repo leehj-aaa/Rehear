@@ -16,8 +16,8 @@ public sealed class ConferenceSeatLayoutWindow : EditorWindow
     private void OnGUI()
     {
         EditorGUILayout.LabelField("회의실 좌석", EditorStyles.boldLabel);
-        count = EditorGUILayout.IntSlider("청중 수", count, 6, 10);
-        EditorGUILayout.LabelField("6석: 기존 크기 / 7–8석: 중간 / 9–10석: 긴 테이블");
+        count = EditorGUILayout.IntSlider("청중 수", count, ConferenceSeatLayout.MinimumSeats, ConferenceSeatLayout.MaximumSeats);
+        EditorGUILayout.LabelField("4석: 짧은 테이블 / 5–6석: 기존 크기 / 7–8석: 중간 / 9–10석: 긴 테이블");
         using (new EditorGUI.DisabledScope(EditorApplication.isPlayingOrWillChangePlaymode))
             if (GUILayout.Button("좌석과 테이블 배치 적용", GUILayout.Height(32)))
                 try { var layout = ConferenceSeatLayoutEditor.ApplyToScene(count); message = count + "명 · " + layout.ChairCapacity + "석 · 테이블 " + layout.TableLength.ToString("0.00") + "m"; }
@@ -37,7 +37,7 @@ public sealed class ConferenceSeatLayoutEditor : Editor
         using (new EditorGUI.DisabledScope(EditorApplication.isPlayingOrWillChangePlaymode))
         {
             EditorGUILayout.BeginHorizontal();
-            for (int n = 6; n <= 10; n++) { int count = n; if (GUILayout.Button(n + "명")) Apply(layout, count); }
+            for (int n = ConferenceSeatLayout.MinimumSeats; n <= ConferenceSeatLayout.MaximumSeats; n++) { int count = n; if (GUILayout.Button(n + "명")) Apply(layout, count); }
             EditorGUILayout.EndHorizontal();
             if (GUILayout.Button("선택한 좌석 수 적용")) Apply(layout, layout.SeatCount);
         }

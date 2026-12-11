@@ -4,7 +4,9 @@ using Rehear.Evc.Presentation;
 using System.Collections.Generic;
 using System.Linq;
 using System;
+#if UNITY_EDITOR
 using UnityEditor;
+#endif
 using UnityEngine;
 
 [DefaultExecutionOrder(-200)]
@@ -47,6 +49,7 @@ public sealed class AudienceSeating : MonoBehaviour
 
 	public IReadOnlyList<GameObject> SpawnedLaptops => laptopPool;
 
+#if UNITY_EDITOR
 	public void RefreshEditorPreview(AudienceSeat[] activeSeats, GameObject[] prefabPool, int seed)
 	{
 		if (Application.isPlaying)
@@ -76,14 +79,18 @@ public sealed class AudienceSeating : MonoBehaviour
 		EditorUtility.SetDirty(this);
 	}
 
+#endif
+
 	private GameObject SpawnPrefab(GameObject prefab)
 	{
+#if UNITY_EDITOR
 		if (!Application.isPlaying)
 		{
 			GameObject gameObject = (GameObject)PrefabUtility.InstantiatePrefab(prefab, transform);
 			Undo.RegisterCreatedObjectUndo(gameObject, "Place audience preview");
 			return gameObject;
 		}
+#endif
 		return UnityEngine.Object.Instantiate(prefab, transform);
 	}
 
@@ -110,9 +117,9 @@ public sealed class AudienceSeating : MonoBehaviour
 			return;
 		}
 		int num = seats?.Length ?? 0;
-		if (num < 6 || num > 10)
+		if (num < 4 || num > 10)
 		{
-			throw new InvalidOperationException("Configure six to ten audience seats.");
+			throw new InvalidOperationException("Configure four to ten audience seats.");
 		}
 		if (audiencePrefabs != null && audiencePrefabs.Length == num)
 		{

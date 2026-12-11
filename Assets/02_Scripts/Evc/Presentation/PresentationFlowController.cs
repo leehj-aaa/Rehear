@@ -939,9 +939,10 @@ namespace Rehear.Evc.Presentation
 				phase = "smart_start";
 				BinaryFileDto slideFile = ((study == null) ? null : AudienceExperiment.StudySlideFile);
 				int? audienceSeed = AudienceExperiment.SeedFor(gameObject.scene.name);
-				int audienceCount = ((study == null) ? 6 : 10);
 				AudienceSeating seating = UnityEngine.Object.FindFirstObjectByType<AudienceSeating>();
-				AudiencePlacement[] placements = ((study != null && (bool)seating) ? seating.GetScenePlacements() : null);
+				int audienceCount = seating ? seating.members.Length : (study == null ? 6 : 10);
+				AudiencePlacement[] placements = seating && (study != null || audienceCount != 6)
+					? seating.GetScenePlacements() : null;
 				bool linkPin = study == null && !useRandomAudienceReactions;
 				SmartStartResponse startResponse;
 				try

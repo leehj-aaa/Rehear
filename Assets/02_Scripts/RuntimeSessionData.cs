@@ -65,11 +65,14 @@ public static class RuntimeSessionData
             page3?.audience_interest ?? "";
 
         AudienceScale =
-            page3?.audience_scale ?? 0;
+            NormalizeAudienceScale(page3?.audience_scale ?? 0);
 
         AudienceType =
             page3?.audience_type ?? "";
     }
+
+    internal static int NormalizeAudienceScale(int count) =>
+        count > 0 ? UnityEngine.Mathf.Clamp(count, ConferenceSeatLayout.MinimumSeats, ConferenceSeatLayout.MaximumSeats) : 6;
 
     public static void Clear()
     {

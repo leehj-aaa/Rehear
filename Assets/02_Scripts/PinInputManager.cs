@@ -809,7 +809,7 @@ private void ApplySessionInformation(
                             session.page_3?.audience_interest ?? "중간",
 
                         audience_scale =
-                            session.page_3?.audience_scale ?? 6
+                            RuntimeSessionData.NormalizeAudienceScale(session.page_3?.audience_scale ?? 0)
                     },
 
                 is_demo_fallback =
