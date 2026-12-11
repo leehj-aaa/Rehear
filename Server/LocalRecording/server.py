@@ -1876,7 +1876,10 @@ def create_app(backend, *, live_evaluator=None):
     streaming_available = find_spec('wsproto') is not None
     live_schema = live_evaluation_schema()
     jev_model = os.environ.get('REHEAR_JEV_MODEL', '').strip() or DEFAULT_MODEL
-    voice_key = typecast_key() if evaluator == 'jev' else ''
+    configured_voice_key = typecast_key()
+    if configured_voice_key:
+        os.environ['TYPECAST_API_KEY'] = configured_voice_key
+    voice_key = configured_voice_key if evaluator == 'jev' else ''
     live_reply = LiveAudienceReply(voice_key, ROOT / 'Library/RehearLiveReply')
 
     @asynccontextmanager

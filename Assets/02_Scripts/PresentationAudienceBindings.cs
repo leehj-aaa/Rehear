@@ -2964,20 +2964,8 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 		{
 			return (index: -1, actor: null, animation: null);
 		}
-		string text = audienceAgent.name;
-		if (text.Length >= 9 && text.StartsWith("Aud_", StringComparison.Ordinal))
-		{
-			char c = text[4];
-			if ((c == 'M' || c == 'W') && text[5] == '_' && text[6] == '0')
-			{
-				c = text[7];
-				if (c >= '1' && c <= '5' && text[8] == '_')
-				{
-					return (index: index, actor: string.Concat(text[4], text[6], text[7]), animation: component);
-				}
-			}
-		}
-		return (index: -1, actor: null, animation: null);
+		string actor = AudienceVoiceProfile.GetTypecastSpeakerCode(audienceAgent.name);
+		return actor == null ? (-1, null, null) : (index, actor, component);
 	}
 
 	private static bool CanSpeak(AudienceAnimationPlayer animation, bool allowNotes = false)

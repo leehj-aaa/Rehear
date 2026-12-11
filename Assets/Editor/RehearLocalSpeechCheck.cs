@@ -15,7 +15,7 @@ using UnityEngine.UI;
 using TMPro;
 using Object = UnityEngine.Object;
 
-// Runs the real Unity speech client, AudioSource/OVR and Q&A state machine against
+// Runs the real Unity speech client, AudioSource/OVR and Typecast Q&A state machine against
 // Server/Integration/local_speech_check.py, in a disposable play scene.
 [InitializeOnLoad]
 internal static class RehearLocalSpeechCheck
@@ -102,9 +102,9 @@ internal static class RehearLocalSpeechCheck
             await Delay(.3f);
             foreach (var actor in actors)
             {
-                var profile = actor.GetComponent<AudienceVoiceProfile>();
+                var voice = AudienceVoiceProfile.GetTypecastSpeakerCode(actor.name);
                 var speaker = actor.GetComponent<AudienceQuestionSpeaker>();
-                var clip = await client.SynthesizeAsync(0,profile.VoiceName,actor.GetComponent<Rehear.Evc.Audience.AudienceAgent>().AgentId,CancellationToken.None);
+                var clip = await client.SynthesizeAsync(0,voice,actor.GetComponent<Rehear.Evc.Audience.AudienceAgent>().AgentId,CancellationToken.None);
                 if (!speaker.Play(clip)) throw new Exception("Speech start failed: "+actor.name+", active="+speaker.isActiveAndEnabled+", clip="+(clip ? clip.length : -1)+", context="+((OVRLipSyncContext)Field(speaker,"lipsync"))?.Context+", shapes="+((System.Collections.ICollection)Field(speaker,"shapes")).Count);
                 var mouth = actor.GetComponentsInChildren<SkinnedMeshRenderer>(true).First(m=>m.sharedMesh && Enumerable.Range(0,m.sharedMesh.blendShapeCount).Any(i=>m.sharedMesh.GetBlendShapeName(i).ToLowerInvariant().EndsWith("jawopen")));
                 int jaw = Enumerable.Range(0,mouth.sharedMesh.blendShapeCount).First(i=>mouth.sharedMesh.GetBlendShapeName(i).ToLowerInvariant().EndsWith("jawopen"));
@@ -114,10 +114,10 @@ internal static class RehearLocalSpeechCheck
                     peak = Mathf.Max(peak,mouth.GetBlendShapeWeight(jaw));
                     return !speaker.IsSpeaking;
                 },clip.length+12,"live audio visemes "+actor.name);
-                if (peak<2) throw new Exception("Azure audio did not move mouth: "+actor.name+" peak="+peak);
+                if (peak<2) throw new Exception("Typecast audio did not move mouth: "+actor.name+" peak="+peak);
                 await Delay(.1f);
                 if (mouth.GetBlendShapeWeight(jaw)>.01f) throw new Exception("Mouth did not restore after speech");
-                report.AppendLine($"PASS {actor.name}: {profile.VoiceName}, Azure WAV {clip.length:F2}s -> live OVR jaw peak {peak:F2}; reset after end.");
+                report.AppendLine($"PASS {actor.name}: {voice}, Typecast WAV {clip.length:F2}s -> live OVR jaw peak {peak:F2}; reset after end.");
                 File.WriteAllText(Root+"unity_report.txt",report.ToString());
                 // Verify pausing does not mark speech complete, and stopping restores the face.
                 if (actor==actors[0])

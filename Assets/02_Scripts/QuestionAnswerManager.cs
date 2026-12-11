@@ -241,9 +241,9 @@ public class QuestionAnswerManager : MonoBehaviour
             SetButtonState("질문 음성 준비 중…", false);
             try
             {
-                var profile = selected ? selected.GetComponent<AudienceVoiceProfile>() : null;
-                if (!profile) throw new InvalidOperationException("청중 음성 프로필이 없습니다.");
-                clip = await SpeechClient.SynthesizeAsync(currentIdx, profile.VoiceName, selected.AgentId, SpeechToken);
+                var voice = AudienceVoiceProfile.GetTypecastSpeakerCode(selected ? selected.name : null);
+                if (voice == null) throw new InvalidOperationException("청중의 Typecast 음색을 찾지 못했습니다.");
+                clip = await SpeechClient.SynthesizeAsync(currentIdx, voice, selected.AgentId, SpeechToken);
                 if (!this || !isActiveAndEnabled) { if (clip) Destroy(clip); return; }
                 generatedSpeechClips.Add(clip);
                 if (questionAudios == null || questionAudios.Length != questionCount) Array.Resize(ref questionAudios, questionCount);

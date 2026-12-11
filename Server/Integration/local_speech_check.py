@@ -1,4 +1,4 @@
-"""Loopback-only Unity smoke server using actual EVC routes and Azure speech.
+"""Loopback-only Unity smoke server using actual EVC routes and Typecast question speech.
 
 Uses synthetic fixtures, an in-memory session and a labelled mock LLM; no production
 DB, PIN or microphone. Never deploy this harness. Azure credentials stay in Python.
@@ -18,12 +18,25 @@ def run():
     parser.add_argument("--backend", type=Path, required=True)
     parser.add_argument("--env", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--typecast-env", type=Path, default=Path("Server/LocalRecording/.env"))
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     for line in args.env.read_text(encoding="utf-8-sig").splitlines():
         name, sep, value = line.partition("=")
         if sep and name.strip().startswith("AZURE_"):
             os.environ[name.strip()] = value.strip().strip('"').strip("'")
+    if not os.environ.get("TYPECAST_API_KEY"):
+        for source in (args.typecast_env, Path.home() / ".typecast_key"):
+            if not source.is_file():
+                continue
+            text = source.read_text(encoding="utf-8-sig")
+            key = text.strip() if source.name == ".typecast_key" else next(
+                (value.strip().strip("\"'") for line in text.splitlines()
+                 for name, sep, value in [line.partition("=")]
+                 if sep and name.strip() == "TYPECAST_API_KEY"), "")
+            if key:
+                os.environ["TYPECAST_API_KEY"] = key
+                break
     sys.path.insert(0, str(args.backend.resolve()))
     # Sparse checkout intentionally excludes production database configuration.
     database = types.ModuleType("odi.db")
@@ -40,6 +53,7 @@ def run():
     from odi.EVC.session_store import session_store
     routes = importlib.import_module("odi.EVC.router")
     original_submit = routes.submit_answer
+    original_speech = routes.synthesize_question
     calls = {"tts": 0, "mock_llm": 0, "answers_saved": 0}
     cache = {}
     def write_report():
@@ -56,7 +70,7 @@ def run():
     async def speech(text, voice):
         key = (text, voice)
         if key not in cache:
-            cache[key] = await synthesize(text, voice)
+            cache[key] = await original_speech(text, voice)
             calls["tts"] += 1
             write_report()
         return cache[key]
@@ -66,7 +80,7 @@ def run():
             calls["answers_saved"] += 1
             write_report()
         return result
-    routes.synthesize = speech
+    routes.synthesize_question = speech
     routes.submit_answer = submit
     app = FastAPI()
     app.include_router(routes.router)
@@ -84,12 +98,12 @@ def run():
         record.generated_questions = [GeneratedQuestion(id="q1", order=1, question="발표 내용을 어떻게 검증하셨나요?", intent="검증", source_steps=[1]),
             GeneratedQuestion(id="q2", order=2, question="교체 전 두 번째 질문입니다.", intent="검증", source_steps=[1])]
         record.question_generation_status = "ready"
-        answer = await speech("대조군과 비교하고 사용자 만족도를 측정했습니다.", "ko-KR-InJoonNeural")
+        answer = await synthesize("대조군과 비교하고 사용자 만족도를 측정했습니다.", "ko-KR-InJoonNeural")
         (args.output / "synthetic_answer.wav").write_bytes(answer)
         (args.output / "session.json").write_text(json.dumps({"session_id":str(record.session_id), "session_token":token,
             "seed":7, "step":1, "slide_count":1, "status":"active"}), encoding="utf-8")
         write_report()
-        print("READY loopback Azure speech smoke server; LLM is MOCK; no production database.", flush=True)
+        print("READY loopback Typecast question speech smoke server; LLM is MOCK; no production database.", flush=True)
     uvicorn.run(app, host="127.0.0.1", port=8092, access_log=False, log_level="warning")
 
 if __name__ == "__main__":

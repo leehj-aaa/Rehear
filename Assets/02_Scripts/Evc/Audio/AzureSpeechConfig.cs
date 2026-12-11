@@ -6,7 +6,7 @@ namespace Rehear.Evc.Audio
     [CreateAssetMenu(menuName = "Rehear/Azure Speech", fileName = "AzureSpeechConfig")]
     public sealed class AzureSpeechConfig : ScriptableObject
     {
-        [Tooltip("Deployed speech bridge HTTPS base URL. Never put an Azure key here.")]
+        [Tooltip("Deployed speech bridge HTTPS base URL. Keep provider keys on the server.")]
         public string bridgeBaseUrl = "";
 #if UNITY_EDITOR || REHEAR_SPEECH_SMOKE
         // In-memory loopback override for explicit diagnostics only; absent from ordinary APKs.
@@ -31,7 +31,7 @@ namespace Rehear.Evc.Audio
                 if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) ||
                     uri.Scheme != Uri.UriSchemeHttps || !string.IsNullOrEmpty(uri.UserInfo) ||
                     !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment))
-                    throw new InvalidOperationException("Azure 음성 서버 HTTPS 주소를 설정해주세요.");
+                    throw new InvalidOperationException("음성 서버 HTTPS 주소를 설정해주세요.");
                 return value;
             }
         }

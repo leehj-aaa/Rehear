@@ -53,7 +53,7 @@ public sealed class RehearDeviceSpeechCheck : MonoBehaviour
                 actor.GetComponent<Rehear.Evc.Audience.AudienceAgent>().Configure(id,null);
                 var speaker=actor.GetComponent<AudienceQuestionSpeaker>();
                 var profile=actor.GetComponent<AudienceVoiceProfile>();
-                var clip=await client.SynthesizeAsync(0,profile.VoiceName,id,CancellationToken.None);
+                var clip=await client.SynthesizeAsync(0,AudienceVoiceProfile.GetTypecastSpeakerCode(actor.name),id,CancellationToken.None);
                 if(!speaker.Play(clip))throw new Exception("Speaker failed: "+actor.name);
                 var mouth=actor.GetComponentsInChildren<SkinnedMeshRenderer>(true).First(m=>m.sharedMesh&&Enumerable.Range(0,m.sharedMesh.blendShapeCount).Any(i=>m.sharedMesh.GetBlendShapeName(i).ToLowerInvariant().EndsWith("jawopen")));
                 int jaw=Enumerable.Range(0,mouth.sharedMesh.blendShapeCount).First(i=>mouth.sharedMesh.GetBlendShapeName(i).ToLowerInvariant().EndsWith("jawopen"));
@@ -75,7 +75,7 @@ public sealed class RehearDeviceSpeechCheck : MonoBehaviour
             var first=await client.SubmitAnswerAsync(0,synthetic,Guid.NewGuid().ToString("D"),"audience_02",CancellationToken.None);
             if(first==null||first.total!=2||first.next_question==null)throw new Exception("Adaptive answer failed");
             Write("PASS Quest -> Azure STT -> mock LLM -> next question, total=2");
-            var next=await client.SynthesizeAsync(1,"ko-KR-BongJinNeural","audience_02",CancellationToken.None);
+            var next=await client.SynthesizeAsync(1,"M02","audience_02",CancellationToken.None);
             if(!next||next.samples==0)throw new Exception("Next question TTS missing");
             Destroy(next);
             var second=await client.SubmitAnswerAsync(1,synthetic,Guid.NewGuid().ToString("D"),null,CancellationToken.None);
