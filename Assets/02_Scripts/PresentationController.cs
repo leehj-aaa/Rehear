@@ -10,7 +10,9 @@ using System.Threading.Tasks;
 using System.Threading;
 using System;
 using TMPro;
+#if UNITY_EDITOR
 using UnityEditor;
+#endif
 using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 using UnityEngine.Serialization;
@@ -1009,12 +1011,11 @@ public class PresentationController : MonoBehaviour
 							Debug.LogWarning("[Study CSV] 원본 로그 저장 완료. CSV 생성 실패: " + ex.Message);
 						}
 					}
-					if ((bool)this)
-					{
-						Debug.Log("[Study] Logs saved: " + study.Folder);
-						EditorApplication.isPlaying = false;
-					}
+					Debug.Log("[Study] Logs saved: " + study.Folder);
+#if UNITY_EDITOR
+					if (this) EditorApplication.isPlaying = false;
 					return;
+#endif
 				}
 			}
 			if (study.WriteError != null)
@@ -1429,8 +1430,10 @@ public class PresentationController : MonoBehaviour
 			graphic2.SetAllDirty();
 			graphic2.Rebuild(CanvasUpdate.PreRender);
 		}
+#if UNITY_EDITOR
 		EditorApplication.QueuePlayerLoopUpdate();
 		SceneView.RepaintAll();
+#endif
 	}
 
 	private void RefreshPauseFinishAction()

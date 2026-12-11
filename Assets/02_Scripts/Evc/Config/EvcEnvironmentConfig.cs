@@ -1,8 +1,6 @@
 using System;
-#if UNITY_EDITOR
 using System.Threading;
 using System.Threading.Tasks;
-#endif
 using UnityEngine;
 
 namespace Rehear.Evc.Config
@@ -30,6 +28,9 @@ namespace Rehear.Evc.Config
         public static bool UseLocalRecordingServer { get; set; }
         public static string LocalRecordingBaseUrl { get; set; } = DefaultLocalRecordingBaseUrl;
         public static Func<CancellationToken, Task> EnsureLocalRecordingReadyAsync { get; set; }
+#else
+        public static bool UseLocalRecordingServer => false;
+        public static Func<CancellationToken, Task> EnsureLocalRecordingReadyAsync => null;
 #endif
         public string ServerBaseUrl
         {
