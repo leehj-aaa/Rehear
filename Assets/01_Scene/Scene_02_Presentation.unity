@@ -695,7 +695,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 0
+  m_IsActive: 1
 --- !u!114 &19316939
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -712,12 +712,12 @@ MonoBehaviour:
   presentationTitle: {fileID: 1451882245}
   sessionType: {fileID: 1590564990}
   duration: {fileID: 1492539769}
-  questionCount: {fileID: 0}
+  questionCount: {fileID: 210782361}
   audienceCount: {fileID: 909876310}
   environment: {fileID: 217012857}
   expertise: {fileID: 2011948274}
   interest: {fileID: 1582550890}
-  questionDuration: {fileID: 210782361}
+  questionDuration: {fileID: 0}
   readyPanel: {fileID: 1227783907}
   webReportGuide: {fileID: 296580136}
   continueButton: {fileID: 1766093340}
@@ -16274,7 +16274,7 @@ MonoBehaviour:
   m_faceColor:
     serializedVersion: 2
     rgba: 4294967295
-  m_fontSize: 24
+  m_fontSize: 17
   m_fontSizeBase: 18
   m_fontWeight: 400
   m_enableAutoSizing: 1
@@ -68827,7 +68827,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: Q&A time
+  m_text: "Q&A \uAC1C\uC218 "
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: a6ebddd90fc6de34f9ea58539eba780b, type: 2}
   m_sharedMaterial: {fileID: 7248385466222684363, guid: a6ebddd90fc6de34f9ea58539eba780b, type: 2}
@@ -140317,7 +140317,7 @@ MonoBehaviour:
     y: 0
     width: 1
     height: 1
-  maxUpdateRate: 0
+  maxUpdateRate: Infinity
   cullPadding: 0
   preview: 0
   backgroundFill:

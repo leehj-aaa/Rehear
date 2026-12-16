@@ -1,16 +1,20 @@
 using System.Runtime.InteropServices;
 using System;
+#if UNITY_EDITOR
 using UnityEditor.XR.OpenXR.Features;
 using UnityEditor;
+#endif
 using UnityEngine.XR.OpenXR.Features;
 using UnityEngine.XR.OpenXR;
 using UnityEngine;
 
+#if UNITY_EDITOR
 [OpenXRFeature(UiName = "Re:hear Simultaneous Hands and Controllers", BuildTargetGroups = new BuildTargetGroup[]
 {
 	BuildTargetGroup.Standalone,
 	BuildTargetGroup.Android
 }, Company = "Re:hear", Desc = "Track the presenter's bare left hand while using a right-hand controller.", OpenxrExtensionStrings = "XR_META_simultaneous_hands_and_controllers", Version = "1.0.0", FeatureId = "com.rehear.openxr.mixed-hand-tracking")]
+#endif
 public sealed class RehearMixedHandTracking : OpenXRFeature
 {
 	private struct ResumeInfo
@@ -78,3 +82,4 @@ public sealed class RehearMixedHandTracking : OpenXRFeature
 		resumeTracking = null;
 	}
 }
+

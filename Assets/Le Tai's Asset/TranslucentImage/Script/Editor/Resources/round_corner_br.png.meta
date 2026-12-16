@@ -1,5 +1,7 @@
 fileFormatVersion: 2
 guid: e984439ef57f3a64399fa255d7c4ba16
+labels:
+- TranslucentImageEditorResources
 TextureImporter:
   internalIDToNameTable: []
   externalObjects: {}

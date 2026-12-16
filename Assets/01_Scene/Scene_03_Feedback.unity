@@ -150,43 +150,6 @@ Transform:
   m_Children: []
   m_Father: {fileID: 1038482881}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!84 &7028796
-RenderTexture:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: Main Camera Translucent Image Source
-  m_ImageContentsHash:
-    serializedVersion: 2
-    Hash: 00000000000000000000000000000000
-  m_IsAlphaChannelOptional: 0
-  serializedVersion: 6
-  m_Width: 402
-  m_Height: 179
-  m_AntiAliasing: 1
-  m_MipCount: -1
-  m_DepthStencilFormat: 0
-  m_ColorFormat: 4
-  m_MipMap: 0
-  m_GenerateMips: 0
-  m_SRGB: 1
-  m_UseDynamicScale: 0
-  m_UseDynamicScaleExplicit: 0
-  m_BindMS: 0
-  m_EnableCompatibleFormat: 1
-  m_EnableRandomWrite: 0
-  m_TextureSettings:
-    serializedVersion: 2
-    m_FilterMode: 1
-    m_Aniso: 1
-    m_MipBias: 0
-    m_WrapU: 1
-    m_WrapV: 1
-    m_WrapW: 1
-  m_Dimension: 2
-  m_VolumeDepth: 1
-  m_ShadowSamplingMode: 2
 --- !u!1 &9413408
 GameObject:
   m_ObjectHideFlags: 0
@@ -8583,7 +8546,7 @@ Material:
     serializedVersion: 3
     m_TexEnvs:
     - _BlurTex:
-        m_Texture: {fileID: 7028796}
+        m_Texture: {fileID: 1456265695}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _FigmaGlowTex:
@@ -14649,12 +14612,12 @@ GameObject:
   - component: {fileID: 336601789}
   - component: {fileID: 336601788}
   m_Layer: 5
-  m_Name: Action confirmation
+  m_Name: Presentation_End_UI
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!114 &336601788
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -14807,7 +14770,7 @@ RectTransform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 336601787}
   m_LocalRotation: {x: -0, y: -0.92214394, z: -0, w: 0.38684717}
-  m_LocalPosition: {x: 0, y: 0, z: -16.497}
+  m_LocalPosition: {x: 0, y: 0, z: -16.302}
   m_LocalScale: {x: 0.0050000018, y: 0.005, z: 0.0050000018}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -14816,7 +14779,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: -119.483, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: 32.65, y: 1.5458999}
+  m_AnchoredPosition: {x: 32.848, y: 1.5458999}
   m_SizeDelta: {x: 300, y: 600}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!1 &336963981
@@ -15873,12 +15836,17 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 2c4ef7ff70c2c0841ae452f33436e96a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Rehear.Evc.Runtime::AudienceSeat
+  notebookVariant: 0
+  instrumentVariant: 0
   row: middle
   side: right
   laptopAnchor: {fileID: 1345648800}
   conversationPartner: {fileID: 0}
   occupant: {fileID: 847735107}
   hasLaptop: 0
+  hasNotebook: 0
+  usesPencil: 0
+  takesNotes: 0
 --- !u!1 &362258577
 GameObject:
   m_ObjectHideFlags: 0
@@ -16305,12 +16273,12 @@ GameObject:
   - component: {fileID: 374404685}
   - component: {fileID: 374404684}
   m_Layer: 5
-  m_Name: Action confirmation
+  m_Name: QnA UI
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!114 &374404684
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -16463,7 +16431,7 @@ RectTransform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 374404683}
   m_LocalRotation: {x: -0, y: -0.92214394, z: -0, w: 0.38684717}
-  m_LocalPosition: {x: 0, y: 0, z: -16.497}
+  m_LocalPosition: {x: 0, y: 0, z: -16.299}
   m_LocalScale: {x: 0.0050000018, y: 0.005, z: 0.0050000018}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -16472,7 +16440,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: -119.483, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: 32.65, y: 1.5458999}
+  m_AnchoredPosition: {x: 32.852005, y: 1.5458999}
   m_SizeDelta: {x: 300, y: 600}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!1 &374707187
@@ -18204,6 +18172,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Rehear.Evc.Runtime::AudienceSeatedPose
   localHip: {x: -3.1664968e-10, y: 0.5270001, z: 0.000000059604645}
+  lapNotebookClearance: 0
   facingCorrection: {x: -0, y: 0.016169274, z: 0, w: 0.9998693}
 --- !u!114 &396888834
 MonoBehaviour:
@@ -18234,6 +18203,8 @@ MonoBehaviour:
   gender: 0
   catalog: {fileID: 11400000, guid: c54f216f91584e342b3654d6f587f2fb, type: 2}
   idleClipOverride: {fileID: 0}
+  headLocalGazeForward: {x: 0, y: 0, z: 0}
+  nativeFaceRig: {fileID: 0}
   defaultIdleVariation: BL_03.quiet_stable_posture
   randomizeIdleStartTime: 1
   blendDuration: 1.42
@@ -18264,7 +18235,6 @@ MonoBehaviour:
   gazeForwardReference: {fileID: 1769656264}
   presenterTarget: {fileID: 0}
   slideTarget: {fileID: 0}
-  aroundTargets: []
   presenterProbability: 0.55
   slideProbability: 0.3
   aroundProbability: 0.15
@@ -22581,7 +22551,7 @@ MonoBehaviour:
   savedPos: {x: -0.0000947146, y: -59.749973, z: -0.00016463501}
   savedUp: {x: 0, y: 1, z: 0}
   savedRectSize: {x: 449, y: 60}
-  savedColor: {r: 0.36078432, g: 0.3764706, b: 0.4117647, a: 1}
+  savedColor: {r: 0.5169811, g: 0.5169811, b: 0.5169811, a: 1}
   savedTextUV0: {x: 0, y: 0, z: 0, w: 0}
   savedFill: 1
 --- !u!114 &480558586
@@ -22607,7 +22577,7 @@ MonoBehaviour:
   m_Colors:
     m_NormalColor: {r: 1, g: 1, b: 1, a: 1}
     m_HighlightedColor: {r: 0.9607843, g: 0.9607843, b: 0.9607843, a: 1}
-    m_PressedColor: {r: 0.78431374, g: 0.78431374, b: 0.78431374, a: 1}
+    m_PressedColor: {r: 1, g: 1, b: 1, a: 1}
     m_SelectedColor: {r: 0.9607843, g: 0.9607843, b: 0.9607843, a: 1}
     m_DisabledColor: {r: 0.78431374, g: 0.78431374, b: 0.78431374, a: 0.5019608}
     m_ColorMultiplier: 1
@@ -22641,7 +22611,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Image
   m_Material: {fileID: 767103924}
-  m_Color: {r: 0.36078432, g: 0.3764706, b: 0.4117647, a: 1}
+  m_Color: {r: 0.5169811, g: 0.5169811, b: 0.5169811, a: 1}
   m_RaycastTarget: 1
   m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
   m_Maskable: 1
@@ -39224,6 +39194,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Rehear.Evc.Runtime::AudienceSeatedPose
   localHip: {x: -3.1664968e-10, y: 0.5270001, z: 0.000000059604645}
+  lapNotebookClearance: 0
   facingCorrection: {x: -0, y: 0.016169274, z: 0, w: 0.9998693}
 --- !u!114 &807429921
 MonoBehaviour:
@@ -39254,7 +39225,6 @@ MonoBehaviour:
   gazeForwardReference: {fileID: 572655862}
   presenterTarget: {fileID: 0}
   slideTarget: {fileID: 0}
-  aroundTargets: []
   presenterProbability: 0.55
   slideProbability: 0.3
   aroundProbability: 0.15
@@ -39341,6 +39311,8 @@ MonoBehaviour:
   gender: 0
   catalog: {fileID: 11400000, guid: c54f216f91584e342b3654d6f587f2fb, type: 2}
   idleClipOverride: {fileID: 0}
+  headLocalGazeForward: {x: 0, y: 0, z: 0}
+  nativeFaceRig: {fileID: 0}
   defaultIdleVariation: BL_03.quiet_stable_posture
   randomizeIdleStartTime: 1
   blendDuration: 1.35
@@ -40198,6 +40170,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Rehear.Evc.Runtime::AudienceSeatedPose
   localHip: {x: -1.11758706e-10, y: 0.5269999, z: -0.00000017881393}
+  lapNotebookClearance: 0
   facingCorrection: {x: -0, y: -0.007374722, z: -0, w: 0.9999728}
 --- !u!114 &814787340
 MonoBehaviour:
@@ -40228,6 +40201,8 @@ MonoBehaviour:
   gender: 1
   catalog: {fileID: 11400000, guid: c54f216f91584e342b3654d6f587f2fb, type: 2}
   idleClipOverride: {fileID: 0}
+  headLocalGazeForward: {x: 0, y: 0, z: 0}
+  nativeFaceRig: {fileID: 0}
   defaultIdleVariation: BL_03.quiet_stable_posture
   randomizeIdleStartTime: 1
   blendDuration: 1.43
@@ -40258,7 +40233,6 @@ MonoBehaviour:
   gazeForwardReference: {fileID: 1046251878}
   presenterTarget: {fileID: 0}
   slideTarget: {fileID: 0}
-  aroundTargets: []
   presenterProbability: 0.55
   slideProbability: 0.3
   aroundProbability: 0.15
@@ -42622,6 +42596,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Rehear.Evc.Runtime::AudienceSeatedPose
   localHip: {x: -1.11758706e-10, y: 0.5269999, z: -0.00000017881393}
+  lapNotebookClearance: 0
   facingCorrection: {x: -0, y: -0.007374722, z: -0, w: 0.9999728}
 --- !u!114 &847735111
 MonoBehaviour:
@@ -42652,6 +42627,8 @@ MonoBehaviour:
   gender: 1
   catalog: {fileID: 11400000, guid: c54f216f91584e342b3654d6f587f2fb, type: 2}
   idleClipOverride: {fileID: 0}
+  headLocalGazeForward: {x: 0, y: 0, z: 0}
+  nativeFaceRig: {fileID: 0}
   defaultIdleVariation: BL_03.quiet_stable_posture
   randomizeIdleStartTime: 1
   blendDuration: 1.38
@@ -42682,7 +42659,6 @@ MonoBehaviour:
   gazeForwardReference: {fileID: 890198714}
   presenterTarget: {fileID: 0}
   slideTarget: {fileID: 0}
-  aroundTargets: []
   presenterProbability: 0.55
   slideProbability: 0.3
   aroundProbability: 0.15
@@ -52039,7 +52015,7 @@ MonoBehaviour:
   m_FillOrigin: 0
   m_UseSpriteMesh: 0
   m_PixelsPerUnitMultiplier: 1
-  _source: {fileID: 0}
+  _source: {fileID: 2089395741}
   _textureAlphaMode: 0
   _foregroundOpacity: 0.12
   _vibrancy: 1
@@ -67095,6 +67071,7 @@ MonoBehaviour:
   - {fileID: 2507602124567989131, guid: 4edaeb09a65e98941a7717a14ed48601, type: 3}
   - {fileID: 9073116858377082117, guid: d3d2b50c7ab1d204db3757213f9a80d0, type: 3}
   initialLaptopCount: 2
+  scaleLaptopCountWithAudience: 1
 --- !u!4 &1269205609
 Transform:
   m_ObjectHideFlags: 0
@@ -67137,10 +67114,7 @@ MonoBehaviour:
   seating: {fileID: 1269205608}
   presenterTarget: {fileID: 0}
   slideTarget: {fileID: 0}
-  aroundTargets:
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
+  closingApplause: {fileID: 0}
 --- !u!1 &1269926010
 GameObject:
   m_ObjectHideFlags: 0
@@ -70180,12 +70154,17 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 2c4ef7ff70c2c0841ae452f33436e96a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Rehear.Evc.Runtime::AudienceSeat
+  notebookVariant: 0
+  instrumentVariant: 0
   row: front
   side: left
   laptopAnchor: {fileID: 1246206904}
   conversationPartner: {fileID: 0}
   occupant: {fileID: 1955588063}
   hasLaptop: 1
+  hasNotebook: 0
+  usesPencil: 0
+  takesNotes: 0
 --- !u!1 &1341797890
 GameObject:
   m_ObjectHideFlags: 0
@@ -70872,12 +70851,17 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 2c4ef7ff70c2c0841ae452f33436e96a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Rehear.Evc.Runtime::AudienceSeat
+  notebookVariant: 0
+  instrumentVariant: 0
   row: middle
   side: left
   laptopAnchor: {fileID: 49971797}
   conversationPartner: {fileID: 0}
   occupant: {fileID: 807429917}
   hasLaptop: 0
+  hasNotebook: 0
+  usesPencil: 0
+  takesNotes: 0
 --- !u!1 &1348552523
 GameObject:
   m_ObjectHideFlags: 0
@@ -71120,6 +71104,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Rehear.Evc.Runtime::AudienceSeatedPose
   localHip: {x: -3.1664968e-10, y: 0.5270001, z: 0.000000059604645}
+  lapNotebookClearance: 0
   facingCorrection: {x: -0, y: 0.016169274, z: 0, w: 0.9998693}
 --- !u!114 &1352751737
 MonoBehaviour:
@@ -71150,6 +71135,8 @@ MonoBehaviour:
   gender: 0
   catalog: {fileID: 11400000, guid: c54f216f91584e342b3654d6f587f2fb, type: 2}
   idleClipOverride: {fileID: 0}
+  headLocalGazeForward: {x: 0, y: 0, z: 0}
+  nativeFaceRig: {fileID: 0}
   defaultIdleVariation: BL_03.quiet_stable_posture
   randomizeIdleStartTime: 1
   blendDuration: 1.3
@@ -71180,7 +71167,6 @@ MonoBehaviour:
   gazeForwardReference: {fileID: 2016821883}
   presenterTarget: {fileID: 0}
   slideTarget: {fileID: 0}
-  aroundTargets: []
   presenterProbability: 0.55
   slideProbability: 0.3
   aroundProbability: 0.15
@@ -74869,6 +74855,43 @@ Transform:
   m_Children: []
   m_Father: {fileID: 858616384}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!84 &1456265695
+RenderTexture:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Main Camera Translucent Image Source
+  m_ImageContentsHash:
+    serializedVersion: 2
+    Hash: 00000000000000000000000000000000
+  m_IsAlphaChannelOptional: 0
+  serializedVersion: 6
+  m_Width: 168
+  m_Height: 181
+  m_AntiAliasing: 1
+  m_MipCount: -1
+  m_DepthStencilFormat: 0
+  m_ColorFormat: 4
+  m_MipMap: 0
+  m_GenerateMips: 0
+  m_SRGB: 1
+  m_UseDynamicScale: 0
+  m_UseDynamicScaleExplicit: 0
+  m_BindMS: 0
+  m_EnableCompatibleFormat: 1
+  m_EnableRandomWrite: 0
+  m_TextureSettings:
+    serializedVersion: 2
+    m_FilterMode: 1
+    m_Aniso: 1
+    m_MipBias: 0
+    m_WrapU: 1
+    m_WrapV: 1
+    m_WrapW: 1
+  m_Dimension: 2
+  m_VolumeDepth: 1
+  m_ShadowSamplingMode: 2
 --- !u!1 &1457335732
 GameObject:
   m_ObjectHideFlags: 0
@@ -78086,7 +78109,7 @@ MonoBehaviour:
   m_FillOrigin: 0
   m_UseSpriteMesh: 0
   m_PixelsPerUnitMultiplier: 1
-  _source: {fileID: 0}
+  _source: {fileID: 2089395741}
   _textureAlphaMode: 0
   _foregroundOpacity: 0.12
   _vibrancy: 1
@@ -83135,7 +83158,7 @@ MonoBehaviour:
   savedPos: {x: -0.0000947146, y: -59.749973, z: -0.00016463501}
   savedUp: {x: 0, y: 1, z: 0}
   savedRectSize: {x: 449, y: 60}
-  savedColor: {r: 0.36078432, g: 0.3764706, b: 0.4117647, a: 1}
+  savedColor: {r: 0.5169811, g: 0.5169811, b: 0.5169811, a: 1}
   savedTextUV0: {x: 0, y: 0, z: 0, w: 0}
   savedFill: 1
 --- !u!114 &1620412706
@@ -83161,7 +83184,7 @@ MonoBehaviour:
   m_Colors:
     m_NormalColor: {r: 1, g: 1, b: 1, a: 1}
     m_HighlightedColor: {r: 0.9607843, g: 0.9607843, b: 0.9607843, a: 1}
-    m_PressedColor: {r: 0.78431374, g: 0.78431374, b: 0.78431374, a: 1}
+    m_PressedColor: {r: 1, g: 1, b: 1, a: 1}
     m_SelectedColor: {r: 0.9607843, g: 0.9607843, b: 0.9607843, a: 1}
     m_DisabledColor: {r: 0.78431374, g: 0.78431374, b: 0.78431374, a: 0.5019608}
     m_ColorMultiplier: 1
@@ -83195,7 +83218,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Image
   m_Material: {fileID: 65048494}
-  m_Color: {r: 0.36078432, g: 0.3764706, b: 0.4117647, a: 1}
+  m_Color: {r: 0.5169811, g: 0.5169811, b: 0.5169811, a: 1}
   m_RaycastTarget: 1
   m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
   m_Maskable: 1
@@ -84152,12 +84175,17 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 2c4ef7ff70c2c0841ae452f33436e96a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Rehear.Evc.Runtime::AudienceSeat
+  notebookVariant: 0
+  instrumentVariant: 0
   row: front
   side: right
   laptopAnchor: {fileID: 401184448}
   conversationPartner: {fileID: 0}
   occupant: {fileID: 1352751733}
   hasLaptop: 0
+  hasNotebook: 0
+  usesPencil: 0
+  takesNotes: 0
 --- !u!4 &1636117976
 Transform:
   m_ObjectHideFlags: 0
@@ -90018,11 +90046,11 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 1717954561962503726, guid: f6336ac4ac8b4d34bc5072418cdc62a0, type: 3}
       propertyPath: m_LocalPosition.y
-      value: 0
+      value: 0.13
       objectReference: {fileID: 0}
     - target: {fileID: 1717954561962503726, guid: f6336ac4ac8b4d34bc5072418cdc62a0, type: 3}
       propertyPath: m_LocalPosition.z
-      value: -16.308
+      value: -15.78
       objectReference: {fileID: 0}
     - target: {fileID: 1717954561962503726, guid: f6336ac4ac8b4d34bc5072418cdc62a0, type: 3}
       propertyPath: m_LocalRotation.w
@@ -91776,12 +91804,17 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 2c4ef7ff70c2c0841ae452f33436e96a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Rehear.Evc.Runtime::AudienceSeat
+  notebookVariant: 0
+  instrumentVariant: 0
   row: rear
   side: left
   laptopAnchor: {fileID: 23297717}
   conversationPartner: {fileID: 1994690809}
   occupant: {fileID: 814787336}
   hasLaptop: 0
+  hasNotebook: 0
+  usesPencil: 0
+  takesNotes: 0
 --- !u!1 &1782305041
 GameObject:
   m_ObjectHideFlags: 0
@@ -100660,6 +100693,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Rehear.Evc.Runtime::AudienceSeatedPose
   localHip: {x: -1.11758706e-10, y: 0.5269999, z: -0.00000017881393}
+  lapNotebookClearance: 0
   facingCorrection: {x: -0, y: -0.007374722, z: -0, w: 0.9999728}
 --- !u!114 &1955588067
 MonoBehaviour:
@@ -100690,6 +100724,8 @@ MonoBehaviour:
   gender: 1
   catalog: {fileID: 11400000, guid: c54f216f91584e342b3654d6f587f2fb, type: 2}
   idleClipOverride: {fileID: 0}
+  headLocalGazeForward: {x: 0, y: 0, z: 0}
+  nativeFaceRig: {fileID: 0}
   defaultIdleVariation: BL_03.quiet_stable_posture
   randomizeIdleStartTime: 1
   blendDuration: 1.46
@@ -100720,7 +100756,6 @@ MonoBehaviour:
   gazeForwardReference: {fileID: 741339341}
   presenterTarget: {fileID: 0}
   slideTarget: {fileID: 0}
-  aroundTargets: []
   presenterProbability: 0.55
   slideProbability: 0.3
   aroundProbability: 0.15
@@ -102239,7 +102274,7 @@ Material:
     serializedVersion: 3
     m_TexEnvs:
     - _BlurTex:
-        m_Texture: {fileID: 7028796}
+        m_Texture: {fileID: 1456265695}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _FigmaGlowTex:
@@ -103115,12 +103150,17 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 2c4ef7ff70c2c0841ae452f33436e96a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Rehear.Evc.Runtime::AudienceSeat
+  notebookVariant: 0
+  instrumentVariant: 0
   row: rear
   side: right
   laptopAnchor: {fileID: 1036693166}
   conversationPartner: {fileID: 1781393020}
   occupant: {fileID: 396888830}
   hasLaptop: 1
+  hasNotebook: 0
+  usesPencil: 0
+  takesNotes: 0
 --- !u!1 &2001622174
 GameObject:
   m_ObjectHideFlags: 0
@@ -104631,7 +104671,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 0
+  m_IsActive: 1
 --- !u!224 &2028653237
 RectTransform:
   m_ObjectHideFlags: 0
@@ -108424,7 +108464,7 @@ MonoBehaviour:
     y: 0
     width: 1
     height: 1
-  maxUpdateRate: 0
+  maxUpdateRate: Infinity
   cullPadding: 0
   preview: 0
   backgroundFill:

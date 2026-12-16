@@ -2789,6 +2789,17 @@ MonoBehaviour:
   credibilityBadge: {fileID: 0}
   resultObjects: []
   sessionEndedPanel: {fileID: 0}
+  retryConfirmationPanel: {fileID: 0}
+  engagementDescription: {fileID: 0}
+  credibilityDescription: {fileID: 0}
+  clarityDescription: {fileID: 0}
+  practiceTitle: {fileID: 0}
+  practiceDescription: {fileID: 0}
+  completionSign: {fileID: 0}
+  engagementRing: {fileID: 0}
+  credibilityRing: {fileID: 0}
+  clarityRing: {fileID: 0}
+  feedbackAudience: {fileID: 0}
 --- !u!1 &366444729
 GameObject:
   m_ObjectHideFlags: 0
@@ -13564,6 +13575,22 @@ PrefabInstance:
     m_Modifications:
     - target: {fileID: 1767192439, guid: f6336ac4ac8b4d34bc5072418cdc62a0, type: 3}
       propertyPath: m_HDR
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1767192439, guid: f6336ac4ac8b4d34bc5072418cdc62a0, type: 3}
+      propertyPath: m_BackGroundColor.a
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 1767192439, guid: f6336ac4ac8b4d34bc5072418cdc62a0, type: 3}
+      propertyPath: m_BackGroundColor.b
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1767192439, guid: f6336ac4ac8b4d34bc5072418cdc62a0, type: 3}
+      propertyPath: m_BackGroundColor.g
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 1767192439, guid: f6336ac4ac8b4d34bc5072418cdc62a0, type: 3}
+      propertyPath: m_BackGroundColor.r
       value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 1717954561962503725, guid: f6336ac4ac8b4d34bc5072418cdc62a0, type: 3}

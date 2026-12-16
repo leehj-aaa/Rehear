@@ -67,6 +67,6 @@
         "*.sln": "*.csproj",
         "*.slnx": "*.csproj"
     },
-    "dotnet.defaultSolution": "Rehear.slnx",
+    "dotnet.defaultSolution": "Rehear_Bora.slnx",
     "dotnet.preferCSharpExtension": true
 }
