@@ -7,7 +7,7 @@
 | 저장소 | 브랜치 | 제품 코드 기준 커밋 |
 | --- | --- | --- |
 | Rehear-unity | `dev/bora` | `01f9451a` |
-| Rehear-integration | `codex/rehear-integration` | `511abd2` |
+| Rehear-integration | `codex/rehear-integration` | `24dc121` |
 
 Unity Editor 버전은 `6000.3.9f1`, Firebase Unity SDK는 `13.13.0`이다. 실제 테스트 배포의 서버 도메인과 백엔드 SHA는 jihoo에게 전달받고 Quest 모델, Unity SHA 및 앱 빌드 번호를 기록한다.
 
@@ -19,7 +19,7 @@ Unity Editor 버전은 `6000.3.9f1`, Firebase Unity SDK는 `13.13.0`이다. 실�
 - 10명 회의실의 짝 대화(`ACT_08`), 노트북 행동, 추가 여성 W05의 실제 Typecast 질문 음성 재생을 확인했다.
 - 기존 dev/bora의 음성 중심 질문 UI를 제품 결정에 따라 유지한다.
 
-위 시험은 PC Unity 및 루프백 Firebase에 대한 기록이다. 운영 Firebase 네이티브 SDK와 실제 Quest에서 동일 흐름을 검증해야 한다. 상세 결과는 Rehear-integration의 `verification/web-unity-integration/WU8/result.md`에 있다.
+위 시험은 PC Unity 및 루프백 Firebase에 대한 기록이다. 운영 Firebase 네이티브 SDK와 실제 Quest에서 동일 흐름을 검증해야 한다. 통합 제품의 웹 E2E 55개와 반응형 포함 단위 테스트 189개가 통과했다. 최종 검증 요약은 Rehear-integration의 `VALIDATION.md`에 있다. 상세 Unity 결과는 기존 검증 PC의 `verification/web-unity-integration/WU8/result.md`에 보관한다.
 
 ## 1. Firebase 운영 권한과 네이티브 SDK
 
@@ -32,7 +32,7 @@ Unity Editor 버전은 `6000.3.9f1`, Firebase Unity SDK는 `13.13.0`이다. 실�
 
 ### 로컬 재현
 
-1. Rehear-integration의 `verification/web-unity-integration/WU8/firebase-local`에서 `firebase emulators:start --project demo-rehear-local --only database,storage`를 실행한다.
+1. 기존 검증 PC에서 `verification/web-unity-integration/WU8/firebase-local`의 로컬 재현 설정과 스크립트를 공유받는다. 해당 폴더에서 `firebase emulators:start --project demo-rehear-local --only database,storage`를 실행한다.
 2. 웹 개발 서버에 `PUBLIC_REHEAR_FIREBASE_EMULATOR=1`, Unity Editor에 `REHEAR_FIREBASE_EMULATOR=1`을 설정한다. 이 환경변수가 켜진 Editor에서만 RTDB REST 로컬 조회 경로를 이용한다. 배포 빌드는 기존 네이티브 SDK 경로를 이용한다.
 3. 같은 폴더의 `web-handoff.mjs`로 테스트 계정의 PIN을 발급한다. 결과 JSON 경로를 `REHEAR_FIREBASE_HANDOFF_RESULTS`로 지정하고 Unity의 `LocalFirebaseHandoffTests`를 실행한다.
 
@@ -68,12 +68,12 @@ jihoo가 Mac mini 및 Cloudflare에 배포한 테스트 리비전으로 운영 F
 - [ ] 여섯 사례에서 웹 PIN 발급부터 실제 Quest 발표·질문·답변, 웹 보고서까지 한 세션으로 실행한다. 제공된 원본 WAV와 승인된 합성 답변을 사용한다.
 - [ ] 실제 청중이 보이는 발표 및 질문·답변 영상, 앱 오류와 지연을 기록한다. jihoo와 서버 로그·공급자 사용량을 같은 세션 기준으로 대조한다.
 - [ ] 보고서 5개 탭(요약, 타임라인, 세부 요소, Q&A, 맞춤 훈련) 및 평가 완료 상태를 확인한다. 원본 답변 WAV의 소유자 전용 재생과 테스트 보고서 삭제 시 음성 삭제도 jihoo와 검증한다.
-- [ ] 보고서 1개와 XP 1회 적립을 확인한다. Rehear-integration의 `docs/rehear-web-unity-integration-plan.md` 및 `docs/rehear-remaining-issues-checklist.md`에 실제 리비전과 검증 증거를 기록한다.
+- [ ] 보고서 1개와 XP 1회 적립을 확인한다. 이 인수인계 체크리스트에 실제 리비전과 검증 증거를 기록한다. 기존 검증 PC의 통합 및 남은 문제 체크리스트와 대조한다.
 
 ## 참고 자료
 
 - Rehear-integration의 `HANDOFF-JIHOO.md` (서버 배포 및 백엔드 담당)
-- Rehear-integration의 `verification/web-unity-integration/WU8/result.md` (통합 검증 결과)
-- Rehear-integration의 `docs/rehear-web-unity-handoff.md` (전체 인수인계)
+- Rehear-integration의 `VALIDATION.md` (최종 검증 요약)
+- 기존 검증 PC의 `verification/web-unity-integration/WU8/result.md` (상세 통합 검증 기록)
 
-원시 영상, 캡처, 로그, WAV 및 테스트 자료는 기존 검증 PC에 보관되어 있다. SDK 충돌 로그와 녹색 얼굴 캡처도 위 결과 문서의 경로에서 공유받을 수 있다.
+개발 계획, 원시 영상, 캡처, 로그, WAV 및 로컬 재현 자료는 기존 검증 PC에 보관되어 있다. SDK 충돌 로그와 녹색 얼굴 캡처도 위 결과 문서의 경로에서 공유받을 수 있다.
