@@ -21,6 +21,8 @@ public class QuestionAnswerManager : MonoBehaviour
 
     private bool isFinishingPresentation;
     private bool finishWithoutQuestions;
+    private string qaEndReason;
+    private Button finishOption;
     private int? finishPlannedSeconds;
     private int? finishQaSeconds;
 
@@ -34,6 +36,15 @@ public class QuestionAnswerManager : MonoBehaviour
     private readonly List<AudioClip> generatedSpeechClips = new List<AudioClip>();
     private byte[] pendingAnswer;
     private string answerRequestId;
+    private double? questionStart, questionEnd, answerStart, answerEnd;
+    private double questionAudioDuration;
+    private AzureQuestionSpeechClient.QuestionAnswerTiming pendingTiming;
+
+    private double? QaNow()
+    {
+        if (!flowController) flowController = FindFirstObjectByType<PresentationFlowController>();
+        return flowController ? flowController.QaTimelineTime : null;
+    }
 
     private CancellationToken SpeechToken
     {
@@ -80,6 +91,7 @@ public class QuestionAnswerManager : MonoBehaviour
     {
         if (isPaused == paused) return;
         isPaused = paused;
+        if (finishOption) finishOption.interactable = !paused;
         currentSpeaker?.SetPaused(paused);
         if (questionBody) questionBody.SetQuestionPaused(paused);
         if (answerRecorder) answerRecorder.SetPaused(paused);
@@ -118,15 +130,19 @@ public class QuestionAnswerManager : MonoBehaviour
         currentIdx = 0;
         state = QAState.ReadyToStart;
         finishWithoutQuestions = false;
+        qaEndReason = null;
+        HideFinishOption();
         isFinishingPresentation = false;
         finishPlannedSeconds = finishQaSeconds = null;
+        questionStart = questionEnd = answerStart = answerEnd = null;
+        pendingTiming = null;
 
         if (qaPanel != null) qaPanel.SetActive(false);
         if (answerGuideText != null) answerGuideText.text = string.Empty;
         SetButtonState("질의응답하기", true);
     }
 
-    public void PrepareFinishWithoutQuestions(Button button)
+    public void PrepareFinishWithoutQuestions(Button button, string reason = "not_requested")
     {
         IsQAPhaseActive = false;
         actionButton = button;
@@ -135,6 +151,8 @@ public class QuestionAnswerManager : MonoBehaviour
             : null;
         qaStartedTime = Time.realtimeSinceStartup;
         finishWithoutQuestions = true;
+        qaEndReason = reason;
+        HideFinishOption();
         questionCount = 0;
         currentIdx = 0;
         state = QAState.ReadyToFinish;
@@ -159,7 +177,7 @@ public class QuestionAnswerManager : MonoBehaviour
 
         questionCount =
             questionContents != null
-                ? questionContents.Length
+                ? Math.Min(questionContents.Length, PresentationFlowController.MaxQaQuestions)
                 : 0;
 
         if (questionCount == 0)
@@ -294,6 +312,10 @@ public class QuestionAnswerManager : MonoBehaviour
             Debug.LogWarning("[Q&A] 질문 음성/청중 연결을 확인하세요. 발화 완료로 처리하지 않습니다.");
             return;
         }
+        questionStart = QaNow();
+        questionEnd = answerStart = answerEnd = null;
+        questionAudioDuration = clip.length;
+        pendingTiming = null;
         currentSpeaker.SetPaused(isPaused);
         if (questionText) questionText.gameObject.SetActive(false);
         if (audioWaitCoroutine != null) StopCoroutine(audioWaitCoroutine);
@@ -356,6 +378,7 @@ public class QuestionAnswerManager : MonoBehaviour
         return;
 
     isFinishingPresentation = true;
+    HideFinishOption();
     SetButtonState(AudienceExperiment.RoundFor(gameObject.scene.name) == 1
         ? "다음 회차 준비 중…" : "리포트 생성 중...", false);
 
@@ -382,7 +405,7 @@ public class QuestionAnswerManager : MonoBehaviour
     int plannedSeconds = finishPlannedSeconds ?? (
         Mathf.Max(
             0,
-            RuntimeSessionData.DurationMinutes * 60
+            RuntimeSessionData.DurationSeconds
         ));
 
     int qaSeconds = finishQaSeconds ?? (finishWithoutQuestions
@@ -402,7 +425,8 @@ public class QuestionAnswerManager : MonoBehaviour
             await flowController.FinishReportAsync(
                 plannedSeconds,
                 qaSeconds,
-                destroyCancellationToken
+                destroyCancellationToken, qaEndReason,
+                Math.Min(RuntimeSessionData.QaCount, AudienceExperiment.Study != null ? 2 : PresentationFlowController.MaxQaQuestions)
             );
 
         if (!this) return;
@@ -448,6 +472,7 @@ private void LoadFeedbackScene()
     private void FinishQuestionAudio()
     {
         if (state != QAState.PlayingQuestion) return;
+        questionEnd = QaNow();
         if (questionBody) questionBody.ReleaseQuestionTurn();
         state = QAState.ReadyToAnswer;
         SetButtonState("응답 시작하기", true);
@@ -468,6 +493,9 @@ private void LoadFeedbackScene()
                 if (!this || !isActiveAndEnabled) return;
                 answerRecorder.SetPaused(isPaused);
                 pendingAnswer = null;
+                pendingTiming = null;
+                answerStart = QaNow();
+                answerEnd = null;
                 answerRequestId = Guid.NewGuid().ToString("D");
             }
             catch (OperationCanceledException) { return; }
@@ -500,7 +528,13 @@ private void LoadFeedbackScene()
         SetButtonState("응답 저장 중…", false);
         try
         {
-            if (pendingAnswer == null) pendingAnswer = answerRecorder ? answerRecorder.Finish() : null;
+            if (pendingAnswer == null)
+            {
+                answerEnd = QaNow();
+                pendingAnswer = answerRecorder ? answerRecorder.Finish() : null;
+                pendingTiming = AzureQuestionSpeechClient.QuestionAnswerTiming.FromObserved(
+                    questionStart, questionEnd, answerStart, answerEnd, questionAudioDuration);
+            }
             if (pendingAnswer == null || pendingAnswer.Length <= 44)
             {
                 pendingAnswer = null;
@@ -509,7 +543,7 @@ private void LoadFeedbackScene()
                 return;
             }
             questionSpeakerIds.TryGetValue(currentIdx + 1, out var nextAudienceId);
-            var result = await SpeechClient.SubmitAnswerAsync(currentIdx, pendingAnswer, answerRequestId, nextAudienceId, SpeechToken);
+            var result = await SpeechClient.SubmitAnswerAsync(currentIdx, pendingAnswer, answerRequestId, nextAudienceId, SpeechToken, pendingTiming);
             if (!this || !isActiveAndEnabled) return;
             if (result == null)
             {
@@ -537,17 +571,21 @@ private void LoadFeedbackScene()
     }
     private void ApplyAdaptiveAnswer(AzureQuestionSpeechClient.AnswerResult result)
     {
-            if (result.total != questionCount)
-                throw new InvalidOperationException("서버 질문 개수가 세션 설정과 다릅니다.");
-            if (currentIdx + 1 < questionCount)
-            {
-                var next = result.next_question;
-                if (next == null || next.order != currentIdx + 2 || next.id != "q" + (currentIdx + 2) || string.IsNullOrWhiteSpace(next.question))
-                    throw new InvalidOperationException("답변 기반 다음 질문을 준비하지 못했습니다.");
-                questionContents[currentIdx + 1] = next.question;
-                if (questionAudios != null && currentIdx + 1 < questionAudios.Length)
-                    questionAudios[currentIdx + 1] = null;
-            }
+        int answeredCount = currentIdx + 1;
+        if (result.total == answeredCount && result.next_question == null)
+        {
+            questionCount = answeredCount;
+            return;
+        }
+        if (result.total != questionCount || answeredCount >= questionCount)
+            throw new InvalidOperationException("서버 질문 개수가 세션 설정과 다릅니다.");
+
+        var next = result.next_question;
+        if (next == null || next.order != answeredCount + 1 || next.id != "q" + (answeredCount + 1) || string.IsNullOrWhiteSpace(next.question))
+            throw new InvalidOperationException("답변 기반 다음 질문을 준비하지 못했습니다.");
+        questionContents[answeredCount] = next.question;
+        if (questionAudios != null && answeredCount < questionAudios.Length)
+            questionAudios[answeredCount] = null;
     }
 
     private void CompleteAnswerStep()
@@ -586,6 +624,11 @@ private void LoadFeedbackScene()
             colors.disabledColor = Color.white;
             actionButton.colors = colors;
         }
+        if (IsQAPhaseActive && interactable &&
+            (state == QAState.QuestionAudioFailed || state == QAState.AnswerSaveFailed || state == QAState.ReadyToAnswer || state == QAState.ReadyForNext))
+            ShowFinishOption("남은 질의응답 종료", FinishRemainingQuestions);
+        else
+            HideFinishOption();
     }
     private void UpdateQuestionProgress()
     {
@@ -689,7 +732,7 @@ private void LoadFeedbackScene()
         );
     }
 
-    public void ShowGenerationFailed(string message)
+    public void ShowGenerationFailed(string message, bool canRetry = true, Action onFinish = null)
     {
         HideLegacyQuestionDisplay();
         Debug.LogWarning("[Q&A] " + message);
@@ -700,13 +743,69 @@ private void LoadFeedbackScene()
 
         state = QAState.ReadyToStart;
 
-        SetButtonState(
-            "질문 생성 다시 시도",
-            true
-        );
+        SetButtonState(canRetry ? "질문 생성 다시 시도" : "질문 생성 불가", canRetry);
+        if (onFinish != null)
+            ShowFinishOption("질문 없이 리포트 보기", onFinish);
     }
+
+    private void FinishRemainingQuestions()
+    {
+        if (isPaused || isFinishingPresentation || state == QAState.SavingAnswer || state == QAState.Answering)
+            return;
+        qaEndReason = state == QAState.QuestionAudioFailed ? "question_audio_failed" :
+            state == QAState.AnswerSaveFailed ? "answer_unavailable" : "user_skipped";
+        IsQAPhaseActive = false;
+        currentSpeaker?.StopSpeech();
+        if (questionBody) questionBody.ReleaseQuestionTurn();
+        if (answerRecorder) answerRecorder.Cancel();
+        pendingAnswer = null;
+        state = QAState.ReadyToFinish;
+        FinishPresentation();
+    }
+
+    private void ShowFinishOption(string label, Action action)
+    {
+        if (!actionButton || actionButtonText == null || !(actionButton.transform is RectTransform source))
+            return;
+        if (!finishOption)
+        {
+            // The podium action is its own world-space Canvas with a CurvedUI raycaster.
+            // Reuse the control so the secondary action has the same rendering and input setup.
+            finishOption = Instantiate(actionButton, source.parent, false);
+            finishOption.name = "QA Finish Option";
+            var progress = finishOption.transform.Find("Question Progress");
+            if (progress) progress.gameObject.SetActive(false);
+            finishOption.onClick = new Button.ButtonClickedEvent();
+        }
+        var rect = (RectTransform)finishOption.transform;
+        // Keep both actions above the podium slide. The offset is in parent coordinates,
+        // derived from the scaled button width rather than fixed screen-space pixels.
+        rect.localRotation = source.localRotation;
+        rect.localScale = source.localScale;
+        rect.sizeDelta = source.sizeDelta;
+        rect.anchoredPosition3D = source.anchoredPosition3D + source.localRotation * Vector3.right *
+            (Mathf.Abs(source.rect.width * source.localScale.x) * 1.12f);
+        if (finishOption.targetGraphic is Image image)
+        {
+            image.color = new Color32(50, 57, 75, 255);
+        }
+        var text = finishOption.GetComponentInChildren<TMP_Text>(true);
+        text.raycastTarget = false;
+        text.text = RehearUiLocalization.Translate(label);
+        finishOption.onClick.RemoveAllListeners();
+        finishOption.onClick.AddListener(() => { if (!isPaused) action(); });
+        finishOption.interactable = !isPaused;
+        finishOption.gameObject.SetActive(true);
+    }
+
+    private void HideFinishOption()
+    {
+        if (finishOption) finishOption.gameObject.SetActive(false);
+    }
+
     private void OnDisable()
     {
+        HideFinishOption();
         speechLifetime?.Cancel();
         speechLifetime?.Dispose();
         speechLifetime = null;
@@ -721,6 +820,7 @@ private void LoadFeedbackScene()
     }
     private void OnDestroy()
     {
+        if (finishOption) Destroy(finishOption.gameObject);
         foreach (var clip in generatedSpeechClips) if (clip) Destroy(clip);
     }
 }

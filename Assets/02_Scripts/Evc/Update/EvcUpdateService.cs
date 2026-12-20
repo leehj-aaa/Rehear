@@ -5,6 +5,7 @@ using Rehear.Evc.Presentation;
 using Rehear.Evc.Session;
 using Rehear.Evc.Transport;
 using System.Diagnostics;
+using System.Collections.Generic;
 using System.Runtime.ExceptionServices;
 using System.Threading.Tasks;
 using System.Threading;
@@ -20,6 +21,7 @@ namespace Rehear.Evc.Update
 		public float QuietSeconds;
 
 		public float? GazeDeliveryScore;
+		public float? AudienceGazeRatio;
 
 		public double ClientTimeSeconds;
 
@@ -78,6 +80,14 @@ namespace Rehear.Evc.Update
 		private double lastClientTime;
 
 		private Exception queueFailure;
+		private readonly Queue<(AudioSegmentPayload Payload, string RequestId)> recoverySegments =
+			new Queue<(AudioSegmentPayload Payload, string RequestId)>();
+		private readonly SemaphoreSlim recoveryGate = new SemaphoreSlim(1, 1);
+
+		public int PendingRecoveryCount
+		{
+			get { lock (gate) return recoverySegments.Count; }
+		}
 
 		private int pendingCount;
 
@@ -172,7 +182,7 @@ namespace Rehear.Evc.Update
 				Task previous = queueTail;
 				pendingCount++;
 				Task<EvcUpdateResponse> task = ProcessAfterAsync(previous, payload, requestId, cancellationToken);
-				queueTail = IgnoreFailureAsync(task);
+				queueTail = RetainFailureAsync(task, payload, requestId);
 				return task;
 			}
 		}
@@ -187,22 +197,41 @@ namespace Rehear.Evc.Update
 
 		public async Task WhenIdleAsync(CancellationToken cancellationToken)
 		{
-			Task tail;
-			lock (gate)
+			await recoveryGate.WaitAsync(cancellationToken);
+			try
 			{
-				tail = queueTail;
+				Task tail;
+				lock (gate) tail = queueTail;
+				await AwaitWithCancellationAsync(tail, cancellationToken);
+
+				while (true)
+				{
+					(AudioSegmentPayload Payload, string RequestId) segment;
+					lock (gate)
+					{
+						if (recoverySegments.Count == 0) return;
+						if (accepting)
+							throw new InvalidOperationException("음성 구간을 복구하기 전에 녹음을 종료해주세요.", queueFailure);
+						segment = recoverySegments.Peek();
+						pendingCount++;
+					}
+					try
+					{
+						await ProcessAfterAsync(Task.CompletedTask, segment.Payload, segment.RequestId, cancellationToken, recovering: true);
+					}
+					catch (Exception ex)
+					{
+						lock (gate) queueFailure = ex;
+						throw;
+					}
+					lock (gate)
+					{
+						recoverySegments.Dequeue();
+						if (recoverySegments.Count == 0) queueFailure = null;
+					}
+				}
 			}
-			await AwaitWithCancellationAsync(tail, cancellationToken);
-			Exception failure;
-			lock (gate)
-			{
-				failure = queueFailure;
-				queueFailure = null;
-			}
-			if (failure != null)
-			{
-				UnityEngine.Debug.LogWarning("[EVC] 실패한 음성 조각을 제외하고 이미 처리된 데이터로 계속 진행합니다.\n원인: " + failure.Message);
-			}
+			finally { recoveryGate.Release(); }
 		}
 
 		public void Dispose()
@@ -222,7 +251,7 @@ namespace Rehear.Evc.Update
 			DisposeCancellationAfterQueueAsync(tail, lifetimeCancellation);
 		}
 
-		private async Task<EvcUpdateResponse> ProcessAfterAsync(Task previous, AudioSegmentPayload payload, string requestId, CancellationToken callerCancellation)
+		private async Task<EvcUpdateResponse> ProcessAfterAsync(Task previous, AudioSegmentPayload payload, string requestId, CancellationToken callerCancellation, bool recovering = false)
 		{
 			Stopwatch stopwatch = Stopwatch.StartNew();
 			bool succeeded = false;
@@ -249,6 +278,11 @@ namespace Rehear.Evc.Update
 					preparation = PrepareTranscriptionAsync(preparer, payload.Audio, language, requestId, cancellationToken);
 				}
 				await previous;
+				lock (gate)
+				{
+					if (!recovering && queueFailure != null)
+						throw new InvalidOperationException("이전 음성 구간의 복구가 필요합니다.", queueFailure);
+				}
 				if (preparation != null)
 				{
 					await preparation;
@@ -286,6 +320,7 @@ namespace Rehear.Evc.Update
 					language = language,
 					quiet_seconds = payload.QuietSeconds,
 					gaze_delivery_score = payload.GazeDeliveryScore,
+					audience_gaze_ratio = payload.AudienceGazeRatio,
 					audio = payload.Audio
 				};
 				double segmentStart = payload.ClientTimeSeconds;
@@ -514,21 +549,16 @@ namespace Rehear.Evc.Update
 			}
 		}
 
-		private async Task IgnoreFailureAsync(Task task)
+		private async Task RetainFailureAsync(Task task, AudioSegmentPayload payload, string requestId)
 		{
-			try
-			{
-				await task;
-			}
+			try { await task; }
 			catch (Exception ex)
 			{
-				Exception exception = ex;
 				lock (gate)
 				{
-					if (queueFailure == null)
-					{
-						queueFailure = exception;
-					}
+					if (disposed) return;
+					if (queueFailure == null) queueFailure = ex;
+					recoverySegments.Enqueue((payload, requestId));
 				}
 			}
 		}

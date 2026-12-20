@@ -5,7 +5,9 @@ public static class RuntimeSessionData
 
     public static string PresentationTitle { get; private set; }
     public static string PresentationPurpose { get; private set; }
-    public static int DurationMinutes { get; private set; }
+    public static int DurationSeconds { get; private set; }
+    public static double DurationMinutes => DurationSeconds / 60d;
+    public static string DurationLabel => DurationSeconds % 60 == 0 ? $"{DurationSeconds / 60}분" : $"{DurationSeconds / 60}분 {DurationSeconds % 60}초";
     public static string EnvironmentType { get; private set; }
     public static int QaCount { get; private set; }
     public static string UsedLanguage { get; private set; }
@@ -38,8 +40,7 @@ public static class RuntimeSessionData
         PresentationPurpose =
             page1?.presentation_purpose ?? "";
 
-        DurationMinutes =
-            page1?.duration_minutes ?? 0;
+        DurationSeconds = Rehear.Evc.Data.PresentationTiming.ResolveSeconds(page1?.duration_minutes ?? 0, page1?.duration_seconds ?? 0);
 
         EnvironmentType =
             page1?.environment_type ?? "";
@@ -65,14 +66,21 @@ public static class RuntimeSessionData
             page3?.audience_interest ?? "";
 
         AudienceScale =
-            NormalizeAudienceScale(page3?.audience_scale ?? 0);
+            NormalizeAudienceScale(page3?.audience_scale ?? 6);
 
         AudienceType =
             page3?.audience_type ?? "";
     }
 
-    internal static int NormalizeAudienceScale(int count) =>
-        count > 0 ? UnityEngine.Mathf.Clamp(count, ConferenceSeatLayout.MinimumSeats, ConferenceSeatLayout.MaximumSeats) : 6;
+    internal static bool IsValidAudienceScale(int count) =>
+        count >= ConferenceSeatLayout.MinimumSeats && count <= ConferenceSeatLayout.MaximumSeats;
+
+    internal static int NormalizeAudienceScale(int count)
+    {
+        if (!IsValidAudienceScale(count))
+            throw new System.ArgumentOutOfRangeException(nameof(count), "청중 규모는 4~10명이어야 합니다.");
+        return count;
+    }
 
     public static void Clear()
     {
@@ -82,7 +90,7 @@ public static class RuntimeSessionData
 
         PresentationTitle = "";
         PresentationPurpose = "";
-        DurationMinutes = 0;
+        DurationSeconds = 0;
         EnvironmentType = "";
         QaCount = 0;
         UsedLanguage = "";

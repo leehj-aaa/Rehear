@@ -142,7 +142,7 @@ public sealed class PresentationSessionReady : MonoBehaviour
     {
         SetText(presentationTitle, Value(RuntimeSessionData.PresentationTitle, "발표 제목 없음"));
         SetText(sessionType, Value(RuntimeSessionData.PresentationPurpose, "발표 모드"));
-        SetText(duration, RuntimeSessionData.DurationMinutes + "분");
+        SetText(duration, RuntimeSessionData.DurationLabel);
         SetText(questionCount, RuntimeSessionData.QaCount + "개");
         // The current server contract supplies qa_count, not a duration. Never
         // relabel a question count as minutes or ship the design's sample value.

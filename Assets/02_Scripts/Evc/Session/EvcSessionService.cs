@@ -40,14 +40,31 @@ namespace Rehear.Evc.Session
 				pre_session_pin = (linkPresentationPin ? presentation.pin : null),
 				seed = seed,
 				slide_file = optionalSlideFile,
-				audience_layout = audienceLayout
+				audience_layout = audienceLayout,
+				expected_slide_count = linkPresentationPin && !presentation.is_demo_fallback ? presentation.page_2?.slide_image?.image_urls?.Length ?? 0 : 0
 			};
+			if (linkPresentationPin && !presentation.is_demo_fallback && !string.IsNullOrEmpty(presentation.file_bundle_id))
+			{
+				request.file_bundle_id = presentation.file_bundle_id;
+				request.planned_seconds = PresentationTiming.ResolveSeconds(presentation.page_1.duration_minutes, presentation.page_1.duration_seconds);
+				request.qa_requested_count = presentation.page_1.qa_count;
+				request.speech_language = PresentationLanguage.Resolve(presentation.page_1.used_language);
+			}
 			if (EvcEnvironmentConfig.UseLocalRecordingServer)
 			{
 				request.pre_session_pin = null;
+				request.expected_slide_count = 0;
 			}
 			SmartStartResponse response = await apiClient.StartSessionAsync(request, cancellationToken);
 			ValidateResponse(response, audienceCount);
+			if (!string.IsNullOrEmpty(request.speech_language) && response.speech_language != request.speech_language)
+				throw new EvcApiException(EvcErrorKind.InvalidResponse, "invalid_speech_language", 200L, "발표 언어가 웹에서 설정한 언어와 다릅니다.");
+			if (request.expected_slide_count > 0 && response.slide_count != request.expected_slide_count)
+				throw new EvcApiException(EvcErrorKind.InvalidResponse, "study_slide_count_mismatch", 200L, "평가 서버의 PDF 쪽수가 발표 자료와 다릅니다.");
+			if (linkPresentationPin && presentation.page_1 != null && response.planned_seconds > 0 &&
+				(response.planned_seconds != PresentationTiming.ResolveSeconds(presentation.page_1.duration_minutes, presentation.page_1.duration_seconds) ||
+				response.qa_requested_count != presentation.page_1.qa_count))
+				throw new EvcApiException(EvcErrorKind.InvalidResponse, "invalid_presentation_settings", 200L, "웹에서 설정한 발표 시간이나 질문 개수가 일치하지 않습니다.");
 			if (audienceCount == 10 && seed.HasValue && response.seed != seed.Value)
 			{
 				throw new EvcApiException(EvcErrorKind.InvalidResponse, "invalid_study_audience_profiles", 200L, "실험 청중 배정 시드가 일치하지 않습니다.");

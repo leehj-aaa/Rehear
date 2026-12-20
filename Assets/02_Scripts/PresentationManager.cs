@@ -54,6 +54,19 @@ public class PresentationManager : MonoBehaviour
 
 	public int CurrentSlideIndex => currentIndex;
 
+	public bool RequiresRuntimeSlides => RuntimeSessionData.IsLoaded &&
+		PresentationSessionContext.Current.Presentation?.is_demo_fallback == false &&
+		!AudienceExperiment.IsStudyRound(gameObject.scene.name);
+	public bool RuntimeSlidesReady { get; private set; }
+	public string RuntimeSlidesError { get; private set; }
+
+	public void RetryRuntimeSlides()
+	{
+		if (RuntimeSlidesError == null) return;
+		RuntimeSlidesError = null;
+		StartCoroutine(LoadRuntimeSessionSlides());
+	}
+
 	public event Action<int> SlideChanged;
 
 	internal static IEnumerator PreloadStudySlides(Texture2D[] first, Texture2D[] second)
@@ -222,7 +235,8 @@ public class PresentationManager : MonoBehaviour
 		string[] urls = RuntimeSessionData.SlideImageUrls;
 		if (urls == null || urls.Length == 0)
 		{
-			Debug.Log("[발표자료] Firebase 이미지가 없어 기본 발표자료를 사용합니다.");
+			RuntimeSlidesError = "발표 슬라이드가 없습니다. 웹에서 자료를 확인해 주세요.";
+			Debug.LogWarning(RuntimeSlidesError);
 			yield break;
 		}
 		List<Texture2D> loadedTextures = new List<Texture2D>();
@@ -232,7 +246,8 @@ public class PresentationManager : MonoBehaviour
 			if (string.IsNullOrWhiteSpace(url))
 			{
 				DestroyTextures(loadedTextures);
-				Debug.LogWarning("[발표자료] 비어 있는 이미지 URL이 있어 기본 발표자료를 사용합니다.");
+				RuntimeSlidesError = "슬라이드 주소가 비어 있습니다. 웹에서 자료를 확인해 주세요.";
+				Debug.LogWarning(RuntimeSlidesError);
 				yield break;
 			}
 			using UnityWebRequest request = UnityWebRequestTexture.GetTexture(url, nonReadable: true);
@@ -240,7 +255,8 @@ public class PresentationManager : MonoBehaviour
 			yield return request.SendWebRequest();
 			if (request.result != UnityWebRequest.Result.Success)
 			{
-				Debug.LogWarning("[발표자료] Firebase 이미지 다운로드 실패\n순서: " + (index + 1) + "\n오류: " + request.error + "\n기본 발표자료를 사용합니다.");
+				RuntimeSlidesError = "슬라이드 다운로드를 실패했습니다. 연결 확인 후 다시 시작해 주세요.";
+				Debug.LogWarning(RuntimeSlidesError + " (" + (index + 1) + ")");
 				DestroyTextures(loadedTextures);
 				yield break;
 			}
@@ -248,7 +264,8 @@ public class PresentationManager : MonoBehaviour
 			if (texture == null)
 			{
 				DestroyTextures(loadedTextures);
-				Debug.LogWarning("[발표자료] 다운로드한 이미지를 Texture로 변환하지 못했습니다.");
+				RuntimeSlidesError = "다운로드한 슬라이드를 읽지 못했습니다. 웹에서 자료를 확인해 주세요.";
+				Debug.LogWarning(RuntimeSlidesError);
 				yield break;
 			}
 			texture.name = "FirebaseSlide_" + (index + 1);
@@ -258,6 +275,7 @@ public class PresentationManager : MonoBehaviour
 		{
 			downloadedSlides.AddRange(loadedTextures);
 			slides = downloadedSlides.ToArray();
+			RuntimeSlidesReady = true;
 			currentIndex = 0;
 			UpdateDisplay();
 			Debug.Log("[발표자료] Firebase 이미지 적용 완료\n슬라이드 수: " + slides.Length);

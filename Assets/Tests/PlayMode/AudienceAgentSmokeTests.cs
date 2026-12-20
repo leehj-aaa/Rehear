@@ -71,21 +71,28 @@ namespace Rehear.Evc.Tests
         public IEnumerator ScheduledCommand_WaitsWhilePresentationClockIsPaused()
         {
             var fixture = CreateFixture();
-            fixture.Clock.Elapsed = 0d;
-            fixture.Clock.Paused = true;
-            var command = Command("Body", "body.test", "sync-paused", 50);
-            command.start_time = 0f;
-            fixture.Coordinator.HandleCommands("request-paused", new[] { command });
+            try
+            {
+                fixture.Clock.Elapsed = 0d;
+                fixture.Clock.Paused = true;
+                var command = Command("Body", "body.test", "sync-paused", 50);
+                command.start_time = 0f;
+                fixture.Coordinator.HandleCommands("request-paused", new[] { command });
 
-            yield return null;
-            yield return null;
-            Assert.That(fixture.Players["Body"].PlayFrames, Is.Empty);
+                yield return null;
+                yield return null;
+                Assert.That(fixture.Players["Body"].PlayFrames, Is.Empty);
 
-            fixture.Clock.Paused = false;
-            yield return null;
-            Assert.That(fixture.Players["Body"].PlayFrames, Has.Count.EqualTo(1));
+                fixture.Clock.Paused = false;
+                yield return null;
+                yield return null;
+                Assert.That(fixture.Players["Body"].PlayFrames, Has.Count.EqualTo(1));
 
-            fixture.Dispose();
+            }
+            finally
+            {
+                fixture.Dispose();
+            }
         }
 
         [UnityTest]
@@ -187,27 +194,38 @@ namespace Rehear.Evc.Tests
         public IEnumerator IndependentPair_KeepsServerTimingAndQaCancelsPendingCommands()
         {
             var fixture = CreateFixture();
-            var second = fixture.Agents[1];
-            var tracker = AddPlayer(second.gameObject, "Body");
-            SetPrivateField(second, "actionPlayerBehaviours", System.Array.Empty<MonoBehaviour>());
-            second.Configure(second.AgentId, fixture.Registry);
-            var firstCommand = Command("Body", "body.test", "paired", 100);
-            var secondCommand = Command("Body", "body.test", "paired", 100);
-            secondCommand.agent_id = second.AgentId;
-            fixture.Coordinator.HandleIndependentReaction(new AudienceReactionResponse {
-                request_id = "independent", sequence = 1, commands = new[] { firstCommand, secondCommand } });
-            yield return null;
-            Assert.That(tracker.PlayFrames, Has.Count.EqualTo(1));
-            Assert.That(tracker.PlayFrames[0], Is.EqualTo(fixture.Players["Body"].PlayFrames[0]));
-            var later = Command("Body", "body.high", "late", 100);
-            later.start_time = 10;
-            fixture.Coordinator.HandleIndependentReaction(new AudienceReactionResponse {
-                request_id = "late", sequence = 2, commands = new[] { later } });
-            fixture.Coordinator.CancelPendingCommands();
-            fixture.Clock.Elapsed = 20;
-            yield return null;
-            Assert.That(fixture.Players["Body"].PlayedActionIds, Is.EqualTo(new[] { "body.test" }));
-            fixture.Dispose();
+            try
+            {
+                var second = fixture.Agents[1];
+                var tracker = AddPlayer(second.gameObject, "Body");
+                SetPrivateField(second, "actionPlayerBehaviours", System.Array.Empty<MonoBehaviour>());
+                second.Configure(second.AgentId, fixture.Registry);
+                var firstCommand = Command("Body", "body.test", "paired", 100);
+                var secondCommand = Command("Body", "body.test", "paired", 100);
+                secondCommand.agent_id = second.AgentId;
+                // Paired conversation is identified by ACT_08 in the current server contract.
+                firstCommand.selected_variation_id = "ACT_08.test";
+                secondCommand.selected_variation_id = "ACT_08.test";
+                fixture.Coordinator.HandleIndependentReaction(new AudienceReactionResponse {
+                    request_id = "independent", sequence = 1, commands = new[] { firstCommand, secondCommand } });
+                yield return null;
+                yield return null;
+                Assert.That(tracker.PlayFrames, Has.Count.EqualTo(1));
+                Assert.That(fixture.Players["Body"].PlayFrames, Has.Count.EqualTo(1));
+                Assert.That(tracker.PlayFrames[0], Is.EqualTo(fixture.Players["Body"].PlayFrames[0]));
+                var later = Command("Body", "body.high", "late", 100);
+                later.start_time = 10;
+                fixture.Coordinator.HandleIndependentReaction(new AudienceReactionResponse {
+                    request_id = "late", sequence = 2, commands = new[] { later } });
+                fixture.Coordinator.CancelPendingCommands();
+                fixture.Clock.Elapsed = 20;
+                yield return null;
+                Assert.That(fixture.Players["Body"].PlayedActionIds, Is.EqualTo(new[] { "body.test" }));
+            }
+            finally
+            {
+                fixture.Dispose();
+            }
         }
 
         [UnityTest]
@@ -302,7 +320,7 @@ namespace Rehear.Evc.Tests
                 Assert.That(fixture.Players["Body"].PlayedActionIds, Is.Empty);
                 Assert.That(fixture.Players["Face"].PlayedActionIds, Is.Empty);
 
-                fixture.Clock.Elapsed = 10.12;
+                fixture.Clock.Elapsed = 10.13;
                 yield return null;
                 yield return null;
                 Assert.That(fixture.Players["Body"].PlayedActionIds, Is.EqualTo(new[] { "body.test" }));

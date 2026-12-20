@@ -46,6 +46,20 @@ namespace Rehear.Evc.Presentation
 			lastTime = time;
 		}
 
+		public float? AudienceRatio(double from, double to)
+		{
+			if (to <= from) return null;
+			double observed = 0.0;
+			double audience = 0.0;
+			foreach (var interval in intervals)
+			{
+				double duration = Math.Max(0.0, Math.Min(to, interval.To) - Math.Max(from, interval.From));
+				observed += duration;
+				if (interval.Target == PresenterGazeTarget.Audience) audience += duration;
+			}
+			return observed >= Math.Max(0.35, (to - from) * 0.6) ? (float)(audience / observed) : (float?)null;
+		}
+
 		public float? Score(double from, double to)
 		{
 			if (to <= from)

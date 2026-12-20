@@ -2,6 +2,7 @@ using Rehear.Evc.Audience;
 using Rehear.Evc.Audio;
 using Rehear.Evc.Config;
 using Rehear.Evc.Contracts;
+using Rehear.Evc.Data;
 using Rehear.Evc.Questions;
 using Rehear.Evc.Report;
 using Rehear.Evc.Session;
@@ -22,6 +23,8 @@ namespace Rehear.Evc.Presentation
 {
 	public sealed class PresentationFlowController : MonoBehaviour
 	{
+		public const int MaxQaQuestions = 5;
+
 		[SerializeField]
 		private EvcEnvironmentConfig environmentConfig;
 
@@ -41,6 +44,10 @@ namespace Rehear.Evc.Presentation
 		private string language = "ko-KR";
 
 		private readonly PresentationClock clock = new PresentationClock();
+		private double? qaTimelinePresentationEnd;
+		private double qaTimelineRealtime;
+		public double? QaTimelineTime => qaTimelinePresentationEnd.HasValue
+			? qaTimelinePresentationEnd.Value + (Time.realtimeSinceStartupAsDouble - qaTimelineRealtime) : null;
 
 		private CancellationTokenSource lifetimeCancellation;
 
@@ -153,7 +160,9 @@ namespace Rehear.Evc.Presentation
 
 		public bool HasPresenterGazePromptQuietWindow => (bool)audioCapture && audioCapture.HasGazePromptQuietWindow();
 
-		private string SpeechLanguage => study?.SpeechLanguage ?? language;
+		private string SpeechLanguage => study?.SpeechLanguage ??
+			(PresentationSessionContext.Current.Presentation != null
+				? PresentationLanguage.Resolve(PresentationSessionContext.Current.Presentation.page_1?.used_language) : null) ?? language;
 
 		public bool StudyAudienceFinished { get; private set; }
 
@@ -211,7 +220,10 @@ namespace Rehear.Evc.Presentation
 
 		public IReadOnlyList<GeneratedQuestion> Questions { get; private set; } = Array.Empty<GeneratedQuestion>();
 
-		public bool CanRetryQuestions => questionFlowStarted && State == PresentationFlowState.Failed;
+		private bool questionRetryAllowed = true;
+		public bool CanRetryQuestions => questionFlowStarted && State == PresentationFlowState.Failed && questionRetryAllowed;
+		public bool CanFinishWithoutQuestions => questionFlowStarted && presentationFinalizedForQuestions &&
+			State == PresentationFlowState.Failed && updateService != null && updateService.PendingRecoveryCount == 0;
 
 		public event Action<PresentationFlowState, string> StateChanged;
 
@@ -246,6 +258,13 @@ namespace Rehear.Evc.Presentation
 			double num = Math.Max(0.0, captureEnd - audioCapture.LastAudioSegmentSeconds);
 			double to = captureEnd - (double)audioCapture.LastTrailingSilenceSeconds;
 			return presenterGaze.Score(num, to);
+		}
+
+		private float? PresenterAudienceRatio(double captureEnd)
+		{
+			double from = Math.Max(0.0, captureEnd - audioCapture.LastAudioSegmentSeconds);
+			double to = captureEnd - (double)audioCapture.LastTrailingSilenceSeconds;
+			return presenterGaze.AudienceRatio(from, to);
 		}
 
 		public bool PresenterResumed(int captureEndPosition)
@@ -536,6 +555,7 @@ namespace Rehear.Evc.Presentation
 						ClientTimeSeconds = captureEnd,
 						SpeechEndSeconds = Math.Max(0.0, captureEnd - (double)audioCapture.LastTrailingSilenceSeconds),
 						GazeDeliveryScore = ((audio != null && !audienceSpeechTurnActive) ? PresenterGazeScore(captureEnd) : ((float?)null)),
+						AudienceGazeRatio = audio != null && !audienceSpeechTurnActive ? PresenterAudienceRatio(captureEnd) : null,
 						CaptureEndPosition = ((audio != null) ? audioCapture.LastCaptureEndPosition : (-1)),
 						StudySlideIndex = currentSlideIndex,
 						SlideIndex = lastSlideIndex,
@@ -591,11 +611,18 @@ namespace Rehear.Evc.Presentation
 				return Questions;
 			}
 			bool isActivePresentation = State == PresentationFlowState.Running || State == PresentationFlowState.Paused;
-			if (!isActivePresentation && !CanRetryQuestions)
+			bool explicitRetry = CanRetryQuestions;
+			if (!isActivePresentation && !explicitRetry)
 			{
 				throw new InvalidOperationException("Presentation is not active.");
 			}
 			questionFlowStarted = true;
+			if (isActivePresentation && !qaTimelinePresentationEnd.HasValue)
+			{
+				// Keep the capture time as the origin. Q&A waits appear as gaps, not recorded audio.
+				qaTimelinePresentationEnd = clock.ElapsedSeconds;
+				qaTimelineRealtime = Time.realtimeSinceStartupAsDouble;
+			}
 			reactionCancellation?.Cancel();
 			audienceCoordinator?.EnterQuestionPhase();
 			try
@@ -611,12 +638,13 @@ namespace Rehear.Evc.Presentation
 						presentationFinalizedForQuestions = true;
 						if (finalAudio != null)
 						{
-							double captureEnd = clock.ElapsedSeconds;
+							double captureEnd = qaTimelinePresentationEnd ?? clock.ElapsedSeconds;
 							await updateService.EnqueueAsync(new AudioSegmentPayload
 							{
 								Audio = finalAudio,
 								ClientTimeSeconds = captureEnd,
 								GazeDeliveryScore = ((!audienceSpeechTurnActive) ? PresenterGazeScore(captureEnd) : ((float?)null)),
+								AudienceGazeRatio = !audienceSpeechTurnActive ? PresenterAudienceRatio(captureEnd) : null,
 								SlideIndex = NormalizeServerSlideIndex(currentSlideIndex),
 								UtterancePosition = "utterance_boundary",
 								Language = SpeechLanguage
@@ -626,11 +654,18 @@ namespace Rehear.Evc.Presentation
 					audioCapture?.StopCapture();
 					presentationFinalizedForQuestions = true;
 				}
-				int count = PresentationSessionContext.Current.Presentation?.page_1?.qa_count ?? 3;
-				Questions = await questionService.RestoreOrGenerateAfterLastSegmentAsync(count, presentationEndConfirmed: true, cancellationToken);
-				if (Questions == null || Questions.Count != count)
+				int count = Math.Min(PresentationSessionContext.Current.Presentation?.page_1?.qa_count ?? MaxQaQuestions, study != null ? 2 : MaxQaQuestions);
+				Questions = explicitRetry && questionService.LastOutcome?.status == "unavailable"
+					? await questionService.RetryUnavailableAsync(count, cancellationToken)
+					: await questionService.RestoreOrGenerateAfterLastSegmentAsync(count, presentationEndConfirmed: true, cancellationToken);
+				if (Questions == null || Questions.Count == 0)
 				{
-					throw new InvalidOperationException("웹에서 설정한 Q&A 개수와 받은 질문 개수가 다릅니다. 다시 시도해주세요.");
+					questionRetryAllowed = questionService.LastOutcome?.retryable ?? true;
+					throw new InvalidOperationException("유효한 질문을 생성하지 못했습니다.");
+				}
+				if (Questions.Count > count)
+				{
+					Questions = Questions.Take(count).ToArray();
 				}
 				clock.Stop();
 				SetState(PresentationFlowState.QuestionsReady, string.Empty);
@@ -638,6 +673,8 @@ namespace Rehear.Evc.Presentation
 			}
 			catch (Exception ex) when (!(ex is OperationCanceledException))
 			{
+				if (ex is EvcApiException apiError && (apiError.Kind == EvcErrorKind.Unauthorized || apiError.Kind == EvcErrorKind.Validation))
+					questionRetryAllowed = false;
 				SetState(PresentationFlowState.Failed, ToUserMessage(ex));
 				throw;
 			}
@@ -652,7 +689,7 @@ namespace Rehear.Evc.Presentation
 
 		public void PrepareFinishWithoutQuestions()
 		{
-			if (State == PresentationFlowState.Running || State == PresentationFlowState.Paused || State == PresentationFlowState.QuestionsReady)
+			if (State == PresentationFlowState.Running || State == PresentationFlowState.Paused || State == PresentationFlowState.QuestionsReady || CanFinishWithoutQuestions)
 			{
 				audioCapture?.StopCapture();
 				updateService?.StopAccepting();
@@ -808,6 +845,8 @@ namespace Rehear.Evc.Presentation
 
 		private async Task StartInternalAsync(CancellationToken cancellationToken)
 		{
+			qaTimelinePresentationEnd = null;
+			qaTimelineRealtime = 0;
 			presenterGaze.Reset();
 			StudyAudienceFinished = false;
 			pendingSlideTransition = -1;
@@ -829,6 +868,7 @@ namespace Rehear.Evc.Presentation
 			}
 			audienceCoordinator?.SetStudyRecorder(study);
 			questionFlowStarted = false;
+			questionRetryAllowed = true;
 			presentationFinalizedForQuestions = false;
 			int attempt = ++startAttempt;
 			Stopwatch startup = Stopwatch.StartNew();
@@ -941,8 +981,7 @@ namespace Rehear.Evc.Presentation
 				int? audienceSeed = AudienceExperiment.SeedFor(gameObject.scene.name);
 				AudienceSeating seating = UnityEngine.Object.FindFirstObjectByType<AudienceSeating>();
 				int audienceCount = seating ? seating.members.Length : (study == null ? 6 : 10);
-				AudiencePlacement[] placements = seating && (study != null || audienceCount != 6)
-					? seating.GetScenePlacements() : null;
+				AudiencePlacement[] placements = seating ? seating.GetScenePlacements() : null;
 				bool linkPin = study == null && !useRandomAudienceReactions;
 				SmartStartResponse startResponse;
 				try
@@ -1009,7 +1048,7 @@ namespace Rehear.Evc.Presentation
 				{
 					throw new InvalidOperationException("서버가 실험용 청중 반응을 지원하지 않습니다.");
 				}
-				seating?.ApplyServerProfiles(startResponse.audiences, placements != null);
+				seating?.ApplyServerProfiles(startResponse.audiences, placements != null, study == null && placements != null);
 				audienceCoordinator?.SetAudiencePresets(useRandomAudienceReactions ? null : startResponse.audiences);
 				sendQuietEvidence = study != null && !useRandomAudienceReactions && startResponse.supports_quiet_evidence;
 				quietGraceSeconds = (UsesShortQuietGrace(startResponse.study_settings?.reaction_policy_version) ? 2f : 4f);
@@ -1405,14 +1444,14 @@ namespace Rehear.Evc.Presentation
 			return Math.Max(0, Math.Min(requestedIndex, slideCount - 1));
 		}
 
-		public async Task<ReportFeedback> FinishReportAsync(int plannedSeconds, int qaSeconds, CancellationToken cancellationToken)
+		public async Task<ReportFeedback> FinishReportAsync(int plannedSeconds, int qaSeconds, CancellationToken cancellationToken, string qaEndReason = null, int qaRequestedCount = 0)
 		{
 			if (reportService == null)
 			{
 				throw new InvalidOperationException("EVC 리포트 서비스가 준비되지 않았습니다.");
 			}
 			UnityEngine.Debug.Log("[EVC] AI 리포트 생성 요청\n발표 예정 시간: " + plannedSeconds + "초\n질의응답 시간: " + qaSeconds + "초");
-			CurrentReport = await reportService.FinishAfterLastSegmentAsync(plannedSeconds, qaSeconds, cancellationToken);
+			CurrentReport = await reportService.FinishAfterLastSegmentAsync(plannedSeconds, qaSeconds, cancellationToken, qaEndReason, qaRequestedCount);
 			UnityEngine.Debug.Log("[EVC] AI 리포트 생성 완료\n종합 점수: " + CurrentReport.score.overall_score + "\n참여도: " + CurrentReport.score_card.scores.engagement + "\n명확도: " + CurrentReport.score_card.scores.clarity + "\n신뢰도: " + CurrentReport.score_card.scores.credibility);
 			return CurrentReport;
 		}

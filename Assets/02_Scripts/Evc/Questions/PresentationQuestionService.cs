@@ -31,6 +31,7 @@ namespace Rehear.Evc.Questions
         private readonly SemaphoreSlim generationGate = new SemaphoreSlim(1, 1);
         private IReadOnlyList<GeneratedQuestion> cachedQuestions;
         private string generationRequestId;
+        public QuestionListResponse LastOutcome { get; private set; }
 
         public PresentationQuestionService(
             IEvcApiClient apiClient,
@@ -72,8 +73,7 @@ namespace Rehear.Evc.Questions
                             requestId,
                             count,
                             cancellationToken);
-                        cachedQuestions = ValidateAndSort(response, count, context.SessionId);
-                        return cachedQuestions;
+                        return Accept(response, count);
                     }
                     catch (EvcApiException exception)
                     {
@@ -105,8 +105,7 @@ namespace Rehear.Evc.Questions
                 context.SessionId,
                 context.SessionToken,
                 cancellationToken);
-            cachedQuestions = ValidateAndSort(response, null, context.SessionId);
-            return cachedQuestions;
+            return Accept(response, null);
         }
 
         public async Task<IReadOnlyList<GeneratedQuestion>> RestoreOrGenerateAfterLastSegmentAsync(
@@ -146,6 +145,26 @@ namespace Rehear.Evc.Questions
                     await retryDelay(attempt, cancellationToken);
                 }
             }
+        }
+
+        // Only an explicit retry of a terminal unavailable result starts a new generation request.
+        public async Task<IReadOnlyList<GeneratedQuestion>> RetryUnavailableAsync(int count, CancellationToken cancellationToken)
+        {
+            var restored = await RestoreAsync(cancellationToken);
+            if (restored.Count > 0 || LastOutcome == null || !LastOutcome.retryable)
+                return restored;
+            generationRequestId = null;
+            LastOutcome = null;
+            return await GenerateAfterLastSegmentAsync(count, cancellationToken);
+        }
+
+        private IReadOnlyList<GeneratedQuestion> Accept(QuestionListResponse response, int? expectedCount)
+        {
+            var questions = ValidateAndSort(response, expectedCount, context.SessionId);
+            LastOutcome = response;
+            if (questions.Count > 0)
+                cachedQuestions = questions;
+            return questions;
         }
 
         private async Task<IReadOnlyList<GeneratedQuestion>> TryRestoreGeneratedQuestionsAsync(
@@ -189,7 +208,7 @@ namespace Rehear.Evc.Questions
         {
             if (response == null ||
                 response.session_id != expectedSessionId ||
-                response.status != "ready" ||
+                (response.status != "ready" && response.status != "partial" && response.status != "unavailable") ||
                 response.questions == null)
             {
                 throw new EvcApiException(
@@ -199,7 +218,11 @@ namespace Rehear.Evc.Questions
                     "질문 응답에 질문 목록이 없습니다.");
             }
 
-            if (expectedCount.HasValue && response.questions.Length != expectedCount.Value)
+            var requested = expectedCount ?? (response.requested_count > 0 ? response.requested_count : response.questions.Length);
+            bool countValid = response.status == "ready" ? response.questions.Length == requested :
+                response.status == "partial" ? response.questions.Length > 0 && response.questions.Length < requested :
+                response.questions.Length == 0;
+            if (!countValid)
             {
                 throw new EvcApiException(
                     EvcErrorKind.InvalidResponse,

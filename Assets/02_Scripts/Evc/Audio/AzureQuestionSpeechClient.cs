@@ -40,7 +40,7 @@ namespace Rehear.Evc.Audio
             }
         }
 
-        public async Task<AnswerResult> SubmitAnswerAsync(int questionIndex, byte[] wav, string requestId, string nextAudienceId, CancellationToken token)
+        public async Task<AnswerResult> SubmitAnswerAsync(int questionIndex, byte[] wav, string requestId, string nextAudienceId, CancellationToken token, QuestionAnswerTiming timing = null)
         {
             if (wav == null || wav.Length <= 44) throw new InvalidOperationException("녹음된 응답이 없습니다.");
             using (var request = new UnityWebRequest(Url(questionIndex, "/answer"), UnityWebRequest.kHttpVerbPOST))
@@ -49,16 +49,30 @@ namespace Rehear.Evc.Audio
                 request.downloadHandler = new DownloadHandlerBuffer();
                 request.SetRequestHeader("Content-Type", "audio/wav");
                 request.SetRequestHeader("X-Request-Id", requestId);
+                if (AudienceExperiment.Study != null)
+                    request.SetRequestHeader("X-QA-Followup-Limit", "1");
+                if (timing != null) request.SetRequestHeader("X-QA-Timing", JsonUtility.ToJson(timing));
                 if (!string.IsNullOrEmpty(nextAudienceId)) request.SetRequestHeader("X-Next-Audience-Id", nextAudienceId);
                 await SendAsync(request, token, 720);
-                var result = JsonUtility.FromJson<AnswerResult>(request.downloadHandler.text);
-                if (result != null && result.question_index == questionIndex && result.request_id == requestId &&
-                    !result.saved && string.IsNullOrWhiteSpace(result.transcript)) return null;
-                if (result == null || result.question_index != questionIndex || result.request_id != requestId ||
-                    !result.saved || string.IsNullOrWhiteSpace(result.transcript))
-                    throw new InvalidOperationException("응답 인식·저장 결과를 확인하지 못했습니다.");
-                return result;
+                return ParseAnswerResponse(request.downloadHandler.text, questionIndex, requestId);
             }
+        }
+
+        public static AnswerResult ParseAnswerResponse(string json, int questionIndex, string requestId)
+        {
+            var result = JsonUtility.FromJson<AnswerResult>(json);
+            if (result != null && result.question_index == questionIndex && result.request_id == requestId &&
+                !result.saved && string.IsNullOrWhiteSpace(result.transcript)) return null;
+            if (result == null || result.question_index != questionIndex || result.request_id != requestId ||
+                !result.saved || string.IsNullOrWhiteSpace(result.transcript))
+                throw new InvalidOperationException("응답 인식·저장 결과를 확인하지 못했습니다.");
+
+            // JsonUtility materializes null or omitted nested objects with default fields.
+            var next = result.next_question;
+            if (next != null && next.order == 0 && string.IsNullOrEmpty(next.id) &&
+                string.IsNullOrWhiteSpace(next.question))
+                result.next_question = null;
+            return result;
         }
 
         private static async Task SendAsync(UnityWebRequest request, CancellationToken token, int timeoutSeconds = 180)
@@ -79,6 +93,32 @@ namespace Rehear.Evc.Audio
             }
             if (request.result != UnityWebRequest.Result.Success)
                 throw new InvalidOperationException($"음성 서버 요청 실패 (HTTP {request.responseCode}). 연결과 리소스 설정을 확인해주세요.");
+        }
+
+        [Serializable] public sealed class QuestionAnswerTiming
+        {
+            public double question_start_sec;
+            public double question_end_sec;
+            public double answer_start_sec;
+            public double answer_end_sec;
+            public double question_audio_duration_sec;
+
+            public static QuestionAnswerTiming FromObserved(double? questionStart, double? questionEnd,
+                double? answerStart, double? answerEnd, double questionAudioDuration)
+            {
+                if (!questionStart.HasValue || !questionEnd.HasValue || !answerStart.HasValue || !answerEnd.HasValue)
+                    return null;
+                if (!(questionStart.Value >= 0 && questionStart.Value < questionEnd.Value &&
+                      questionEnd.Value <= answerStart.Value && answerStart.Value < answerEnd.Value &&
+                      questionAudioDuration > 0))
+                    throw new InvalidOperationException("질문 및 응답 시간 순서가 잘못되었습니다.");
+                return new QuestionAnswerTiming
+                {
+                    question_start_sec = questionStart.Value, question_end_sec = questionEnd.Value,
+                    answer_start_sec = answerStart.Value, answer_end_sec = answerEnd.Value,
+                    question_audio_duration_sec = questionAudioDuration
+                };
+            }
         }
 
         [Serializable] public sealed class NextQuestion

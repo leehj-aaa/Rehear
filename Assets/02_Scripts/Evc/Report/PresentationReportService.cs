@@ -19,6 +19,8 @@ namespace Rehear.Evc.Report
         private string finishRequestId;
         private int finishPlannedSeconds;
         private int finishQaSeconds;
+        private string finishQaEndReason;
+        private int finishQaRequestedCount;
         private ReportFeedback cachedReport;
 
         public PresentationReportService(
@@ -38,7 +40,7 @@ namespace Rehear.Evc.Report
         public async Task<ReportFeedback> FinishAfterLastSegmentAsync(
             int plannedSeconds,
             int qaSeconds,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken, string qaEndReason = null, int qaRequestedCount = 0)
         {
             ValidateSeconds(plannedSeconds, nameof(plannedSeconds));
             ValidateSeconds(qaSeconds, nameof(qaSeconds));
@@ -56,8 +58,11 @@ namespace Rehear.Evc.Report
                     finishRequestId = Guid.NewGuid().ToString("D");
                     finishPlannedSeconds = plannedSeconds;
                     finishQaSeconds = qaSeconds;
+                    finishQaEndReason = qaEndReason;
+                    finishQaRequestedCount = qaRequestedCount;
                 }
-                else if (finishPlannedSeconds != plannedSeconds || finishQaSeconds != qaSeconds)
+                else if (finishPlannedSeconds != plannedSeconds || finishQaSeconds != qaSeconds ||
+                         finishQaEndReason != qaEndReason || finishQaRequestedCount != qaRequestedCount)
                 {
                     throw new InvalidOperationException(
                         "A finish retry must use the original planned and Q&A durations.");
@@ -75,7 +80,7 @@ namespace Rehear.Evc.Report
                             requestId,
                             plannedSeconds,
                             qaSeconds,
-                            cancellationToken);
+                            cancellationToken, finishQaEndReason, finishQaRequestedCount);
                         cachedReport = response.report;
                         return cachedReport;
                     }

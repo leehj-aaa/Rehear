@@ -4,6 +4,7 @@ using System;
 public class SessionData
 {
     public string created_at;
+    public string file_bundle_id;
     public string status;
 
     public Page1 page_1;
@@ -14,7 +15,8 @@ public class SessionData
 [Serializable]
 public class Page1
 {
-    public int duration_minutes;
+    public double duration_minutes;
+    public int duration_seconds;
     public string environment_type;
     public string presentation_purpose;
     public string presentation_title;

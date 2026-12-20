@@ -171,6 +171,13 @@ private bool WasNumberPressed(
     if (firebaseInitializing || firebaseReady)
         return;
 
+#if UNITY_EDITOR
+    if (System.Environment.GetEnvironmentVariable("REHEAR_FIREBASE_EMULATOR") == "1")
+    {
+        firebaseReady = true;
+        return;
+    }
+#endif
     firebaseInitializing = true;
 
 #if UNITY_ANDROID && !UNITY_EDITOR
@@ -358,6 +365,13 @@ private bool WasNumberPressed(
                 "세션 정보를 불러오는 중입니다.";
         }
 
+#if UNITY_EDITOR
+        if (System.Environment.GetEnvironmentVariable("REHEAR_FIREBASE_EMULATOR") == "1")
+        {
+            StartCoroutine(LoadLocalFirebasePin(pin, version));
+            return;
+        }
+#endif
         DatabaseReference sessionReference =
             FirebaseDatabase.DefaultInstance
                 .GetReference(DatabaseRootPath)
@@ -422,12 +436,39 @@ private bool WasNumberPressed(
             });
     }
 
-    private void ReadSessionInformation(
-    DataSnapshot sessionSnapshot,
-    string pin)
-{
-    string json =
-        sessionSnapshot.GetRawJsonValue();
+#if UNITY_EDITOR
+    private IEnumerator LoadLocalFirebasePin(string pin, int version)
+    {
+        string url = $"http://127.0.0.1:19000/presentation_data/{pin}.json?ns=demo-rehear-local-default-rtdb";
+        using var request = UnityEngine.Networking.UnityWebRequest.Get(url);
+        request.timeout = 20;
+        yield return request.SendWebRequest();
+        if (!this || !isActiveAndEnabled || version != requestVersion) yield break;
+        isLoading = false;
+        if (request.result != UnityEngine.Networking.UnityWebRequest.Result.Success)
+        {
+            ShowError("서버 연결에 실패했습니다.");
+            yield break;
+        }
+        string json = request.downloadHandler.text;
+        if (string.IsNullOrWhiteSpace(json) || json == "null")
+        {
+            ShowError("존재하지 않는 PIN 번호입니다.");
+            yield break;
+        }
+        // The local emulator only receives new web snapshots with an explicit audience count.
+        ReadSessionInformation(json, pin, true);
+    }
+#endif
+
+    private void ReadSessionInformation(DataSnapshot sessionSnapshot, string pin)
+    {
+        ReadSessionInformation(sessionSnapshot.GetRawJsonValue(), pin,
+            sessionSnapshot.Child("page_3").Child("audience_scale").Exists);
+    }
+
+    private void ReadSessionInformation(string json, string pin, bool hasAudienceScale)
+    {
 
     if (string.IsNullOrWhiteSpace(json))
     {
@@ -464,11 +505,37 @@ private bool WasNumberPressed(
         return;
     }
 
+    if (!hasAudienceScale)
+        session.page_3.audience_scale = 6;
+    if (!RuntimeSessionData.IsValidAudienceScale(session.page_3.audience_scale))
+    {
+        ShowError("청중 규모가 지원 범위를 벗어났습니다. 웹에서 4~10명으로 다시 선택해 주세요.");
+        return;
+    }
+
+    if (PresentationTiming.ResolveSeconds(session.page_1.duration_minutes, session.page_1.duration_seconds) == 0 ||
+        session.page_1.qa_count < 0 || session.page_1.qa_count > 5)
+    {
+        ShowError("발표 시간 또는 질의응답 개수가 올바르지 않습니다. 웹에서 다시 설정해 주세요.");
+        return;
+    }
+    var images = session.page_2?.slide_image;
+    if (images?.image_urls == null || images.image_urls.Length == 0 || images.image_len != images.image_urls.Length ||
+        System.Array.Exists(images.image_urls, string.IsNullOrWhiteSpace))
+    {
+        ShowError("발표 슬라이드가 준비되지 않았습니다. 웹에서 자료를 확인하고 PIN을 다시 발급해 주세요.");
+        return;
+    }
     NormalizeSessionData(session);
+    if (session.page_1.environment_type != "세미나실" && session.page_1.environment_type != "회의실")
+    {
+        ShowError("지원되는 발표 환경인 세미나실을 웹에서 선택해 주세요.");
+        return;
+    }
 
     if (!LoadEvcPresentationContext(pin, session))
     {
-        ShowError("세션 정보가 올바르지 않습니다. 웹에서 대본과 세션 설정을 확인해 주세요.");
+        ShowError("세션 정보가 올바르지 않습니다. 웹에서 자료와 세션 설정을 확인해 주세요.");
         return;
     }
 
@@ -484,7 +551,7 @@ private bool WasNumberPressed(
         "\n발표 제목: " +
         RuntimeSessionData.PresentationTitle +
         "\n발표 시간: " +
-        RuntimeSessionData.DurationMinutes + "분" +
+        RuntimeSessionData.DurationLabel +
         "\n발표 환경: " +
         RuntimeSessionData.EnvironmentType +
         "\nQ&A 개수: " +
@@ -524,8 +591,7 @@ private void NormalizeSessionData(
             "발표 모드";
     }
 
-    if (session.page_1.duration_minutes <= 0)
-        session.page_1.duration_minutes = 1;
+    session.page_1.duration_seconds = PresentationTiming.ResolveSeconds(session.page_1.duration_minutes, session.page_1.duration_seconds);
 
     if (string.IsNullOrWhiteSpace(
             session.page_1.environment_type))
@@ -534,9 +600,6 @@ private void NormalizeSessionData(
             "세미나실";
     }
 
-    // 0은 "질의응답 없음"이라는 유효한 설정이다.
-    session.page_1.qa_count =
-        Mathf.Clamp(session.page_1.qa_count, 0, 5);
 
     if (string.IsNullOrWhiteSpace(
             session.page_1.used_language))
@@ -558,8 +621,6 @@ private void NormalizeSessionData(
             "중간";
     }
 
-    if (session.page_3.audience_scale <= 0)
-        session.page_3.audience_scale = 6;
 
     if (string.IsNullOrWhiteSpace(
             session.page_3.audience_type))
@@ -580,7 +641,7 @@ private void ApplySessionInformation(
     if (durationValueText != null)
     {
         durationValueText.text =
-            session.page_1.duration_minutes + "분";
+            ((session.page_1.duration_seconds > 0 ? session.page_1.duration_seconds : PresentationTiming.ResolveSeconds(session.page_1.duration_minutes, 0)) + "초");
     }
 
     if (qaCountValueText != null)
@@ -768,6 +829,7 @@ private void ApplySessionInformation(
             new PresentationDataDto
             {
                 pin = pin,
+                file_bundle_id = session.file_bundle_id,
 
                 presentation_title =
                     session.page_1?.presentation_title ?? "Re:hear 발표",
@@ -777,12 +839,14 @@ private void ApplySessionInformation(
                     {
                         duration_minutes =
                             session.page_1?.duration_minutes ?? 1,
+                        duration_seconds = session.page_1?.duration_seconds ?? 0,
 
                         environment_type =
                             session.page_1?.environment_type ?? "세미나실",
 
                         qa_count =
-                            session.page_1?.qa_count ?? 1
+                            session.page_1?.qa_count ?? 1,
+                        used_language = session.page_1?.used_language
                     },
 
                 page_2 =

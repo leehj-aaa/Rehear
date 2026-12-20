@@ -227,10 +227,10 @@ public class PresentationController : MonoBehaviour
 				sessionReady.gameObject.SetActive(value: false);
 			}
 		}
-		else if (RuntimeSessionData.IsLoaded && RuntimeSessionData.DurationMinutes > 0)
+		else if (RuntimeSessionData.IsLoaded && RuntimeSessionData.DurationSeconds > 0)
 		{
-			timeRemaining = (float)RuntimeSessionData.DurationMinutes * 60f;
-			Debug.Log("[발표 타이머] Firebase 발표 시간 적용: " + RuntimeSessionData.DurationMinutes + "분");
+			timeRemaining = RuntimeSessionData.DurationSeconds;
+			Debug.Log("[발표 타이머] Firebase 발표 시간 적용: " + RuntimeSessionData.DurationLabel);
 		}
 		else
 		{
@@ -595,6 +595,14 @@ public class PresentationController : MonoBehaviour
 			return;
 		}
 		isRunning = false;
+		if (presentationManager != null && presentationManager.RequiresRuntimeSlides && !presentationManager.RuntimeSlidesReady)
+		{
+			startError = presentationManager.RuntimeSlidesError ?? "발표 자료를 불러오는 중입니다.";
+			presentationManager.RetryRuntimeSlides();
+			isStarting = false;
+			RefreshSessionButtons();
+			return;
+		}
 		try
 		{
 			await flowController.StartPresentationAsync();
@@ -792,7 +800,8 @@ public class PresentationController : MonoBehaviour
 				{
 					Exception exception = ex2;
 					Debug.LogError("[EVC] 질문 생성 실패: " + exception.Message);
-					qaManager?.ShowGenerationFailed("질문을 불러오지 못했습니다. 다시 시도해주세요.");
+					qaManager?.ShowGenerationFailed("질문을 불러오지 못했습니다.",
+						flowController.CanRetryQuestions, flowController.CanFinishWithoutQuestions ? (Action)FinishUnavailableQuestions : null);
 					return;
 				}
 				finally
@@ -1777,6 +1786,16 @@ public class PresentationController : MonoBehaviour
 			PlayerPrefs.Save();
 			SceneManager.LoadScene("Scene_00");
 		}
+	}
+
+	public void FinishUnavailableQuestions()
+	{
+		if (isGeneratingQuestions || flowController == null || !flowController.CanFinishWithoutQuestions)
+			return;
+		isQAPhaseStarted = true;
+		flowController.PrepareFinishWithoutQuestions();
+		qaManager?.PrepareFinishWithoutQuestions(qaButton, "question_generation_unavailable");
+		qaManager?.OnActionButtonClick();
 	}
 
 	public void StartQA()

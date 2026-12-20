@@ -961,7 +961,7 @@ namespace Rehear.Evc.Audience
 				recentlyExecuted[item6.Key] = Time.realtimeSinceStartup;
 				string actor = item6.Value[0].agent_id;
 				double offset = num3 + dictionary2[actor] + responseDelays.GetValueOrDefault(item6.Key);
-				StartCoroutine(ExecuteGroupAtAbsoluteTime(requestId, item6.Value, num, offset, independent, recordingPoint, keyPoint, immediateSpeechPoint, logicalContradiction, hashSet.Contains(actor), isCurrent, immediateLocalResponse, alignVerdict, applyPresets));
+				StartCoroutine(ExecuteGroupAtAbsoluteTime(requestId, item6.Value, num, offset, independent, recordingPoint, keyPoint, immediateSpeechPoint, logicalContradiction, hashSet, isCurrent, immediateLocalResponse, alignVerdict, applyPresets));
 			}
 		}
 
@@ -1022,7 +1022,7 @@ namespace Rehear.Evc.Audience
 		private static bool IsSecondaryAppraisal(UnityCommandDto command) =>
 			command.selected_variation_id is "RX_28.not_sure_wobble" or "RX_29.interested_lean_in";
 
-		private IEnumerator ExecuteGroupAtAbsoluteTime(string requestId, List<UnityCommandDto> commands, int version, double offset, bool independent, bool recordingPoint, bool keyPoint, bool immediateSpeechPoint, bool logicalContradiction, bool synchronizedConversation, Func<bool> isCurrent, bool immediateLocalResponse, bool alignVerdict, bool applyPresets)
+		private IEnumerator ExecuteGroupAtAbsoluteTime(string requestId, List<UnityCommandDto> commands, int version, double offset, bool independent, bool recordingPoint, bool keyPoint, bool immediateSpeechPoint, bool logicalContradiction, HashSet<string> conversationActors, Func<bool> isCurrent, bool immediateLocalResponse, bool alignVerdict, bool applyPresets)
 		{
 			float earliestStart = float.MaxValue;
 			for (int index = 0; index < commands.Count; index++)
@@ -1031,6 +1031,7 @@ namespace Rehear.Evc.Audience
 			}
 			double scheduledStart = (double)earliestStart + offset;
 			string actor = commands[0].agent_id;
+			bool synchronizedConversation = conversationActors.Contains(actor);
 			bool secondaryAppraisal = independent && commands.Exists(IsSecondaryAppraisal);
 			double appraisalDeadline = secondaryAppraisal ? StudyRecorder.SecondaryAppraisalMaxDelaySeconds : StudyRecorder.VerdictMaxDelaySeconds;
 			// Poll and evaluation responses travel independently. Allow a few frames for their timestamps to join.
@@ -1048,7 +1049,9 @@ namespace Rehear.Evc.Audience
 					yield break;
 				}
 				if (!awaitingEvidence && !clock.IsPaused && clock.ElapsedSeconds >= scheduledStart &&
-					!(independent && !recordingPoint && !immediateSpeechPoint && (lastIndependentActor != actor || lastIndependentVersion != version) && clock.ElapsedSeconds < lastIndependentStart + 0.35) &&
+					!(independent && !recordingPoint && !immediateSpeechPoint && (lastIndependentActor != actor || lastIndependentVersion != version) &&
+					    !(synchronizedConversation && lastIndependentVersion == version && conversationActors.Contains(lastIndependentActor)) &&
+					    clock.ElapsedSeconds < lastIndependentStart + 0.35) &&
 					!(paceStudyMotion && clock.ElapsedSeconds < EarliestStudyMotionStart(actor, version)))
 					break;
 				if (isCurrent != null && !isCurrent())

@@ -1905,7 +1905,7 @@ public sealed class PresentationAudienceBindings : MonoBehaviour
 		{
 			gazePromptTarget = GazePromptTarget.RearRoom;
 		}
-		if (flag)
+		if (flag || canUseContextGaze)
 		{
 			PresenterGazeTarget target = flag2 || flag3 || (gazePromptTarget is not (GazePromptTarget.None or GazePromptTarget.RearRoom))
 				? PresenterGazeTarget.Slide

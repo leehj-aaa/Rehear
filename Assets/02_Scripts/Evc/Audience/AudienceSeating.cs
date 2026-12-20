@@ -251,16 +251,21 @@ public sealed class AudienceSeating : MonoBehaviour
 		return seats.Select((AudienceSeat seat) => new AudiencePlacement
 		{
 			agent_id = seat.Occupant.GetComponent<AudienceAgent>().AgentId,
+			seat_id = seat.SeatId,
+			character_name = seat.Occupant.GetComponent<AudienceAgent>().name,
+			conversation_partner_id = seat.conversationPartner && seat.conversationPartner.Occupant
+				? seat.conversationPartner.Occupant.GetComponent<AudienceAgent>().AgentId : "",
 			row = seat.row,
 			seat = seat.side,
 			has_laptop = seat.HasLaptop
 		}).ToArray();
 	}
 
-	public void ApplyServerProfiles(AudienceDto[] audiences, bool retainLoadedSeats = false)
+	public void ApplyServerProfiles(AudienceDto[] audiences, bool retainLoadedSeats = false, bool requirePhysicalIdentity = false)
 	{
 		if (audiences == null || audiences.All((AudienceDto audienceDto) => audienceDto?.profile == null))
 		{
+			if (requirePhysicalIdentity) throw new InvalidOperationException("서버 청중 좌석 정보가 없습니다.");
 			return;
 		}
 		if (retainLoadedSeats)
@@ -268,10 +273,23 @@ public sealed class AudienceSeating : MonoBehaviour
 			foreach (AudienceDto audience in audiences)
 			{
 				AudienceAgent audienceAgent = members.SingleOrDefault((AudienceAgent member) => member.AgentId == audience?.AgentId);
+				if (requirePhysicalIdentity && (!audienceAgent || audience?.profile == null))
+					throw new InvalidOperationException("서버 청중 ID를 scene에서 찾지 못했습니다.");
 				if ((bool)audienceAgent && audience?.profile != null)
 				{
 					AudienceSeat audienceSeat = audienceAgent.GetComponent<AudienceSeatAssignment>()?.Seat;
-					if (!audienceSeat || audienceSeat.row != audience.profile.row || audienceSeat.side != audience.profile.seat || audienceSeat.HasLaptop != audience.profile.has_laptop)
+					bool seatMatches = audienceSeat && audienceSeat.HasLaptop == audience.profile.has_laptop;
+					if (requirePhysicalIdentity)
+					{
+						var partner = audienceSeat && audienceSeat.conversationPartner && audienceSeat.conversationPartner.Occupant
+							? audienceSeat.conversationPartner.Occupant.GetComponent<AudienceAgent>().AgentId : "";
+						seatMatches = seatMatches && audienceSeat.SeatId == audience.profile.seat_id &&
+							partner == (audience.profile.conversation_partner_id ?? "");
+						if (!seatMatches) throw new InvalidOperationException("서버와 실제 청중 좌석 정보가 일치하지 않습니다: " + audience.AgentId);
+					}
+					else if (!seatMatches || (string.IsNullOrEmpty(audience.profile.seat_id)
+						? audienceSeat.row != audience.profile.row || audienceSeat.side != audience.profile.seat
+						: audienceSeat.SeatId != audience.profile.seat_id))
 					{
 						Debug.LogWarning("[EVC] Server seating did not match the loaded seat for " + audience.AgentId);
 					}

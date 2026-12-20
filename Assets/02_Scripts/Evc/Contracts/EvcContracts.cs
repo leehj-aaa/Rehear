@@ -45,6 +45,12 @@ namespace Rehear.Evc.Contracts
 		public BinaryFileDto slide_file;
 
 		public AudiencePlacement[] audience_layout;
+
+		public int expected_slide_count;
+		public string speech_language;
+		public string file_bundle_id;
+		public int planned_seconds;
+		public int qa_requested_count;
 	}
 }
 
@@ -70,6 +76,9 @@ namespace Rehear.Evc.Contracts
 	[Serializable]
 	public sealed class AudienceSeatingProfile
 	{
+		public string seat_id;
+		public string actor_code;
+		public string conversation_partner_id;
 		public string row;
 
 		public string seat;
@@ -93,6 +102,9 @@ namespace Rehear.Evc.Contracts
 	[Serializable]
 	public sealed class SmartStartResponse
 	{
+		public string speech_language;
+		public int planned_seconds;
+		public int qa_requested_count;
 		public bool independent_reactions;
 
 		public bool supports_quiet_evidence;
@@ -183,6 +195,7 @@ namespace Rehear.Evc.Contracts
 		public float quiet_seconds;
 
 		public float? gaze_delivery_score;
+		public float? audience_gaze_ratio;
 
 		public BinaryFileDto audio;
 	}
@@ -591,6 +604,9 @@ namespace Rehear.Evc.Contracts
 
 		public string generated_at;
 
+		public int requested_count;
+		public string reason;
+		public bool retryable;
 		public GeneratedQuestion[] questions;
 	}
 }
@@ -605,6 +621,8 @@ namespace Rehear.Evc.Contracts
 		public int planned_seconds;
 
 		public int qa_seconds;
+		public string qa_end_reason;
+		public int qa_requested_count;
 	}
 }
 
@@ -874,7 +892,7 @@ namespace Rehear.Evc.Contracts
 
 		Task<QuestionListResponse> GetQuestionsAsync(string sessionId, string token, CancellationToken cancellationToken);
 
-		Task<ReportFinishResponse> FinishSessionAsync(string sessionId, string token, string requestId, int plannedSeconds, int qaSeconds, CancellationToken cancellationToken);
+		Task<ReportFinishResponse> FinishSessionAsync(string sessionId, string token, string requestId, int plannedSeconds, int qaSeconds, CancellationToken cancellationToken, string qaEndReason = null, int qaRequestedCount = 0);
 
 		Task<ReportStatusResponse> GetReportAsync(string sessionId, string token, CancellationToken cancellationToken);
 	}
@@ -995,6 +1013,9 @@ namespace Rehear.Evc.Contracts
 	[Serializable]
 	public sealed class AudiencePlacement
 	{
+		public string seat_id;
+		public string character_name;
+		public string conversation_partner_id;
 		public string agent_id;
 
 		public string row;

@@ -11,6 +11,7 @@ namespace Rehear.Evc.Data
     public sealed class PresentationDataDto
     {
         public string pin;
+        public string file_bundle_id;
         public string presentation_title;
         public PresentationPage1Dto page_1;
         public PresentationPage2Dto page_2;
@@ -21,9 +22,11 @@ namespace Rehear.Evc.Data
     [Serializable]
     public sealed class PresentationPage1Dto
     {
-        public int duration_minutes;
+        public double duration_minutes;
+        public int duration_seconds;
         public string environment_type;
         public int qa_count;
+        public string used_language;
     }
 
     [Serializable]
@@ -58,6 +61,29 @@ namespace Rehear.Evc.Data
         public bool IsValid => Errors.Count == 0;
     }
 
+    public static class PresentationLanguage
+    {
+        public static string Resolve(string value)
+        {
+            switch (value?.Trim().ToLowerInvariant().Replace('_', '-'))
+            {
+                case null: case "": case "ko": case "ko-kr": case "한국어": case "korean": return "ko-KR";
+                case "en": case "en-us": case "영어": case "english": return "en-US";
+                default: return null;
+            }
+        }
+    }
+
+    public static class PresentationTiming
+    {
+        public static int ResolveSeconds(double minutes, int seconds)
+        {
+            if (seconds == 0 && !double.IsNaN(minutes) && !double.IsInfinity(minutes) && minutes > 0 && minutes <= 1440)
+                seconds = (int)Math.Floor(minutes * 60d + .5d);
+            return seconds >= 1 && seconds <= 86400 ? seconds : 0;
+        }
+    }
+
     public static class PresentationDataValidator
     {
         public static PresentationValidationResult Validate(PresentationDataDto data, bool localStudy = false)
@@ -77,18 +103,18 @@ namespace Rehear.Evc.Data
                 errors.Add("page_1이 없습니다.");
             else
             {
-                if (data.page_1.duration_minutes <= 0)
-                    errors.Add("duration_minutes는 1 이상이어야 합니다.");
+                if (PresentationTiming.ResolveSeconds(data.page_1.duration_minutes, data.page_1.duration_seconds) == 0)
+                    errors.Add("duration_minutes/duration_seconds는 1초~24시간 범위여야 합니다.");
                 if (string.IsNullOrWhiteSpace(data.page_1.environment_type))
                     errors.Add("environment_type이 없습니다.");
+                if (PresentationLanguage.Resolve(data.page_1.used_language) == null)
+                    errors.Add("발표 언어를 확인해 주세요.");
                 if (data.page_1.qa_count < 0 || data.page_1.qa_count > 5)
                     errors.Add("qa_count는 0~5여야 합니다.");
             }
 
             if (data.page_2 == null)
                 errors.Add("page_2가 없습니다.");
-            else if (!localStudy && string.IsNullOrWhiteSpace(data.page_2.presentation_script_content))
-                errors.Add("presentation_script_content가 없습니다.");
             if (data.page_3 == null)
                 errors.Add("page_3이 없습니다.");
             else
@@ -97,8 +123,8 @@ namespace Rehear.Evc.Data
                     errors.Add("audience_expertise는 low/middle/high 범위여야 합니다.");
                 if (!IsProfileLevel(data.page_3.audience_interest))
                     errors.Add("audience_interest는 low/middle/high 범위여야 합니다.");
-                if (data.page_3.audience_scale <= 0)
-                    errors.Add("audience_scale은 1 이상이어야 합니다.");
+                if (data.page_3.audience_scale < 4 || data.page_3.audience_scale > 10)
+                    errors.Add("audience_scale은 4~10명이어야 합니다.");
             }
 
             return new PresentationValidationResult(errors);
@@ -205,9 +231,11 @@ namespace Rehear.Evc.Data
                 presentation_title = ReadString(root, "presentation_title", diagnostics),
                 page_1 = page1 != null ? new PresentationPage1Dto
                 {
-                    duration_minutes = ReadInt(page1, "duration_minutes", diagnostics),
+                    duration_minutes = ReadNumber(page1, "duration_minutes", diagnostics),
+                    duration_seconds = ReadInt(page1, "duration_seconds", diagnostics),
                     environment_type = ReadString(page1, "environment_type", diagnostics),
-                    qa_count = ReadInt(page1, "qa_count", diagnostics, 3, true)
+                    qa_count = ReadInt(page1, "qa_count", diagnostics, 3, true),
+                    used_language = ReadString(page1, "used_language", diagnostics)
                 } : null,
                 page_2 = page2 != null ? new PresentationPage2Dto
                 {
@@ -265,6 +293,17 @@ namespace Rehear.Evc.Data
 
             errors.Add(key + " is not a string.");
             return string.Empty;
+        }
+
+        private static double ReadNumber(IDictionary parent, string key, ICollection<string> errors)
+        {
+            if (parent == null || !parent.Contains(key) || parent[key] == null) return 0;
+            var value = parent[key];
+            if (value is sbyte || value is byte || value is short || value is ushort || value is int ||
+                value is uint || value is long || value is ulong || value is float || value is double || value is decimal)
+                return Convert.ToDouble(value, CultureInfo.InvariantCulture);
+            errors.Add(key + " is not a number.");
+            return 0;
         }
 
         private static int ReadInt(

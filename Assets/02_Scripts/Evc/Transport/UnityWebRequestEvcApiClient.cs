@@ -95,9 +95,14 @@ namespace Rehear.Evc.Transport
 			AddOptionalField(sections, "topic_interest", request.topic_interest);
 			sections.Add(Field("independent_reactions", "true"));
 			AddOptionalField(sections, "prior_knowledge", request.prior_knowledge);
-			if (request.audience_count != 6)
+			sections.Add(Field("audience_count", request.audience_count.ToString(CultureInfo.InvariantCulture)));
+			if (request.expected_slide_count > 0) sections.Add(Field("expected_slide_count", request.expected_slide_count.ToString(CultureInfo.InvariantCulture)));
+			if (!string.IsNullOrEmpty(request.pre_session_pin) && !string.IsNullOrEmpty(request.file_bundle_id))
 			{
-				sections.Add(Field("audience_count", request.audience_count.ToString(CultureInfo.InvariantCulture)));
+				sections.Add(Field("file_bundle_id", request.file_bundle_id));
+				sections.Add(Field("planned_seconds", request.planned_seconds.ToString(CultureInfo.InvariantCulture)));
+				sections.Add(Field("qa_requested_count", request.qa_requested_count.ToString(CultureInfo.InvariantCulture)));
+				if (!string.IsNullOrEmpty(request.speech_language)) sections.Add(Field("speech_language", request.speech_language));
 			}
 			AddOptionalField(sections, "pre_session_pin", request.pre_session_pin);
 			if (request.seed.HasValue)
@@ -221,6 +226,13 @@ namespace Rehear.Evc.Transport
 			{
 				sections.Add(Field("gaze_delivery_score", gaze.ToString("R", CultureInfo.InvariantCulture)));
 			}
+			if (request.audience_gaze_ratio.HasValue)
+			{
+				float ratio = request.audience_gaze_ratio.Value;
+				if (!float.IsFinite(ratio) || ratio < 0f || ratio > 1f)
+					throw new ArgumentOutOfRangeException("request", "Audience gaze ratio must be within [0, 1].");
+				sections.Add(Field("audience_gaze_ratio", ratio.ToString("R", CultureInfo.InvariantCulture)));
+			}
 			using UnityWebRequest webRequest = UnityWebRequest.Post(config.BuildApiUrl("/update"), sections);
 			Configure(webRequest, request.session_token);
 			if (PrepareLiveReplyDrafts && request.quiet_seconds == 0f)
@@ -306,7 +318,7 @@ namespace Rehear.Evc.Transport
 			}
 		}
 
-		public async Task<ReportFinishResponse> FinishSessionAsync(string sessionId, string token, string requestId, int plannedSeconds, int qaSeconds, CancellationToken cancellationToken)
+		public async Task<ReportFinishResponse> FinishSessionAsync(string sessionId, string token, string requestId, int plannedSeconds, int qaSeconds, CancellationToken cancellationToken, string qaEndReason = null, int qaRequestedCount = 0)
 		{
 			ValidateProtectedRequest(sessionId, token);
 			if (!Guid.TryParseExact(requestId, "D", out var _))
@@ -319,7 +331,9 @@ namespace Rehear.Evc.Transport
 			{
 				request_id = requestId,
 				planned_seconds = plannedSeconds,
-				qa_seconds = qaSeconds
+				qa_seconds = qaSeconds,
+				qa_end_reason = qaEndReason ?? string.Empty,
+				qa_requested_count = qaRequestedCount
 			}), url: config.BuildApiUrl("/sessions/" + UnityWebRequest.EscapeURL(sessionId) + "/finish"));
 			Configure(webRequest, token);
 			ReportFinishResponse response = await SendAndReadAsync<ReportFinishResponse>(webRequest, cancellationToken);

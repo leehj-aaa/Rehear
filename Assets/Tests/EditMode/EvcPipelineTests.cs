@@ -26,6 +26,103 @@ namespace Rehear.Evc.Tests
 {
     public sealed class EvcPipelineTests
     {
+        [NUnit.Framework.Test]
+        public void ObservedQuestionAndAnswerTimesSerializeWithoutEstimation()
+        {
+            var timing = Rehear.Evc.Audio.AzureQuestionSpeechClient.QuestionAnswerTiming.FromObserved(105, 117, 120, 138, 12);
+            var copy = UnityEngine.JsonUtility.FromJson<Rehear.Evc.Audio.AzureQuestionSpeechClient.QuestionAnswerTiming>(UnityEngine.JsonUtility.ToJson(timing));
+            NUnit.Framework.Assert.AreEqual(105d, copy.question_start_sec);
+            NUnit.Framework.Assert.AreEqual(117d, copy.question_end_sec);
+            NUnit.Framework.Assert.AreEqual(120d, copy.answer_start_sec);
+            NUnit.Framework.Assert.AreEqual(138d, copy.answer_end_sec);
+            NUnit.Framework.Assert.AreEqual(12d, copy.question_audio_duration_sec);
+            NUnit.Framework.Assert.IsNull(Rehear.Evc.Audio.AzureQuestionSpeechClient.QuestionAnswerTiming.FromObserved(null, 117, 120, 138, 12));
+            NUnit.Framework.Assert.Throws<System.InvalidOperationException>(() => Rehear.Evc.Audio.AzureQuestionSpeechClient.QuestionAnswerTiming.FromObserved(105, 117, 116, 138, 12));
+        }
+
+        [TestCase(0, 1, ",\"next_question\":null")]
+        [TestCase(0, 1, "")]
+        [TestCase(0, 1, ",\"next_question\":{}")]
+        [TestCase(1, 2, ",\"next_question\":null")]
+        public void AdaptiveAnswer_TerminalResponseEndsQa(int questionIndex, int total, string nextJson)
+        {
+            var response = AzureQuestionSpeechClient.ParseAnswerResponse(
+                SavedAnswerJson(questionIndex, total, nextJson), questionIndex, "request-1");
+            Assert.That(response.next_question, Is.Null);
+            WithQuestionManager(questionIndex, (component, type) =>
+            {
+                type.GetMethod("ApplyAdaptiveAnswer", BindingFlags.Instance | BindingFlags.NonPublic)
+                    .Invoke(component, new object[] { response });
+                Assert.That(type.GetField("questionCount", BindingFlags.Instance | BindingFlags.NonPublic)
+                    .GetValue(component), Is.EqualTo(total));
+            });
+        }
+
+        [Test]
+        public void AdaptiveAnswer_ValidFollowupIsRetained()
+        {
+            var response = AzureQuestionSpeechClient.ParseAnswerResponse(SavedAnswerJson(0, 2,
+                ",\"next_question\":{\"id\":\"q2\",\"order\":2,\"question\":\"Follow-up?\"}"), 0, "request-1");
+            WithQuestionManager(0, (component, type) =>
+            {
+                type.GetMethod("ApplyAdaptiveAnswer", BindingFlags.Instance | BindingFlags.NonPublic)
+                    .Invoke(component, new object[] { response });
+                var questions = (string[])type.GetField("questionContents").GetValue(component);
+                Assert.That(questions[1], Is.EqualTo("Follow-up?"));
+            });
+        }
+
+        [TestCase(2, ",\"next_question\":null")]
+        [TestCase(2, ",\"next_question\":{\"id\":\"q3\",\"order\":3,\"question\":\"Wrong order\"}")]
+        [TestCase(2, ",\"next_question\":{\"id\":\"q2\",\"order\":2,\"question\":\"\"}")]
+        [TestCase(1, ",\"next_question\":{\"id\":\"q2\",\"order\":2,\"question\":\"Contradictory\"}")]
+        public void AdaptiveAnswer_InvalidFollowupCannotAdvance(int total, string nextJson)
+        {
+            var response = AzureQuestionSpeechClient.ParseAnswerResponse(
+                SavedAnswerJson(0, total, nextJson), 0, "request-1");
+            WithQuestionManager(0, (component, type) =>
+            {
+                var error = Assert.Throws<TargetInvocationException>(() =>
+                    type.GetMethod("ApplyAdaptiveAnswer", BindingFlags.Instance | BindingFlags.NonPublic)
+                        .Invoke(component, new object[] { response }));
+                Assert.That(error.InnerException, Is.TypeOf<InvalidOperationException>());
+                Assert.That(((string[])type.GetField("questionContents").GetValue(component))[1], Is.EqualTo("Original"));
+            });
+        }
+
+        [Test]
+        public void AdaptiveAnswer_UnsavedAndMismatchedResultsDoNotAdvance()
+        {
+            const string unsaved = "{\"question_index\":0,\"request_id\":\"request-1\",\"saved\":false,\"transcript\":\"\"}";
+            Assert.That(AzureQuestionSpeechClient.ParseAnswerResponse(unsaved, 0, "request-1"), Is.Null);
+            Assert.Throws<InvalidOperationException>(() =>
+                AzureQuestionSpeechClient.ParseAnswerResponse(SavedAnswerJson(0, 1, ""), 0, "different-request"));
+        }
+
+        private static string SavedAnswerJson(int questionIndex, int total, string nextJson)
+        {
+            return "{\"question_index\":" + questionIndex + ",\"request_id\":\"request-1\",\"saved\":true,\"transcript\":\"Answer\",\"total\":" + total + nextJson + "}";
+        }
+
+        private static void WithQuestionManager(int questionIndex, Action<Component, Type> assertion)
+        {
+            var type = Type.GetType("QuestionAnswerManager, Assembly-CSharp", throwOnError: true);
+            var go = new GameObject("Adaptive QA regression");
+            go.SetActive(false);
+            try
+            {
+                var component = go.AddComponent(type);
+                type.GetField("questionCount", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(component, 2);
+                type.GetField("currentIdx", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(component, questionIndex);
+                type.GetField("questionContents").SetValue(component, new[] { "First", "Original" });
+                assertion(component, type);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(go);
+            }
+        }
+
         [Test]
         public void PlaybackPresets_ChangeOnlyOnsetOffsetAndIntensity()
         {
@@ -174,6 +271,9 @@ namespace Rehear.Evc.Tests
                 gaze.Observe(i / 10.0, target);
             }
             Assert.That(gaze.Score(0, 1), Is.EqualTo(.35f).Within(.0001));
+            Assert.That(gaze.AudienceRatio(0, 1), Is.EqualTo(1f).Within(.0001));
+            Assert.That(gaze.AudienceRatio(0, 2), Is.EqualTo(.5f).Within(.0001));
+            Assert.That(gaze.AudienceRatio(1, 3), Is.Zero);
             Assert.That(gaze.Score(1, 3), Is.Zero);
             Assert.That(gaze.Score(4, 5), Is.Zero);
             Assert.That(gaze.Score(5, 6), Is.EqualTo(-.325f).Within(.0001));
@@ -181,6 +281,7 @@ namespace Rehear.Evc.Tests
             gaze.Observe(8, PresenterGazeTarget.Away);
             for (int i = 81; i <= 90; i++) gaze.Observe(i / 10.0, PresenterGazeTarget.Away);
             Assert.That(gaze.Score(6, 8), Is.Null);
+            Assert.That(gaze.AudienceRatio(6, 8), Is.Null);
             Assert.That(gaze.Score(8, 9), Is.Zero);
             gaze.Reset();
             Assert.That(gaze.Score(0, 1), Is.Null);
@@ -252,11 +353,46 @@ namespace Rehear.Evc.Tests
         }
 
         [Test]
+        public void PresentationValidation_AllowsPdfOnly()
+        {
+            var data = CreatePresentation();
+            data.page_2.presentation_script_content = "";
+            Assert.That(PresentationDataValidator.Validate(data).IsValid, Is.True);
+        }
+
+        [TestCase("ko", "ko-KR")]
+        [TestCase("en", "en-US")]
+        [TestCase("한국어", "ko-KR")]
+        [TestCase("영어", "en-US")]
+        public void PresentationLanguage_ResolvesLocale(string raw, string expected)
+        {
+            var data = CreatePresentation();
+            data.page_1.used_language = raw;
+            Assert.That(PresentationLanguage.Resolve(raw), Is.EqualTo(expected));
+            Assert.That(PresentationDataValidator.Validate(data).IsValid, Is.True);
+        }
+
+        [Test]
         public void PresentationValidation_RequiresExplicitTitleAndPages()
         {
             var data = CreatePresentation();
             data.presentation_title = string.Empty;
             Assert.That(PresentationDataValidator.Validate(data).IsValid, Is.False);
+        }
+
+        [TestCase(0.5, 30)]
+        [TestCase(1.5, 90)]
+        [TestCase(2.5, 150)]
+        [TestCase(5, 300)]
+        public void PresentationTiming_PreservesExactSeconds(double minutes, int expected)
+        {
+            Assert.That(PresentationTiming.ResolveSeconds(minutes, 0), Is.EqualTo(expected));
+            Assert.That(PresentationTiming.ResolveSeconds(minutes, expected), Is.EqualTo(expected));
+            var data = CreatePresentation();
+            data.page_1.duration_minutes = minutes;
+            data.page_1.duration_seconds = expected;
+            data.page_1.qa_count = 5;
+            Assert.That(PresentationDataValidator.Validate(data).IsValid, Is.True);
         }
 
         [TestCase("12A4")]
@@ -1008,6 +1144,44 @@ namespace Rehear.Evc.Tests
         }
 
         [Test]
+        public async Task UpdateQueue_RetainsFailedSegmentAndRecoversInOrderBeforeCompletion()
+        {
+            context.ApplySmartStart(CreateStartResponse());
+            var fail = true;
+            var fake = new FakeEvcApiClient
+            {
+                SegmentHandler = request =>
+                {
+                    if (fail) throw new EvcApiException(EvcErrorKind.ServerError,
+                        "stt_unverified_empty_transcript", 502, "Retry audio");
+                    return Task.FromResult(SuccessfulUpdate(request));
+                }
+            };
+            using var updates = new EvcUpdateService(fake, context, new EvcSessionService(fake, context), null, 0);
+            Assert.ThrowsAsync<EvcApiException>(() => updates.EnqueueAsync(CreateSegment(1d), CancellationToken.None));
+            Assert.ThrowsAsync<InvalidOperationException>(() => updates.EnqueueAsync(CreateSegment(2d), CancellationToken.None));
+            Assert.That(updates.PendingRecoveryCount, Is.EqualTo(2));
+            Assert.That(fake.SegmentRequests, Has.Count.EqualTo(1));
+            var original = fake.SegmentRequests[0].request_id;
+            updates.StopAccepting();
+            Assert.ThrowsAsync<EvcApiException>(() => updates.WhenIdleAsync(CancellationToken.None));
+            Assert.That(updates.PendingRecoveryCount, Is.EqualTo(2));
+            Assert.That(context.Step, Is.Zero);
+
+            fail = false;
+            await updates.WhenIdleAsync(CancellationToken.None);
+            Assert.That(updates.PendingRecoveryCount, Is.Zero);
+            Assert.That(fake.SegmentRequests, Has.Count.EqualTo(4));
+            Assert.That(fake.SegmentRequests[1].request_id, Is.EqualTo(original));
+            Assert.That(fake.SegmentRequests[2].request_id, Is.EqualTo(original));
+            Assert.That(fake.SegmentRequests[2].expected_step, Is.Zero);
+            Assert.That(fake.SegmentRequests[3].expected_step, Is.EqualTo(1));
+            Assert.That(context.Step, Is.EqualTo(2));
+            await updates.WhenIdleAsync(CancellationToken.None);
+            Assert.That(fake.SegmentRequests, Has.Count.EqualTo(4));
+        }
+
+        [Test]
         public async Task UpdateQueue_TwentyConcurrentEnqueuesRemainSerialAndObservable()
         {
             context.ApplySmartStart(CreateStartResponse());
@@ -1381,6 +1555,48 @@ namespace Rehear.Evc.Tests
                 Assert.That(result, Has.Count.EqualTo(1));
                 Assert.That(fake.QuestionRequestIds, Has.Count.EqualTo(2));
                 Assert.That(fake.QuestionRequestIds[1], Is.EqualTo(fake.QuestionRequestIds[0]));
+            }
+        }
+
+        [Test]
+        public async Task Questions_PartialResponseUsesActualCount()
+        {
+            context.ApplySmartStart(CreateStartResponse());
+            var response = CreateQuestionResponse(1);
+            response.status = "partial";
+            response.requested_count = 2;
+            response.reason = "question_validation_failed";
+            var fake = new FakeEvcApiClient { QuestionsResponse = response };
+            var session = new EvcSessionService(fake, context);
+            using (var updates = new EvcUpdateService(fake, context, session, null, 0))
+            {
+                var service = new PresentationQuestionService(fake, context, updates, 0);
+                var result = await service.GenerateAfterLastSegmentAsync(2, CancellationToken.None);
+                Assert.That(result, Has.Count.EqualTo(1));
+                Assert.That(service.LastOutcome.status, Is.EqualTo("partial"));
+                Assert.That(fake.GenerateQuestionCalls, Is.EqualTo(1));
+            }
+        }
+
+        [Test]
+        public async Task Questions_TerminalUnavailableRequiresExplicitRetry()
+        {
+            context.ApplySmartStart(CreateStartResponse());
+            var response = CreateQuestionResponse(0);
+            response.status = "unavailable";
+            response.requested_count = 2;
+            response.reason = "provider_timeout";
+            response.retryable = true;
+            var fake = new FakeEvcApiClient { QuestionsResponse = response };
+            var session = new EvcSessionService(fake, context);
+            using (var updates = new EvcUpdateService(fake, context, session, null, 0))
+            {
+                var service = new PresentationQuestionService(fake, context, updates, 0);
+                Assert.That(await service.GenerateAfterLastSegmentAsync(2, CancellationToken.None), Is.Empty);
+                Assert.That(fake.GenerateQuestionCalls, Is.EqualTo(1));
+                Assert.That(await service.RetryUnavailableAsync(2, CancellationToken.None), Is.Empty);
+                Assert.That(fake.GenerateQuestionCalls, Is.EqualTo(2));
+                Assert.That(fake.QuestionRequestIds[0], Is.Not.EqualTo(fake.QuestionRequestIds[1]));
             }
         }
 
@@ -1797,7 +2013,7 @@ namespace Rehear.Evc.Tests
                 string requestId,
                 int plannedSeconds,
                 int qaSeconds,
-                CancellationToken cancellationToken)
+                CancellationToken cancellationToken, string qaEndReason = null, int qaRequestedCount = 0)
             {
                 FinishCalls++;
                 FinishRequestIds.Add(requestId);
@@ -1816,4 +2032,6 @@ namespace Rehear.Evc.Tests
             }
         }
     }
+
+
 }
